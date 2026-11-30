@@ -1,0 +1,130 @@
+# Tempo
+
+A macOS timer you drive with plain text. Write your day or your project like a note; Tempo answers each line on the right and runs the timer, block after block.
+
+```
+Write the proposal - 45                 10:00 am   45m
+  reuse last quarter's outline
+break (walk) - 10                       10:45 am   10m
+Design review: 30                       10:55 am   30m
+Ship pricing - 1.5h                     11:25 am  1h 30m
+
+? finish                          if you start now, 12:55 pm
+```
+
+## Install
+
+Requirements: a Mac with Apple silicon, macOS 13 or later, and the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
+
+```bash
+./build.sh            # builds dist/Tempo.app
+./build.sh --install  # also copies it to ~/Applications and opens it
+```
+
+**Status.** There is no download yet. The build is signed ad hoc, so it runs on the Mac that built it; it isn't notarised, and a copy sent to another Mac would be blocked by Gatekeeper. The build targets `arm64` only.
+
+**Your data** is one file: `~/Library/Application Support/Tempo/state.json`. No account, no network, no tracking.
+
+## What's in it
+
+- **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (⌘-click a link to open it).
+- **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
+- **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps (a parent's own number becomes a budget, shown in gold if the steps go over). Click a bullet to fold, ⌘. to zoom into one branch so only it exists, and Start runs just that branch. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
+- **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`. Projects: `? left`, `? days`, `? done`, `? next`. Indented under a branch, a question answers for that branch.
+- **Plans and projects, as many as you like.** The sidebar keeps each one with its progress. Switch any time; a running timer keeps going.
+- **Edit while it runs.** Press E in the timer (or edit from the page). Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
+- **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
+- **Menu bar.** The countdown sits in the menu bar in one of eight styles: Clock, Minutes, Pie, Bar, Dots, Moon, Words ("half left"), or Hidden. Click it or press ⌃⌥Space for a panel with the running block, pause and skip, and the same page to type on.
+- **Mini timer.** ⇧⌘M shrinks the timer into a small window that floats above everything.
+- **Sound.** Four packs (Singing bowl, Kalimba, Glass, Tide) designed as gestures: entering focus falls and settles, leaving it rises and opens. Optional focus ambience (brown noise, rain, waves) fades in as a focus block starts and thins out over its last seconds. A soft heads-up one minute before a block ends.
+
+## Syntax
+
+| Write | Means |
+|---|---|
+| `Task - 20`, `Task: 20`, `Task 20m` | A task. It needs a separator (`- : \| = @`) or a unit, so "read chapter 5" stays a note. |
+| `20` | Minutes in a plan, pomodoros in a project. |
+| `1.5h`, `90m`, `2p` | Hours, minutes, pomodoros. In a project, minutes and hours are converted to pomodoros and rounded. |
+| `break (call mom) - 5` | Break, lunch, walk, coffee, nap and similar words make a rest block. |
+| `(note)` | Detail that rides along with the task into the timer. |
+| `# comment` | A comment. Any other line without a number is a note. |
+| indented line | A step inside the line above. Indented notes under a task are its notes. |
+| `✓ Task - 20` or `[x] Task - 20` | Checked off. |
+| `? finish` | A question, answered on the right. |
+
+**Day plan**
+```
+Work on proposal - 20
+break (call mom) - 5
+Create a new pitch - 30
+break (lunch) - 40
+```
+
+**Project** (each number is a count of pomodoros; click the dots to log progress)
+```
+Competitive research - 3
+  pricing pages, app store reviews
+MVP scoping - 4
+```
+
+**Outline**
+```
+Launch the website - 3h
+  Write the copy
+    Hero and pricing - 45
+    About page - 30
+  Build - 2h
+  Deploy - 20
+```
+"Write the copy" adds up to 1h 15m. "Launch the website" adds up to 3h 50m and shows `of 3h` in gold, because its steps go over the budget you first wrote.
+
+## Outline interactions
+
+| | |
+|---|---|
+| Enter | New line at the same depth. On an open parent, its first child. On an empty indented line, steps out a level. |
+| Tab / ⇧Tab | Indent / outdent the line and everything under it. Works on a selection. Tab right after a bare name types ` - ` instead; press Tab again to turn it into an indent. ⌥Tab always indents. |
+| ⌥⇧↑ / ⌥⇧↓ | Move the line with its children past the sibling above or below. |
+| Click a bullet | Fold / unfold. Bullets appear only on parents. |
+| ⌘-click a bullet, or ⌘. | Zoom in: only that branch is on the page, and Start runs only it. |
+| ⌘⇧. , Esc, or the breadcrumbs | Zoom out. |
+| ⌘⇧↵ | Check off / uncheck. |
+
+⌘Z undoes all of these. Folding and zoom are view state; they never change the text.
+
+## Keys
+
+| | |
+|---|---|
+| ⌘↵ | Start the plan / next pomodoro (just the zoomed branch when zoomed) |
+| Space | Pause / resume (from the page: open the timer) |
+| → | Finish block (⌘] from the Timer menu) |
+| + | Add 5 minutes |
+| E | Edit the plan while the timer runs |
+| Esc | Back to the page (the timer keeps running) |
+| ⌘1…9 | Jump to a plan or project (in sidebar order) |
+| ⌘N / ⇧⌘N | New plan / new project |
+| ⌘P / ⌘T | Pause / resume, show the timer (Timer menu) |
+| ⇧⌘M | Floating mini timer |
+| ⌃⌥Space | Menu bar panel, from anywhere |
+| ⌘, | Settings |
+
+## How it's built
+
+- `web/`: the whole UI (vanilla HTML/CSS/JS, no build step). It also works in a browser: `python3 -m http.server 4190 -d .`, then open `/web/` (main window) and `/web/?view=pop` (menu bar panel). In a browser, state lives in localStorage, not in your Mac app's data.
+- `mac/main.swift`: native shell (WKWebView) that adds the menu bar countdown and panel, notifications, sounds, the global hotkey, the mini timer, App Nap prevention and state persistence.
+- `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/` (already generated). `mac/make-icon.swift`: the app icon.
+- Timers use timestamps, not decrements, so they stay exact through sleep, hidden windows and relaunches.
+- `site/`: the launch page (see below).
+
+More: `docs/PRODUCT.md` (direction and decisions), `docs/ARCHITECTURE.md` (how the code fits together), `docs/OUTLINE.md` (outlining design).
+
+## Launch page
+
+`site/` is a single static page with a live, editable ledger demo. No build step, no external requests, no trackers. To view it:
+
+```bash
+python3 -m http.server 4217 -d site   # then open http://localhost:4217/
+```
+
+`site/demo.js` is a small copy of the app's parser and answer rules (not the app itself), so keep it in step if the syntax changes. `site/sounds/` holds copies of the focus and break cues from `web/sounds/`; `site/icon.png` comes from the app icon.

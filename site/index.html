@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0e0d0c">
+  <title>Tempo · write your day like a note</title>
+  <meta name="description" content="Tempo is a macOS timer you drive with plain text. Write your day or your project like a note; each line is answered on the right and the timer runs it, block after block.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="#" aria-label="Tempo, back to top"><span class="mark" aria-hidden="true"></span>tempo</a>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#modes">How it works</a>
+      <a href="#timer">Timer</a>
+      <a href="#keys">Keys</a>
+      <a class="top-cta" href="#get">Get Tempo</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- ───────────── Hero ───────────── -->
+    <section class="hero" aria-labelledby="hero-title">
+      <p class="eyebrow">A timer for macOS</p>
+      <h1 id="hero-title">Write your day like a note.<br><span class="grad">It runs itself.</span></h1>
+      <p class="lede">Type what you're doing and for how long. Tempo answers each line on the right, then walks the page block by block: a countdown on the line that's running, a chime when it's time to move on.</p>
+
+      <figure class="window" aria-label="A live Tempo page you can edit">
+        <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span class="win-title">Today</span><span class="win-hint">numbers are minutes</span></div>
+        <div class="win-body">
+          <div class="ledger hero-ledger" id="heroLedger" data-kind="plan"></div>
+          <div class="dock" id="heroDock"></div>
+        </div>
+        <figcaption class="try">This is a real page. Click it and change a number, add a line, or press <kbd>⌘↵</kbd>. The clock here runs 60× fast, so a minute passes every second.</figcaption>
+      </figure>
+    </section>
+
+    <!-- ───────────── Two modes ───────────── -->
+    <section class="sec" id="modes" aria-labelledby="modes-title">
+      <h2 id="modes-title">Two jobs, one page</h2>
+      <p class="sec-lede">The same notepad does both. The only difference is what a number means, and Tempo tells you under the title.</p>
+
+      <div class="cards">
+        <article class="card">
+          <header class="card-head">
+            <h3>Day plan</h3>
+            <span class="tag">numbers are minutes</span>
+          </header>
+          <p>Blocks run back to back with live start and end times. Words like break, lunch, walk or coffee make a rest block. Edit while it runs; the timer picks up the change a second after you stop typing.</p>
+          <div class="ledger card-ledger" id="planLedger" data-kind="plan"></div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <h3>Project</h3>
+            <span class="tag">numbers are pomodoros</span>
+          </header>
+          <p>A breakdown you fill in over days. Each number is an estimate in pomodoros; click a dot to log one, or start the next one from the play button. Going over shows in gold. Information, not failure.</p>
+          <div class="ledger card-ledger" id="projectLedger" data-kind="project"></div>
+          <div class="dock compact" id="projectDock"></div>
+        </article>
+      </div>
+
+      <dl class="syntax">
+        <div><dt><code>Task - 20</code></dt><dd>A task needs a separator or a unit, so "read chapter 5" stays a note.</dd></div>
+        <div><dt><code>1.5h</code> <code>20m</code> <code>2p</code></dt><dd>Hours, minutes, pomodoros. In a project, minutes become pomodoros.</dd></div>
+        <div><dt><code>(note)</code> <code># comment</code></dt><dd>Detail in brackets rides along with the task. Anything else is just text, links included.</dd></div>
+        <div><dt><code>? finish</code></dt><dd>Ask the page. Plans: finish, left, focus, breaks, next. Projects: left, days, done, next.</dd></div>
+        <div><dt><code>✓ Task - 20</code></dt><dd>Checked off. <kbd>⌘⇧↵</kbd> toggles it.</dd></div>
+      </dl>
+    </section>
+
+    <!-- ───────────── Outline ───────────── -->
+    <section class="sec split" id="outline" aria-labelledby="outline-title">
+      <div class="split-copy">
+        <h2 id="outline-title">Go deeper by indenting</h2>
+        <p class="sec-lede">A line belongs to the line above it that's indented less. That's the whole rule.</p>
+        <ul class="points">
+          <li><b>Parents add up their steps.</b> Give a parent its own number and it becomes a budget, shown in gold when the steps go over.</li>
+          <li><b>Fold and zoom.</b> Click a bullet to fold. <kbd>⌘.</kbd> zooms into one branch so only it exists, and Start runs just that branch.</li>
+          <li><b>Small nudges.</b> A big step offers <em>split</em>. A goal with nothing runnable under it asks for a first step. A branch glows when its last step is done.</li>
+          <li><b>Keys that know the structure.</b> Tab indents a line with everything under it, Enter keeps your depth, <kbd>⌥⇧↑</kbd> <kbd>⌥⇧↓</kbd> move a line with its children, and <kbd>⌘Z</kbd> undoes all of it.</li>
+        </ul>
+      </div>
+      <div class="split-demo">
+        <div class="ledger card-ledger" id="outlineLedger" data-kind="plan"></div>
+        <p class="demo-note">Try it: change <code>3h</code> to <code>4h</code> and the gold goes away. Tab and Enter work here too.</p>
+      </div>
+    </section>
+
+    <!-- ───────────── Timer & menu bar ───────────── -->
+    <section class="sec" id="timer" aria-labelledby="timer-title">
+      <h2 id="timer-title">A calm timer, and the menu bar</h2>
+      <p class="sec-lede">The timer shows the step, where it sits in the plan, and its notes. Nothing else. Leave it and it keeps going; the menu bar keeps count.</p>
+
+      <div class="timer-grid">
+        <div class="focus-mock" aria-label="The timer view">
+          <div class="fm-eyebrow">Focus · 2 of 6</div>
+          <div class="fm-path">Launch the website › Write the copy</div>
+          <div class="fm-title">Hero and pricing</div>
+          <div class="fm-note">less setup, more doing</div>
+          <div class="fm-ring">
+            <svg viewBox="0 0 200 200" aria-hidden="true">
+              <defs><linearGradient id="fmGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7657"/><stop offset="1" stop-color="#ffb35c"/></linearGradient></defs>
+              <circle class="fm-track" cx="100" cy="100" r="92"/>
+              <circle class="fm-prog" id="fmProg" cx="100" cy="100" r="92"/>
+            </svg>
+            <div class="fm-inner"><div class="fm-time" id="fmTime">25:00</div><div class="fm-sub">until <span id="fmUntil"></span></div></div>
+          </div>
+          <div class="fm-ctl" aria-hidden="true">
+            <span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></span>
+            <span class="main"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg></span>
+            <span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7z"/><path d="M19 5v14"/></svg></span>
+          </div>
+        </div>
+
+        <div class="bar-side">
+          <div class="menubar" aria-label="Menu bar preview">
+            <span class="mb-item mb-tempo" id="mbItem" aria-live="off"></span>
+            <span class="mb-item mb-clock" id="mbClock"></span>
+          </div>
+          <div class="bar-styles" role="group" aria-label="Menu bar style" id="barStyles"></div>
+          <ul class="points">
+            <li><b>Eight ways to show time.</b> Clock, Minutes, Pie, Bar, Dots, Moon, Words, or nothing at all.</li>
+            <li><b>A panel from anywhere.</b> Click the menu bar item or press <kbd>⌃⌥Space</kbd>: the running block, pause and skip, and the same page to type on.</li>
+            <li><b>Mini timer.</b> <kbd>⇧⌘M</kbd> shrinks the timer into a small window that floats above everything.</li>
+            <li><b>Exact through sleep.</b> Timers run on timestamps, so closing the lid or quitting never loses a minute.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────── Sound ───────────── -->
+    <section class="sec" id="sound" aria-labelledby="sound-title">
+      <h2 id="sound-title">Sound that tells you which way you're going</h2>
+      <p class="sec-lede">Four packs, synthesised for Tempo. Going into focus falls and settles; coming out rises and opens. A soft heads-up a minute before a block ends, and optional ambience (brown noise, rain, waves) that fades in as you start and thins out at the end.</p>
+      <div class="sounds" id="sounds"></div>
+    </section>
+
+    <!-- ───────────── Keys ───────────── -->
+    <section class="sec" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Keys</h2>
+      <p class="sec-lede">Everything has a key. These are the ones you'll use daily.</p>
+      <div class="keys">
+        <div><span class="k"><kbd>⌘↵</kbd></span><span class="d">Start the plan, or the next pomodoro</span></div>
+        <div><span class="k"><kbd>Space</kbd></span><span class="d">Pause and resume</span></div>
+        <div><span class="k"><kbd>→</kbd></span><span class="d">Finish the block</span></div>
+        <div><span class="k"><kbd>+</kbd></span><span class="d">Add 5 minutes</span></div>
+        <div><span class="k"><kbd>E</kbd></span><span class="d">Edit the plan while it runs</span></div>
+        <div><span class="k"><kbd>Esc</kbd></span><span class="d">Back to the page; the timer keeps going</span></div>
+        <div><span class="k"><kbd>Tab</kbd> <kbd>⇧Tab</kbd></span><span class="d">Indent and outdent with everything under it</span></div>
+        <div><span class="k"><kbd>⌥⇧↑</kbd> <kbd>⌥⇧↓</kbd></span><span class="d">Move a line with its children</span></div>
+        <div><span class="k"><kbd>⌘.</kbd> <kbd>⌘⇧.</kbd></span><span class="d">Zoom into a branch, and back out</span></div>
+        <div><span class="k"><kbd>⌘⇧↵</kbd></span><span class="d">Check off</span></div>
+        <div><span class="k"><kbd>⌘1</kbd>…<kbd>9</kbd></span><span class="d">Jump to a plan or project</span></div>
+        <div><span class="k"><kbd>⌃⌥Space</kbd></span><span class="d">Menu bar panel, from anywhere</span></div>
+      </div>
+    </section>
+
+    <!-- ───────────── Get it ───────────── -->
+    <section class="sec get" id="get" aria-labelledby="get-title">
+      <img class="get-icon" src="icon.png" width="128" height="128" alt="" loading="lazy">
+      <h2 id="get-title">Get Tempo</h2>
+      <p class="sec-lede">There's no download yet. Tempo is built from its source with one script, and the build is signed for use on your own Mac only. It isn't notarised, so a copy sent to another Mac would be stopped by Gatekeeper.</p>
+      <!-- Owner: when the source has a public home, add the link here (e.g. a "Get the source" button). -->
+
+      <div class="get-grid">
+        <div class="get-steps">
+          <h3>Build it</h3>
+          <ol>
+            <li>You need a Mac with Apple silicon on macOS 13 or later, and the Xcode Command Line Tools: <code>xcode-select --install</code></li>
+            <li>In the Tempo folder, run:
+              <pre class="cmd"><code>./build.sh --install</code></pre>
+              That builds <code>dist/Tempo.app</code>, copies it to <code>~/Applications</code> and opens it. No other dependencies.</li>
+            <li>Find the ring in your menu bar, or press <kbd>⌃⌥Space</kbd>.</li>
+          </ol>
+        </div>
+        <div class="get-facts">
+          <h3>Good to know</h3>
+          <ul>
+            <li><b>Private.</b> No account, no network, no tracking. Your pages are one file in <code>~/Library/Application&nbsp;Support/Tempo</code>.</li>
+            <li><b>Small.</b> A native shell around one web page. No frameworks.</li>
+            <li><b>Plain text.</b> What you write is what's saved. Nothing hidden behind it.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span class="brand sm"><span class="mark" aria-hidden="true"></span>tempo</span>
+    <span>A page you write on. It keeps time.</span>
+  </footer>
+
+  <script src="demo.js"></script>
+</body>
+</html>

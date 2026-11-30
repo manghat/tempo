@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Tempo · outline prototype</title>
+<style>
+:root {
+  --bg: #0e0d0c; --line: rgba(255,240,220,.075); --line-hi: rgba(255,240,220,.14);
+  --text: #f4eee6; --text-2: #c9c1b6; --muted: #8d867c; --faint: #57524c;
+  --focus-a: #ff7657; --focus-b: #ffb35c; --break-a: #4fd8aa; --break-b: #58b9ff; --over: #ffcf5c;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(.2,.8,.2,1); --spring: cubic-bezier(.34,1.56,.64,1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.wrap { max-width: 900px; margin: 0 auto; padding: 28px 40px 80px; }
+.top { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; color: var(--muted); font-size: 12.5px; }
+.top b { color: var(--text-2); font-weight: 600; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 99px; background: rgba(255,246,232,.05); margin-left: auto; }
+.seg button { padding: 5px 12px; border-radius: 99px; font: 560 12px/1 var(--sans); color: var(--muted); }
+.seg button[aria-pressed="true"] { background: rgba(255,246,232,.12); color: var(--text); }
+.doc-title { font: 650 26px/1.2 var(--display); letter-spacing: -0.028em; margin: 0 0 4px; }
+.doc-kind { color: var(--faint); font-size: 12px; margin-bottom: 18px; }
+.keys { margin-top: 28px; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; color: var(--muted); font-size: 12.5px; }
+.keys kbd { font: 500 11.5px var(--sans); color: var(--text-2); }
+.narrow { max-width: 360px; }
+
+/* syntax */
+.hl-task { color: var(--text); } .hl-break { color: #bfeedd; } .hl-num { color: var(--focus-b); } .hl-break .hl-num { color: var(--break-a); }
+.hl-sep { color: var(--faint); } .hl-paren { color: var(--muted); } .hl-comment { color: var(--faint); font-style: italic; }
+.hl-note { color: var(--text-2); } .hl-q { color: var(--muted); }
+.hl-link { color: #9cc8ff; text-decoration: underline; text-decoration-color: rgba(156,200,255,.35); text-underline-offset: 3px; }
+
+/* ledger (from styles.css) */
+.ledger { --fs: 17px; --lh: 36px; --ans-w: 250px; position: relative; display: grid; grid-template-columns: minmax(0,1fr) var(--ans-w); column-gap: 28px; padding-bottom: 32px; }
+.lg-text { position: relative; min-width: 0; }
+.lg-mirror, .lg-text textarea { font: var(--fs)/var(--lh) var(--mono); letter-spacing: 0; tab-size: 2; margin: 0; padding: 0; border: 0; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.lg-mirror { position: absolute; inset: 0; pointer-events: none; color: var(--text); }
+.lg-text textarea { position: relative; z-index: 1; display: block; min-height: calc(var(--lh) * 8); resize: none; outline: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--focus-b); }
+.lg-text textarea::placeholder { color: var(--faint); }
+.lg-text textarea::selection { background: rgba(255,150,90,.25); color: transparent; }
+.ledger.empty .lg-mirror { visibility: hidden; }
+.ln { min-height: var(--lh); transition: opacity .4s; }
+.lg-mirror .ln-done { opacity: .38; }
+.lg-bands { position: absolute; top: 0; bottom: 0; left: -14px; right: -14px; pointer-events: none; }
+.lg-ans { position: relative; min-width: 0; }
+.ans-row { position: absolute; left: 0; right: 0; height: var(--lh); display: flex; align-items: center; justify-content: flex-end; gap: 10px; font: 500 13.5px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.a-t { color: var(--faint); } .a-d { color: var(--text-2); min-width: 40px; text-align: right; } .a-d.b { color: #9fe3cb; }
+.a-ok { color: var(--break-a); font-weight: 600; } .ans-row.done .a-d { color: var(--muted); }
+.a-q { color: var(--focus-b); font-weight: 600; }
+.a-dots { display: flex; gap: 5px; align-items: center; }
+.dot { width: 13px; height: 13px; border-radius: 50%; border: 1.6px solid rgba(255,240,220,.22); }
+.dot.on { background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); border-color: transparent; }
+.dot.over { background: var(--over); border-color: transparent; }
+.a-play { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: var(--text-2); background: rgba(255,246,232,.07); opacity: 0; transition: opacity .2s, background .2s, color .2s, transform .25s var(--spring); }
+.a-play svg { width: 11px; height: 11px; }
+.ans-row:hover .a-play, .ans-row.caret .a-play { opacity: 1; }
+.a-play:hover { color: #1a0f08; background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); transform: scale(1.08); }
+.a-slot { width: 24px; flex: none; }
+
+/* ─── new: outline ─── */
+.hl-check { color: var(--break-a); }
+.hl-done { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255,240,220,.28); }
+.hl-done .hl-num, .hl-done .hl-note, .hl-done .hl-task { color: inherit; }
+.lg-gut { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.lg-meas { position: absolute; visibility: hidden; font: var(--fs)/var(--lh) var(--mono); white-space: pre; }
+.lg-bul { position: absolute; width: 22px; height: var(--lh); margin-left: -22px; display: grid; place-items: center; pointer-events: auto; border-radius: 6px; }
+.lg-bul i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: transform .25s var(--spring), background .2s, box-shadow .2s; }
+.lg-bul:hover i { background: var(--text-2); transform: scale(1.3); }
+.lg-bul.shut i { background: var(--text-2); box-shadow: 0 0 0 4px rgba(255,246,232,.1); }
+.lg-bul.shut:hover i { box-shadow: 0 0 0 5px rgba(255,179,92,.2); background: var(--focus-b); }
+.lg-guide { position: absolute; width: 1px; margin-left: -11px; background: rgba(255,240,220,.07); }
+.ans-row.group .a-d { color: var(--muted); font-weight: 600; }
+.ans-row.group .a-t { color: var(--faint); }
+.a-bar { width: 56px; height: 4px; border-radius: 4px; background: rgba(255,240,220,.08); overflow: hidden; flex: none; }
+.a-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--focus-a), var(--focus-b)); transition: width .6s var(--ease); }
+.ans-row.done .a-bar i { background: var(--break-a); }
+.a-over { color: var(--over); font-weight: 500; }
+.a-split { padding: 4px 8px; border-radius: 99px; font: 600 11px/1 var(--sans); color: var(--over); background: rgba(255,207,92,.08); opacity: .75; transition: opacity .2s, background .2s; }
+.a-split:hover { opacity: 1; background: rgba(255,207,92,.16); }
+.a-hint { color: var(--faint); font-style: italic; font-weight: 450; opacity: 0; transition: opacity .2s; }
+.ans-row.caret .a-hint, .ans-row:hover .a-hint { opacity: 1; }
+.ans-row.next .a-play { opacity: 1; color: var(--focus-b); background: rgba(255,179,92,.12); }
+@keyframes lnGlow { 0% { background: rgba(79,216,170,0); } 25% { background: rgba(79,216,170,.16); } 100% { background: rgba(79,216,170,0); } }
+.lg-mirror .ln-glow { animation: lnGlow 1.6s var(--ease); border-radius: 8px; opacity: 1 !important; }
+.lg-zoom:not(.on) { display: none; }
+.lg-zoom { margin: -6px 0 12px; }
+.zc-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; color: var(--faint); margin-left: -6px; }
+.zc { padding: 3px 6px; border-radius: 6px; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zc:hover { color: var(--text); background: rgba(255,246,232,.05); }
+.zc-sep { color: var(--faint); }
+.zc-head { display: flex; align-items: center; gap: 10px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.zc-out { width: 28px; height: 28px; margin-left: -6px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.zc-out:hover { color: var(--text); background: rgba(255,246,232,.06); }
+.zc-title { flex: 1; min-width: 0; font: 600 20px/1.3 var(--mono); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zc-ans { color: var(--muted); font: 500 13px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zc-ans b { color: var(--text-2); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="top"><b>Outline prototype</b> · Tab/⇧Tab, Enter, ⌥⇧↑↓, click a bullet, ⌘. to zoom
+    <div class="seg"><button data-mode="plan" aria-pressed="true">Day plan</button><button data-mode="project">Project</button></div>
+    <div class="seg" style="margin-left:6px"><button data-w="wide" aria-pressed="true">Wide</button><button data-w="narrow">360px</button></div>
+  </div>
+  <h1 class="doc-title" id="title"></h1>
+  <div class="doc-kind" id="kind"></div>
+  <div id="host"><div id="led"></div></div>
+  <div class="keys">
+    <kbd>Enter</kbd><span>new line at the same depth; on an open parent, its first child; on an empty indented line, step out</span>
+    <kbd>Tab · ⇧Tab</kbd><span>indent / outdent with everything under it. After a name, Tab types " - "; Tab again indents. ⌥Tab always indents</span>
+    <kbd>⌥⇧↑ · ⌥⇧↓</kbd><span>move with children past a sibling</span>
+    <kbd>click bullet</kbd><span>fold · ⌘-click zooms in</span>
+    <kbd>⌘. · ⌘⇧.</kbd><span>zoom in / out</span>
+    <kbd>⌘⇧↵</kbd><span>check off</span>
+  </div>
+</div>
+<script>
+// ─── Minimal stand-ins for app.js ───
+const S = { settings: { pomo: 25, short: 5 }, run: null, docs: [
+  { id: 'p', kind: 'plan', name: 'Today', progress: {}, folded: {}, zoom: null, text:
+`Launch the website
+  Write the copy
+    Hero and pricing - 45
+      say who it's for in one line
+    About page - 30
+  Build - 2h
+    rough is fine, ship then polish
+  break (walk) - 15
+  Deploy - 20
+Inbox zero - 15
+break (lunch) - 40
+Plan next week
+  start with what slipped
+
+? finish` },
+  { id: 'j', kind: 'project', name: 'Launch', progress: { 'competitive research › pricing pages': 2, 'competitive research › app store reviews': 1, 'mvp scoping': 1 }, folded: {}, zoom: null, text:
+`Competitive research
+  Pricing pages - 2
+  App store reviews - 2
+One page pitch - 2
+MVP scoping - 6
+Build
+  Auth - 3
+  Timer engine - 4
+    timestamps, never decrements
+  Outline editor - 5
+Marketing and planning
+
+? left` },
+] };
+let cur = 'p';
+const docById = (id) => S.docs.find((d) => d.id === id);
+const docName = (d) => d.name;
+const save = () => {};
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
+const fmtDur = (m) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`; };
+const clock = (t) => new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(t)).filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
+const BREAK_RE = /\b(break|rest|lunch|dinner|breakfast|brunch|snack|coffee|tea|walk|nap|stretch|breather|meditat\w*|recharge)\b/i;
+const UNIT = 'hours?|hrs?|h|minutes?|mins?|m|pomodoros?|pomos?|p|🍅|x';
+const SEP_RE = new RegExp(`^(.*?\\S)(?:\\s+[-–—:|=@]\\s*|\\s*[-–—:|=@]\\s+)(\\d+(?:\\.\\d+)?)\\s*(${UNIT})?\\.?\\s*$`, 'iu');
+const UNIT_RE = new RegExp(`^(.*?\\S)\\s+(\\d+(?:\\.\\d+)?)\\s*(${UNIT})\\.?\\s*$`, 'iu');
+const TAIL_RE = new RegExp(`^(.*?)(\\d+(?:\\.\\d+)?\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu');
+const BULLET_RE = /^\s*(?:[-*•]|\d+[.)])\s+/;
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"')]+[^\s<>"').,;:!?]/gi;
+const isComment = (t) => /^(#|\/\/)/.test(t);
+const isQuestion = (t) => /^\?/.test(t);
+function taskMatch(line) { const m = line.match(SEP_RE) || line.match(UNIT_RE); return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null; }
+const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
+function hlLine(raw, kind) {
+  const t = raw.trim();
+  if (!t) return esc(raw);
+  const dm = !isComment(t) && !isQuestion(t) && raw.match(/^([ \t]*)(✓|✔|\[x\])(\s*)/i);
+  if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind)}</span>`;
+  if (isComment(t)) return `<span class="hl-comment">${linkify(esc(raw))}</span>`;
+  if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
+  const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
+  const m = tm && raw.match(TAIL_RE);
+  if (!m || !m[1].trim()) return `<span class="hl-note">${linkify(esc(raw))}</span>`;
+  const cls = kind === 'plan' && BREAK_RE.test(raw) ? 'hl-break' : 'hl-task';
+  const pre = linkify(esc(m[1])).replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>').replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
+  return `<span class="${cls}">${pre}<span class="hl-num">${esc(m[2])}</span></span>`;
+}
+function urlAt() { return null; } function openURL() {}
+const renderTick = () => {};
+const COPY = {
+  plan: { placeholder: 'Write proposal - 25', zoomPlaceholder: "What's the smallest next step? Give it a number.\n  e.g. Outline the hero - 20" },
+  project: { placeholder: 'Research - 3', zoomPlaceholder: "What's the smallest next step? Give it a number.\n  e.g. Outline the hero - 1" },
+};
+const playS = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
+</script>
+<script src="engine.js"></script>
+<script src="ledger.js"></script>
+<script>
+function onDocText(doc, text) { carryKeys(doc, doc.text, text); doc.text = text; renderAll(); }
+const isOpen = (doc, x) => !x.done && (doc.progress[x.key] || 0) < x.count;
+function nextTask(doc, scope) {
+  const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null);
+  return L.find((l) => l.type === 'task' && inRange(rg, l.line) && isOpen(doc, l)) || null;
+}
+function lineMarks(doc) {
+  const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), m = {};
+  L.forEach((l) => {
+    if (l.done) m[l.line] = 'ln-done';
+    else if (l.type === 'task' && doc.kind === 'project' && !isOpen(doc, l)) m[l.line] = 'ln-done';
+    else if (l.type === 'group') { const g = R.get(l.line); if (g && g.steps && !g.open) m[l.line] = 'ln-done'; }
+  });
+  return m;
+}
+function zoomSummary(doc, L, root) {
+  const R = rollup(doc, L), g = R.get(root), l = L[root];
+  if (!g) return l.type === 'task' ? (doc.kind === 'plan' ? fmtDur(l.mins) : `${l.count} pomodoros`) : 'no steps yet';
+  return doc.kind === 'plan' ? `<b>${fmtDur(g.mins)}</b> · ${g.open} step${g.open === 1 ? '' : 's'}` : `<b>${g.counted} / ${g.total}</b> pomodoros`;
+}
+function ledgerRows(doc) {
+  const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = [], big = 4 * S.settings.pomo;
+  const hasTaskAbove = (l) => { for (let a = l.parent; a >= 0; a = L[a].parent) if (L[a].type === 'task') return true; return false; };
+  const firstStep = (l) => l.kids && (l.type === 'note' || l.type === 'comment') && !hasTaskAbove(l);
+  const split = (l) => `<button class="a-split" data-split="${l.line}" title="Big steps are easier to start in pieces. Opens a line under it">split</button>`;
+  if (doc.kind === 'plan') {
+    const steps = planSnapshot(doc, doc.zoom), at = new Map(); let t = Date.now();
+    steps.forEach((x) => { at.set(x.line, t); t += x.mins * 60000; });
+    L.forEach((l) => {
+      if (l.type === 'q') { out[l.line] = { html: `<span class="a-q">${fmtTimeShort(t)}</span>` }; return; }
+      if (firstStep(l)) { out[l.line] = { html: '<span class="a-hint">first step?</span>' }; return; }
+      if (l.type === 'group') {
+        const g = R.get(l.line);
+        if (!g.open) { out[l.line] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(g.all)}</span>`, cls: 'group done' }; return; }
+        const over = l.budget && g.all > l.budget ? `<span class="a-over">of ${fmtDur(l.budget)}</span>` : '';
+        out[l.line] = { html: `<span class="a-t">${at.has(g.first) ? clock(at.get(g.first)) : ''}</span>${over}<span class="a-d">${fmtDur(g.mins)}</span>`, cls: 'group' };
+        return;
+      }
+      if (l.type !== 'task') return;
+      if (l.done) { out[l.line] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(l.mins)}</span>`, cls: 'done' }; return; }
+      const b = l.isBreak ? ' b' : '';
+      out[l.line] = { html: `${l.mins > big ? split(l) : ''}<span class="a-t">${at.has(l.line) ? clock(at.get(l.line)) : ''}</span><span class="a-d${b}">${fmtDur(l.mins)}</span>` };
+    });
+    return out;
+  }
+  const nx = nextTask(doc, doc.zoom);
+  L.forEach((l) => {
+    if (l.type === 'q') { const g = { counted: 0, total: 0 }; L.forEach((x) => { if (x.type === 'task') { const d = doc.progress[x.key] || 0; g.total += x.count; g.counted += isOpen(doc, x) ? Math.min(d, x.count) : x.count; } }); out[l.line] = { html: `<span class="a-q">${g.total - g.counted} pomodoros left</span>` }; return; }
+    if (firstStep(l) || (l.type === 'note' && !l.kids && l.depth === 0 && !hasTaskAbove(l) && false)) { out[l.line] = { html: '<span class="a-hint">first step?</span>' }; return; }
+    if (l.type === 'group') {
+      const g = R.get(l.line), pct = g.total ? Math.round((g.counted / g.total) * 100) : 0;
+      const over = l.budget && g.total > l.budget ? `<span class="a-over">of ${l.budget}</span>` : '';
+      out[l.line] = !g.open
+        ? { html: `<span class="a-ok">✓</span><span class="a-d${g.done > g.total ? ' a-over' : ''}">${g.done}/${g.total}</span>`, cls: 'group done' }
+        : { html: `${over}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${g.counted}/${g.total}</span>`, cls: 'group' };
+      return;
+    }
+    if (l.type !== 'task') return;
+    const d = doc.progress[l.key] || 0, complete = !isOpen(doc, l);
+    let dots = '';
+    for (let k = 0; k < Math.max(l.count, d); k++) dots += `<button class="dot ${k < d ? (k >= l.count ? 'over' : 'on') : ''}" data-key="${esc(l.key)}" data-i="${k}"></button>`;
+    const tail = complete ? `<span class="a-slot"></span><span class="a-d a-ok">${d}/${l.count}${l.done ? ' ✓' : ''}</span>`
+      : `<button class="a-play" data-log="${esc(l.key)}" title="Log a pomodoro (prototype)">${playS}</button><span class="a-d">${d}/${l.count}</span>`;
+    out[l.line] = { html: `${!complete && l.count > 4 ? split(l) : ''}<span class="a-dots">${dots}</span>${tail}`, cls: (complete ? 'done' : '') + (nx && nx.line === l.line ? ' next' : '') };
+  });
+  return out;
+}
+const fmtTimeShort = (t) => `if you start now, ${new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).format(new Date(t))}`;
+
+const ed = makeLedger(document.getElementById('led'), () => docById(cur));
+function renderAll() {
+  const d = docById(cur);
+  document.getElementById('title').textContent = d.name;
+  document.getElementById('kind').textContent = d.kind === 'plan' ? 'Day plan · numbers are minutes' : 'Project · numbers are pomodoros';
+  ed.refresh();
+}
+document.addEventListener('click', (e) => {
+  let el;
+  if ((el = e.target.closest('[data-mode]'))) { cur = el.dataset.mode === 'plan' ? 'p' : 'j'; document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b === el))); renderAll(); }
+  if ((el = e.target.closest('[data-w]'))) { document.getElementById('wrap').classList.toggle('narrow', el.dataset.w === 'narrow'); document.querySelectorAll('[data-w]').forEach((b) => b.setAttribute('aria-pressed', String(b === el))); }
+  if ((el = e.target.closest('[data-log]'))) { const d = docById(cur); d.progress[el.dataset.log] = (d.progress[el.dataset.log] || 0) + 1; renderAll(); }
+  if ((el = e.target.closest('.dot[data-key]'))) { const d = docById(cur), k = el.dataset.key, i = +el.dataset.i, n = d.progress[k] || 0; d.progress[k] = i < n ? i : i + 1; renderAll(); }
+  if ((el = e.target.closest('[data-split]'))) splitTask(cur, +el.dataset.split, el.closest('#host'));
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.activeElement.tagName !== 'TEXTAREA') { const d = docById(cur); if (d.zoom) { const L = parseLines(d.text, d.kind), r = L.findIndex((l) => l.key === d.zoom); setZoom(d, r >= 0 && L[r].parent >= 0 ? L[L[r].parent].key : null); } }
+});
+renderAll();
+</script>
+</body>
+</html>

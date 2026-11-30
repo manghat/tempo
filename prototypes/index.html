@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempo · text-first prototypes</title>
+<style>
+:root {
+  --bg: #0e0d0c; --text: #f4eee6; --text-2: #c9c1b6; --muted: #8d867c; --faint: #57524c; --line: rgba(255,240,220,.075);
+  --focus-a: #ff7657; --focus-b: #ffb35c; --break-a: #4fd8aa; --break-b: #58b9ff; --over: #ffcf5c;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace; --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --lh: 40px; --fs: 19px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* Prototype switcher */
+.switcher { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 4px; padding: 4px;
+  background: rgba(30,27,24,.85); border: 1px solid rgba(255,240,220,.12); border-radius: 12px; backdrop-filter: blur(20px); }
+.switcher button { padding: 7px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 560; color: var(--muted); }
+.switcher button[aria-pressed="true"] { background: rgba(255,246,232,.1); color: var(--text); }
+.switcher .sep { width: 1px; background: rgba(255,240,220,.12); margin: 4px 4px; }
+.about { position: fixed; top: 14px; left: 18px; max-width: min(300px, calc(50vw - 270px)); color: var(--faint); font-size: 12px; z-index: 10; line-height: 1.5; }
+.about b { color: var(--muted); font-weight: 600; }
+
+/* Shared editor: one textarea, no wrapping, so every overlay lines up by line number */
+.stage { position: absolute; inset: 0; }
+.ed { position: relative; }
+.ed textarea, .ed .mirror {
+  font: var(--fs)/var(--lh) var(--mono); margin: 0; padding: 0; border: 0; width: 100%; white-space: pre; tab-size: 4; letter-spacing: 0;
+}
+.ed textarea { position: relative; z-index: 2; display: block; resize: none; outline: none; background: transparent; color: transparent;
+  caret-color: var(--focus-b); overflow: hidden; min-height: calc(var(--lh) * 8); }
+.ed textarea::selection { background: rgba(255,150,90,.25); color: transparent; }
+.ed .mirror { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.mirror .ln { display: block; height: var(--lh); position: relative; }
+.n { color: var(--focus-b); } .brk { color: #bfeedd; } .brk .n { color: var(--break-a); } .sep2 { color: var(--faint); } .paren { color: var(--muted); }
+.cmt { color: var(--faint); font-style: italic; } .q { color: var(--muted); }
+.ln.done { opacity: .38; }
+.ln.now::before { content: ""; position: absolute; inset: 4px -12px; border-radius: 10px; z-index: -1;
+  background: linear-gradient(90deg, rgba(255,140,90,.16) var(--p, 0%), rgba(255,246,232,.035) var(--p, 0%)); }
+.ln.now.b::before { background: linear-gradient(90deg, rgba(79,216,170,.16) var(--p, 0%), rgba(255,246,232,.035) var(--p, 0%)); }
+.res { position: absolute; z-index: 3; pointer-events: none; }
+.res .r { height: var(--lh); display: flex; align-items: center; white-space: nowrap; font: 500 14px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.r .t { color: var(--muted); } .r .d { color: var(--text-2); } .r .acc { color: var(--focus-b); font-weight: 600; } .r .bacc { color: var(--break-a); font-weight: 600; }
+.r .ok { color: var(--break-a); } .r .warn { color: var(--faint); font-style: italic; font-weight: 400; }
+.dots { letter-spacing: 3px; font-size: 13px; } .dots .on { color: var(--focus-b); } .dots .off { color: var(--faint); } .dots .ov { color: var(--over); }
+.pill-btn { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 99px; font: 600 13px/1 var(--sans);
+  color: #1a0f08; background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); box-shadow: 0 8px 24px -10px rgba(255,118,87,.7); }
+.ghost { pointer-events: auto; padding: 7px 11px; border-radius: 99px; font: 550 12.5px/1 var(--sans); color: var(--muted); background: rgba(255,246,232,.06); }
+.ghost:hover { color: var(--text); }
+.ghost[aria-pressed="true"] { color: var(--focus-b); background: rgba(255,179,92,.1); }
+.kind { pointer-events: auto; display: inline-flex; gap: 2px; padding: 3px; border-radius: 99px; background: rgba(255,246,232,.05); }
+.kind button { padding: 5px 11px; border-radius: 99px; font: 560 12px/1 var(--sans); color: var(--muted); }
+.kind button[aria-pressed="true"] { background: rgba(255,246,232,.12); color: var(--text); }
+
+/* ─── A · Ledger (Numi): text left, answers right-aligned on the same line ─── */
+#A { display: grid; grid-template-rows: 1fr auto; padding: 72px 0 0; }
+#A .scroll { overflow: auto; padding: 0 max(32px, calc((100vw - 980px) / 2)); }
+#A .ed { padding-right: 260px; }
+#A .res { top: 0; right: 0; width: 250px; align-items: flex-end; display: flex; flex-direction: column; }
+#A .res .r { justify-content: flex-end; gap: 12px; }
+#A .total { display: flex; align-items: center; gap: 16px; padding: 14px max(32px, calc((100vw - 980px) / 2)); border-top: 1px solid var(--line); background: rgba(14,13,12,.9); }
+#A .total .sum { margin-left: auto; text-align: right; font: 500 14px/1.3 var(--sans); color: var(--muted); }
+#A .total .sum b { display: block; font: 600 22px/1.1 var(--sans); color: var(--text); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+#A .topbar { position: fixed; top: 0; left: 0; height: 3px; background: linear-gradient(90deg, var(--focus-a), var(--focus-b)); z-index: 9; transition: width .3s linear; }
+
+/* ─── B · Timeline gutter: the editor is the schedule ─── */
+#B { padding: 76px 0 0; overflow: auto; }
+#B .wrap { width: min(860px, calc(100vw - 48px)); margin: 0 auto; display: grid; grid-template-columns: 78px 1fr; gap: 0 30px; }
+#B .gut { position: relative; }
+#B .gut .r { padding-right: 0; height: var(--lh); display: flex; align-items: center; white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; justify-content: flex-end; gap: 12px; font-size: 12.5px; position: relative; }
+#B .gut .r::after { content: ""; width: 10px; height: 10px; border-radius: 50%; flex: none; margin-right: -20px; background: var(--c, transparent); box-shadow: 0 0 0 4px var(--h, transparent); position: relative; z-index: 2; }
+#B .rail { position: absolute; right: -16px; width: 2px; background: var(--line); }
+#B .ed .res { right: 0; top: 0; display: flex; flex-direction: column; align-items: flex-end; }
+#B .ed .res .r { justify-content: flex-end; }
+#B .now-card { position: sticky; bottom: 24px; margin: 30px auto 40px; width: min(860px, calc(100vw - 48px)); display: flex; align-items: center; gap: 18px; padding: 16px 20px;
+  border-radius: 18px; background: rgba(30,27,24,.85); border: 1px solid rgba(255,240,220,.12); backdrop-filter: blur(20px); }
+#B .now-card .big { font: 200 44px/1 var(--sans); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+#B .now-card .lbl { color: var(--muted); font-size: 12.5px; } #B .now-card .ttl { font: 600 16px/1.3 var(--sans); }
+#B .now-card .sp { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+/* ─── C · Ghost text: answers trail each line; ask questions inline ─── */
+#C { padding: 90px 0 0; overflow: auto; }
+#C .col { width: min(720px, calc(100vw - 48px)); margin: 0 auto; }
+#C .res { top: 0; left: 0; right: 0; }
+#C .res .r { position: relative; }
+#C .res .r span.g { position: absolute; left: calc(var(--x) * var(--cw, 11.4px) + 18px); font: 450 15px/1 var(--sans); color: var(--faint); }
+#C .res .r span.g.live { color: var(--focus-b); font-weight: 600; }
+#C .res .r span.g.ans { color: var(--text); font-weight: 600; }
+#C .res .r span.g.ans::before { content: "= "; color: var(--faint); font-weight: 400; }
+#C .ed .mirror, #C .ed textarea, #C .res .r span.g { }
+#C .res .r span.g { font-family: var(--sans); }
+#C .chFix { font: var(--fs)/1 var(--mono); }
+#C .float { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 9px 9px 9px 18px;
+  border-radius: 99px; background: rgba(30,27,24,.85); border: 1px solid rgba(255,240,220,.14); backdrop-filter: blur(20px); z-index: 9; }
+#C .float .tm { font: 600 15px/1 var(--sans); font-variant-numeric: tabular-nums; } #C .float .tt { color: var(--text-2); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#C .hintline { color: var(--faint); font-size: 12.5px; margin: 0 0 18px; }
+#C .hintline code { font: 12px var(--mono); color: var(--muted); background: rgba(255,246,232,.05); padding: 2px 6px; border-radius: 5px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="switcher" role="tablist">
+  <button data-p="A">A · Ledger</button><button data-p="B">B · Timeline</button><button data-p="C">C · Ghost text</button>
+  <span class="sep"></span>
+  <button data-k="plan">Day plan</button><button data-k="project">Project</button>
+</div>
+<div class="about" id="about"></div>
+
+<!-- A -->
+<section class="stage" id="A">
+  <div class="topbar" id="Abar" style="width:0"></div>
+  <div class="scroll"><div class="ed" id="Aed"></div></div>
+  <div class="total" id="Atotal"></div>
+</section>
+<!-- B -->
+<section class="stage hidden" id="B">
+  <div class="wrap"><div class="gut" id="Bgut"></div><div class="ed" id="Bed"></div></div>
+  <div class="now-card" id="Bnow"></div>
+</section>
+<!-- C -->
+<section class="stage hidden" id="C">
+  <div class="col"><p class="hintline" id="Chint"></p><div class="ed" id="Ced"></div></div>
+  <div class="float" id="Cfloat"></div>
+</section>
+
+<script>
+(() => {
+  const POMO = 25, SHORT = 5;
+  const TEXT = {
+    plan: `Work on proposal - 20\nbreak (call mom) - 5\nCreate a new pitch - 30\nbreak (lunch) - 40\nInbox zero - 15\n\n? finish\n? left`,
+    project: `Competitive research - 3\nOne page pitch - 2\nMVP scoping - 4\nBuild - 5\nMarketing and planning - 3\n\n? left\n? days`,
+  };
+  const ABOUT = {
+    A: '<b>Ledger.</b> Like Numi: you write on the left, Tempo answers on the right of the same line. Totals live in a footer. The running line fills up behind the text.',
+    B: '<b>Timeline.</b> The editor is the schedule: start times and a rail sit in the left gutter, durations on the right. A floating card holds the live countdown.',
+    C: '<b>Ghost text.</b> A quiet writing column. Answers trail each line in grey, and you can ask questions inline: <code>? finish</code>, <code>? left</code>, <code>? focus</code>, <code>? days</code>.',
+  };
+  let P = 'A', K = 'plan', speed = 1;
+  const progress = { 'competitive research': 3, 'one page pitch': 1 };
+  let run = null; // plan: {start}; project: {line, key, start}
+
+  // ─── parser ───
+  const BREAK_RE = /\b(break|rest|lunch|dinner|coffee|tea|walk|nap|stretch)\b/i;
+  const LINE_RE = /^(.*?)(?:\s*[-–—:]\s*|\s+)(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|p|pomos?)?\s*$/i;
+  function parse(text) {
+    return text.split('\n').map((raw, i) => {
+      const t = raw.trim();
+      if (!t) return { i, empty: true };
+      if (t.startsWith('#')) return { i, comment: true };
+      if (t.startsWith('?')) return { i, q: t.slice(1).trim().toLowerCase() };
+      const m = t.match(LINE_RE);
+      if (!m || !m[1].trim()) return { i, error: true, title: t };
+      const n = parseFloat(m[2]), u = (m[3] || '').toLowerCase();
+      const item = { i, title: m[1].replace(/\s*\(.*\)\s*$/, '').trim(), key: m[1].trim().toLowerCase(), isBreak: K === 'plan' && BREAK_RE.test(t) };
+      if (K === 'plan') item.mins = /^h/.test(u) ? n * 60 : /^p/.test(u) ? n * POMO : n;
+      else item.count = Math.max(1, Math.round(/^h/.test(u) ? n * 60 / POMO : /^m/.test(u) ? n / POMO : n));
+      return item;
+    });
+  }
+  const hl = (raw) => {
+    const t = raw.trim(); const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    if (!t) return esc(raw);
+    if (t.startsWith('#')) return `<span class="cmt">${esc(raw)}</span>`;
+    if (t.startsWith('?')) return `<span class="q">${esc(raw)}</span>`;
+    const m = raw.match(/^(.*?)(\d+(?:\.\d+)?\s*[a-z]*\s*)$/i);
+    if (!m || !m[1].trim()) return esc(raw);
+    const pre = esc(m[1]).replace(/\(([^)]*)\)/g, '<span class="paren">($1)</span>').replace(/([-–—:])(\s*)$/, '<span class="sep2">$1</span>$2');
+    return `<span class="${K === 'plan' && BREAK_RE.test(raw) ? 'brk' : ''}">${pre}<span class="n">${esc(m[2])}</span></span>`;
+  };
+  const fmtDur = (m) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`; };
+  const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const at = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const simElapsed = () => run ? (Date.now() - run.start) * speed : 0;
+
+  // ─── model: what every line "means" right now ───
+  function model() {
+    const lines = parse(TEXT[K]), items = lines.filter((l) => l.mins || l.count);
+    const now = Date.now(), el = simElapsed();
+    const info = {}; let cur = null, remaining = 0, endT = now, totalMins = 0, focusMins = 0, frac = 0;
+    if (K === 'plan') {
+      let acc = 0, t = run ? now - el / speed * 0 - el : now; // simulated start
+      if (run) t = now - el; else t = now;
+      items.forEach((x) => {
+        const s = acc, e = acc + x.mins * 60000; acc = e; totalMins += x.mins; if (!x.isBreak) focusMins += x.mins;
+        let st = '';
+        if (run) { if (el >= e) st = 'done'; else if (el >= s) { st = 'now'; cur = x; remaining = e - el; frac = (el - s) / (e - s); } }
+        info[x.i] = { x, st, startT: t + s, endT: t + e, frac: st === 'now' ? frac : 0 };
+      });
+      endT = (run ? now - el : now) + acc;
+      if (run && el >= acc) { run = null; }
+    } else {
+      items.forEach((x) => {
+        const d = progress[x.key] || 0; let st = d >= x.count ? 'done' : '';
+        if (run && run.key === x.key) { st = 'now'; cur = x; remaining = POMO * 60000 - el; frac = el / (POMO * 60000); if (remaining <= 0) { progress[x.key] = d + 1; run = null; } }
+        info[x.i] = { x, st, d, frac: st === 'now' ? frac : 0 };
+        totalMins += x.count; focusMins += Math.max(0, x.count - d);
+      });
+    }
+    return { lines, items, info, cur, remaining, endT, totalMins, focusMins, frac };
+  }
+  function answer(q, M) {
+    if (K === 'plan') {
+      if (/finish|end|done/.test(q)) return at(M.endT);
+      if (/left|remain/.test(q)) return fmtDur((M.endT - Date.now()) / 60000);
+      if (/focus/.test(q)) return fmtDur(M.items.filter((x) => !x.isBreak).reduce((a, x) => a + x.mins, 0));
+      if (/break/.test(q)) return fmtDur(M.items.filter((x) => x.isBreak).reduce((a, x) => a + x.mins, 0));
+    } else {
+      const left = M.focusMins;
+      if (/left|remain/.test(q)) return `${left} pomodoros · ${fmtDur(left * POMO + Math.max(0, left - 1) * SHORT)}`;
+      if (/days?/.test(q)) return `${Math.ceil(left / 8)} days at 8 a day`;
+      if (/total|planned/.test(q)) return `${M.totalMins} pomodoros`;
+    }
+    return 'try finish · left · focus · days';
+  }
+  const dots = (x, d) => { let s = ''; for (let k = 0; k < Math.max(x.count, d); k++) s += k < d ? (k >= x.count ? '<span class="ov">●</span>' : '<span class="on">●</span>') : '<span class="off">○</span>'; return `<span class="dots">${s}</span>`; };
+
+  // ─── one editor per prototype ───
+  const eds = {};
+  function makeEd(id, onRender) {
+    const host = document.getElementById(id);
+    host.innerHTML = '<pre class="mirror"></pre><textarea spellcheck="false"></textarea><div class="res"></div>';
+    const ta = host.querySelector('textarea');
+    ta.addEventListener('input', () => { TEXT[K] = ta.value; renderAll(); });
+    eds[id] = { host, ta, mirror: host.querySelector('.mirror'), res: host.querySelector('.res'), onRender };
+  }
+  function paintEd(e, M) {
+    if (document.activeElement !== e.ta && e.ta.value !== TEXT[K]) e.ta.value = TEXT[K];
+    const rows = TEXT[K].split('\n');
+    e.ta.style.height = 'auto'; e.ta.style.height = Math.max(e.ta.scrollHeight, rows.length * 40 + 40) + 'px';
+    e.mirror.innerHTML = rows.map((r, i) => { const inf = M.info[i]; const cls = inf ? `${inf.st}${inf.x.isBreak ? ' b' : ''}` : ''; return `<span class="ln ${cls}" style="--p:${inf ? inf.frac * 100 : 0}%">${hl(r) || ' '}</span>`; }).join('');
+  }
+
+  // A · Ledger
+  makeEd('Aed'); makeEd('Bed'); makeEd('Ced');
+  function renderA(M) {
+    const e = eds.Aed; paintEd(e, M);
+    e.res.innerHTML = M.lines.map((l) => {
+      const inf = M.info[l.i];
+      if (l.q) return `<div class="r"><span class="acc">${answer(l.q, M)}</span></div>`;
+      if (l.error) return `<div class="r"><span class="warn">${K === 'plan' ? 'add minutes' : 'add a count'}</span></div>`;
+      if (!inf) return '<div class="r"></div>';
+      if (K === 'plan') {
+        if (inf.st === 'now') return `<div class="r"><span class="${inf.x.isBreak ? 'bacc' : 'acc'}">${clock(M.remaining / 1)} left</span></div>`;
+        if (inf.st === 'done') return `<div class="r"><span class="ok">✓</span><span class="t">${fmtDur(inf.x.mins)}</span></div>`;
+        return `<div class="r"><span class="t">${at(inf.startT)}</span><span class="d">${fmtDur(inf.x.mins)}</span></div>`;
+      }
+      if (inf.st === 'now') return `<div class="r">${dots(inf.x, inf.d)}<span class="acc">${clock(M.remaining)}</span></div>`;
+      return `<div class="r">${dots(inf.x, inf.d)}<span class="${inf.st === 'done' ? 'ok' : 'd'}">${inf.d}/${inf.x.count}</span></div>`;
+    }).join('');
+    document.getElementById('Abar').style.width = run && K === 'plan' ? `${(simElapsed() / ((M.endT - (Date.now() - simElapsed())) || 1)) * 100}%` : run ? `${M.frac * 100}%` : '0';
+    document.getElementById('Atotal').innerHTML = `${controls(M)}<div class="sum">${K === 'plan'
+      ? `<b>${fmtDur(M.items.reduce((a, x) => a + x.mins, 0))}</b>done by ${at(M.endT)}`
+      : `<b>${M.totalMins - M.focusMins} / ${M.totalMins}</b>pomodoros · ${fmtDur(M.focusMins * POMO)} of focus left`}</div>`;
+  }
+  // B · Timeline gutter
+  function renderB(M) {
+    const e = eds.Bed; paintEd(e, M);
+    const rows = TEXT[K].split('\n');
+    let first = -1, last = -1;
+    document.getElementById('Bgut').innerHTML = rows.map((_, i) => {
+      const inf = M.info[i]; if (!inf) return '<div class="r"></div>';
+      if (first < 0) first = i; last = i;
+      const c = inf.st === 'done' ? 'var(--faint)' : inf.x.isBreak ? 'var(--break-a)' : 'var(--focus-b)';
+      const h = inf.st === 'now' ? (inf.x.isBreak ? 'rgba(79,216,170,.2)' : 'rgba(255,179,92,.2)') : 'transparent';
+      const label = K === 'plan' ? (inf.st === 'done' ? '✓' : at(inf.startT)) : `${inf.d}/${inf.x.count}`;
+      return `<div class="r" style="--c:${c};--h:${h}"><span class="${inf.st === 'now' ? 'acc' : 't'}">${label}</span></div>`;
+    }).join('') + (first >= 0 ? `<div class="rail" style="top:${first * 40 + 20}px;height:${(last - first) * 40}px"></div>` : '');
+    e.res.innerHTML = M.lines.map((l) => {
+      const inf = M.info[l.i];
+      if (l.q) return `<div class="r"><span class="acc">${answer(l.q, M)}</span></div>`;
+      if (!inf) return '<div class="r"></div>';
+      return `<div class="r">${K === 'plan' ? `<span class="d">${fmtDur(inf.x.mins)}</span>` : dots(inf.x, inf.d)}</div>`;
+    }).join('');
+    const cur = M.cur;
+    document.getElementById('Bnow').innerHTML = cur
+      ? `<div class="big">${clock(M.remaining)}</div><div><div class="lbl">${cur.isBreak ? 'Break' : 'Focus'} · now</div><div class="ttl">${cur.title}</div></div><div class="sp">${controls(M)}</div>`
+      : `<div><div class="lbl">${K === 'plan' ? `${fmtDur(M.items.reduce((a, x) => a + x.mins, 0))} planned` : `${M.focusMins} pomodoros to go`}</div><div class="ttl">${K === 'plan' ? `Done by ${at(M.endT)} if you start now` : 'Pick up where you left off'}</div></div><div class="sp">${controls(M)}</div>`;
+  }
+  // C · Ghost text
+  function renderC(M) {
+    const e = eds.Ced; paintEd(e, M);
+    const rows = TEXT[K].split('\n');
+    e.res.innerHTML = rows.map((raw, i) => {
+      const l = M.lines[i], inf = M.info[i], x = raw.replace(/\s+$/, '').length;
+      let g = '';
+      if (l.q) g = `<span class="g ans" style="--x:${x}">${answer(l.q, M)}</span>`;
+      else if (inf && inf.st === 'now') g = `<span class="g live" style="--x:${x}">${clock(M.remaining)} left</span>`;
+      else if (inf && K === 'plan') g = `<span class="g" style="--x:${x}">${inf.st === 'done' ? 'done' : `${at(inf.startT)} – ${at(inf.endT)}`}</span>`;
+      else if (inf) g = `<span class="g" style="--x:${x}">${inf.d}/${inf.x.count} · ${fmtDur(inf.x.count * POMO)}</span>`;
+      return `<div class="r chFix">${g}</div>`;
+    }).join('');
+    document.getElementById('Chint').innerHTML = K === 'plan'
+      ? 'Minutes after each block. Ask anything with <code>?</code>: <code>? finish</code> <code>? left</code> <code>? focus</code> <code>? breaks</code>'
+      : 'Pomodoros after each task. Ask with <code>?</code>: <code>? left</code> <code>? days</code> <code>? total</code>';
+    document.getElementById('Cfloat').innerHTML = M.cur
+      ? `<span class="tm">${clock(M.remaining)}</span><span class="tt">${M.cur.title}</span>${controls(M)}`
+      : `<span class="tt">${K === 'plan' ? `Done by ${at(M.endT)}` : `${M.focusMins} pomodoros to go`}</span>${controls(M)}`;
+  }
+
+  function controls(M) {
+    return `${run ? '<button class="ghost" data-a="stop">Stop</button>' : `<button class="pill-btn" data-a="start">▶ ${K === 'plan' ? 'Start plan' : 'Start next'}</button>`}<button class="ghost" data-a="speed" aria-pressed="${speed > 1}" title="Demo speed">60×</button>`;
+  }
+  function renderAll() {
+    const M = model();
+    if (P === 'A') renderA(M); else if (P === 'B') renderB(M); else renderC(M);
+    document.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === P)));
+    document.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === K)));
+    document.getElementById('about').innerHTML = ABOUT[P];
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.p) { P = b.dataset.p; ['A', 'B', 'C'].forEach((id) => document.getElementById(id).classList.toggle('hidden', id !== P)); }
+    if (b.dataset.k) { K = b.dataset.k; run = null; }
+    if (b.dataset.a === 'start') {
+      if (K === 'plan') run = { start: Date.now() };
+      else { const M = model(); const x = M.items.find((it) => (progress[it.key] || 0) < it.count); if (x) run = { key: x.key, start: Date.now() }; }
+    }
+    if (b.dataset.a === 'stop') run = null;
+    if (b.dataset.a === 'speed') {
+      const el = simElapsed(); speed = speed > 1 ? 1 : 60;
+      if (run) run.start = Date.now() - el / speed;
+    }
+    renderAll();
+  });
+  { const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(document.documentElement).getPropertyValue('--fs').trim() + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--mono'); document.documentElement.style.setProperty('--cw', c.measureText('MMMMMMMMMM').width / 10 + 'px'); }
+  renderAll();
+  setInterval(() => { if (run) renderAll(); }, 250);
+})();
+</script>
+</body>
+</html>

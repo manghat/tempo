@@ -1,0 +1,57 @@
+# Tempo — product direction
+
+## What it's for
+Two jobs, one surface:
+1. **Day plan.** "Work on proposal - 20 / break (call mom) - 5 / …" becomes a schedule that runs itself, block after block.
+2. **Project.** "Competitive research - 3 / MVP scoping - 4 / …" is a breakdown in pomodoros, filled in over days, so the owner learns to estimate and allocate time better.
+
+The owner cares most about: beautiful, extremely intuitive, minimal, flexible. Runs primarily on their Mac.
+
+## The direction: a page you write on (Numi-style ledger)
+Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A Ledger, B Timeline, C Ghost text). Decision: **A as the main window, plus C's inline `?` questions.**
+
+- The text fills the window. Each line's meaning is shown on the same line, right-aligned: start time + duration (plan), dots + count (project), live countdown on the running line, which also fills up behind the text.
+- **Notes anywhere.** Any line that isn't a task is just text: details, links (⌘-click opens), ideas. Lines indented under a task are that task's notes and follow it into the timer.
+- **Questions.** A line starting with `?` is answered on the right. Plan: finish, left, focus, breaks, next. Project: left, days, done, next.
+- A bottom dock holds the running timer chip, a one-line summary and the one action that matters.
+- Every editor (main window, timer's edit drawer, menu bar panel) is the same ledger component; compact variants only change density.
+
+## Syntax rules (settled)
+- A task needs a separator (`Task - 20`, `Task: 20`) **or** an explicit unit (`Task 20m`). So "read chapter 5" stays a note.
+- Plan: number = minutes; `h` hours, `p` pomodoros. Words like break/lunch/walk/coffee make a rest block.
+- Project: number = pomodoros, not minutes; `90m`/`2h` get converted and rounded.
+- `(note)` in brackets adds detail to a task; `#` starts a comment.
+- **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it adds up its steps, and its own number (if any) becomes a budget shown in gold when the steps exceed it. Steps run; branches don't.
+- `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
+- The two modes intentionally differ in what the number means; the UI says so under the title ("numbers are minutes" / "numbers are pomodoros") and in the `?` guide.
+
+## Decisions already made
+- **"+" next to a task's dots plans one more pomodoro** (raises the estimate in the text). Clicking a dot logs/unlogs a pomodoro. Trade-off accepted: raising the estimate hides the gold "over estimate" signal for that task.
+- Edits to a running plan apply after ~1.2s of no typing (so "30"→"45" never passes through "4"). Renaming a task keeps its logged pomodoros. Checking off or deleting the running step finishes it (time logged, next step starts fresh).
+- Multiple plans and projects live in a sidebar; switching never stops a running timer.
+- Menu bar: click or ⌃⌥Space opens a panel with the run card and a compact ledger; display styles (Clock, Minutes, Pie, Bar, Dots, Moon, Words, Hidden) and ambience are folded under "Menu bar & sound".
+- Sound: four synthesised packs (bowl, kalimba, glass, tide). Entering focus falls and settles; leaving rises and opens. Ambience fades in after a focus block starts and thins out in its last 10s. Soft heads-up one minute before a block ends.
+- Timer view stays calm: ring, title, the task's notes, and a 3-line excerpt of the page. Panels use a simple ring mark, no emoji. The mini timer keeps the task's name and drops the breadcrumb.
+
+## Outlining (built, Nov 2026)
+Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
+- The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
+- Parents add up their children unless they have their own number, which becomes a budget, never an override.
+- The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
+- Bullets appear only on parents (in the margin), so a flat page looks exactly as before. Click folds, ⌘-click / ⌘. zooms, ⌘⇧. / Esc / breadcrumbs zoom out.
+- Tab still types ` - ` after a bare name (decided earlier); Tab again turns it into an indent; ⌥Tab always indents. ⌘] stays Finish Block.
+- Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
+- Plans log how long each block really took; done lines and the done screen show it (gold when over). Questions indented under a branch answer for that branch.
+
+## Launch page (built, Nov 2026)
+`site/` is a single static page to introduce Tempo: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
+
+## Known gaps
+- Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
+- Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit).
+- Sounds were designed in code; the owner hasn't given feedback on them yet.
+- Not yet verified in the native app: waiting for a block to end naturally, the floating mini timer, ⌃⌥Space, ambience, and the save-on-quit flush (added in the Nov 2026 review; compiled, not exercised).
+- At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
+- The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
+- A step with indented notes gets a fold bullet too (it's a parent of its notes), so a "flat" page with notes isn't bullet-free.
+- Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
