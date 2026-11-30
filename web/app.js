@@ -34,7 +34,7 @@ Marketing and planning - 3
   const DEFAULT_SETTINGS = {
     pomo: 25, short: 5, long: 15, longEvery: 4, autoBreak: true,
     sound: 'bowl', ambience: 'off', volume: 70, warn: true,
-    barStyle: 'clock', barTitle: false, guide: false,
+    barStyle: 'clock', barTitle: false, guide: false, autoUpdate: true,
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, folded: {}, zoom: null, created: Date.now() });
@@ -701,8 +701,33 @@ Marketing and planning - 3
       title: seg ? seg.title : '', isBreak: !!(seg && seg.isBreak),
       remaining: remainingMs(), total: active ? segTotal() : 0,
       timeline: timeline(),
-      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle },
+      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate },
     });
+  }
+
+  // Updates: the native shell checks GitHub releases and tells us where it stands (Tempo.update);
+  // the buttons here only ask it to check or install.
+  let UPD = null;
+  function renderUpdate() {
+    if (!UPD) return;
+    const { status, current, latest, error } = UPD, ready = status === 'available' || status === 'downloading';
+    const title = ready ? `Tempo ${latest} is ready` : `Tempo ${current}`;
+    const sub = error || {
+      checking: 'Checking…', current: 'You have the latest version.', downloading: 'Downloading. Tempo restarts by itself.',
+      available: `You have ${current}. Tempo restarts to update; your pages and timer carry over.`,
+    }[status] || '';
+    setHTML('#updTitle', esc(title));
+    setHTML('#updSub', esc(sub) + (ready ? ` <button type="button" class="g-link" id="updNotes">What’s new</button>` : ''));
+    const btn = $('#updBtn');
+    if (btn) {
+      btn.textContent = status === 'downloading' ? 'Updating…' : ready ? 'Update' : 'Check now';
+      btn.disabled = status === 'checking' || status === 'downloading';
+      btn.className = (ready ? 'primary' : 'secondary') + ' small';
+    }
+  }
+  function updateAction() {
+    if (!UPD) return;
+    native({ type: 'update', action: UPD.status === 'available' ? 'install' : 'check' });
   }
 
   function external(s) {
@@ -730,6 +755,7 @@ Marketing and planning - 3
     },
     external,
     flush: writeNow,
+    update(info) { UPD = info; renderUpdate(); if (!IS_POP) renderSide(); },
     pip(on) {
       document.body.classList.toggle('pip', !!on);
       if (on) { toggleDrawer(false); if (S.run) openFocus(); }
@@ -1475,7 +1501,8 @@ Marketing and planning - 3
       `<div class="side-label"><span>Plans</span><button class="side-add" data-act="newPlan" title="New plan  ⌘N" aria-label="New plan">+<span class="lbl">Plan</span></button></div>
       ${plans.map(item).join('') || '<button class="side-empty" data-act="newPlan">+ New plan</button>'}
       <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
-      ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}`;
+      ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}
+      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Tempo ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`;
   }
 
   // Two-step confirm for destructive actions, no modal needed.
@@ -1752,7 +1779,8 @@ Marketing and planning - 3
     $('#sWarn').checked = S.settings.warn;
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
-    renderPickers();
+    $('#sAutoUpd').checked = S.settings.autoUpdate;
+    renderPickers(); renderUpdate();
     const dlg = $('#settings'); if (!dlg.open) dlg.showModal();
   }
   Object.entries(NUM_FIELDS).forEach(([id, k]) => $('#' + id).addEventListener('input', (e) => {
@@ -1765,6 +1793,9 @@ Marketing and planning - 3
   $('#sVol').addEventListener('change', () => previewSound(S.settings.sound));
   $('#sBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
   $('#pBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
+  $('#sAutoUpd').addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
+  $('#updBtn').addEventListener('click', updateAction);
+  $('#updSub').addEventListener('click', (e) => { if (e.target.id === 'updNotes' && UPD) openURL(UPD.page); });
   $('#settings').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
   // ───────────────────────── Clicks (one delegated handler) ─────────────────────────

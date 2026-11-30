@@ -46,6 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var barStyle = "clock"
     var barTitle = false
 
+    // Updates (see the Updates extension at the bottom)
+    var autoCheck = true
+    var updateStatus = "idle"   // idle | checking | current | available | downloading | error
+    var updateLatest = ""
+    var updateError = ""
+    var updateZip: URL?
+    var updatePage: URL?
+    var updateTimer: Timer?
+    var updateMenuItem: NSMenuItem?
+
     var latestState: String?
     var pipOn = false
     var savedFrame: NSRect?
@@ -83,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(ticker!, forMode: .common)
+        startUpdateChecks()
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -166,8 +177,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         func mi(_ t: String, _ a: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = mods; return i
         }
+        let upd = mi("Check for Updates…", #selector(menuCheckUpdates))
+        updateMenuItem = upd
         sub("Tempo", [
             mi("About Tempo", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            upd,
             .separator(),
             mi("Settings…", #selector(openSettings), ","),
             .separator(),
@@ -290,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Web view plumbing
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { injectState(w); w.reload() }
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { pushUpdate(to: w) }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = action.request.url, url.scheme == "http" || url.scheme == "https" {
@@ -334,6 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let u = body["url"] as? String, let url = URL(string: u), ["http", "https"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
         case "quit":
             NSApp.terminate(nil)
+        case "update":
+            if body["action"] as? String == "install" { installUpdate() } else { checkForUpdates(manual: true) }
         default: break
         }
     }
@@ -351,6 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             warnOn = s["warn"] as? Bool ?? true
             barStyle = s["barStyle"] as? String ?? "clock"
             barTitle = s["barTitle"] as? Bool ?? false
+            autoCheck = s["autoUpdate"] as? Bool ?? true
         }
         let raw = body["timeline"] as? [[String: Any]] ?? []
         timeline = raw.compactMap { d in
@@ -593,8 +611,182 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        DispatchQueue.main.async { self.menuShow() }
+        let isUpdate = response.notification.request.identifier == "tempo.update"
+        DispatchQueue.main.async { if isUpdate { self.openSettings() } else { self.menuShow() } }
         completionHandler()
+    }
+}
+
+// MARK: - Updates
+// Releases are GitHub releases on manghat/tempo (made by release.sh). Tempo asks for the latest one
+// at most once a day; installing is always the user's choice. The check is a plain GET: no identifiers,
+// nothing from the user's pages. For testing, launch the binary with TEMPO_UPDATE_FEED=<url> to use another feed.
+extension AppDelegate {
+    static let releasesAPI = URL(string: "https://api.github.com/repos/manghat/tempo/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/manghat/tempo/releases/latest")!
+    static let lastCheckKey = "LastUpdateCheck", notifiedKey = "NotifiedUpdate"
+
+    var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
+    }
+
+    func startUpdateChecks() {
+        // The first look waits until the web view has sent its settings (so a switched-off check stays off).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkIfDue() }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
+    }
+
+    func checkIfDue() {
+        guard autoCheck, updateStatus != "checking", updateStatus != "downloading", updateStatus != "available" else { return }
+        let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
+        // Also re-check while a known update is still waiting, so it shows again after a relaunch.
+        let waiting = UserDefaults.standard.string(forKey: Self.notifiedKey).map { Self.isNewer($0, than: currentVersion) } ?? false
+        if waiting || Date().timeIntervalSince1970 - last > 20 * 3600 { checkForUpdates(manual: false) }
+    }
+
+    @objc func menuCheckUpdates() {
+        openSettings()
+        if updateStatus != "available" && updateStatus != "downloading" { checkForUpdates(manual: true) }
+    }
+
+    func checkForUpdates(manual: Bool) {
+        guard updateStatus != "checking", updateStatus != "downloading" else { return }
+        let feed = ProcessInfo.processInfo.environment["TEMPO_UPDATE_FEED"].flatMap(URL.init(string:)) ?? Self.releasesAPI
+        if manual { setUpdate("checking") }
+        var req = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Tempo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard err == nil, (resp as? HTTPURLResponse)?.statusCode == 200, let data,
+                      let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      let tag = j["tag_name"] as? String else {
+                    // A quiet background check that fails just tries again later.
+                    self.setUpdate(manual ? "error" : "idle", error: manual ? "Couldn't reach GitHub. Try again in a bit." : "")
+                    return
+                }
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+                let v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                let assets = j["assets"] as? [[String: Any]] ?? []
+                let zip = (assets.first { $0["name"] as? String == "Tempo.zip" }?["browser_download_url"] as? String).flatMap(URL.init(string:))
+                self.updatePage = (j["html_url"] as? String).flatMap(URL.init(string:)) ?? Self.releasesPage
+                guard Self.isNewer(v, than: self.currentVersion), let zip, ["https", "http"].contains(zip.scheme ?? "") else {
+                    self.setUpdate("current"); return
+                }
+                self.updateLatest = v; self.updateZip = zip
+                self.setUpdate("available")
+                self.notifyUpdate(v, banner: !manual)
+            }
+        }.resume()
+    }
+
+    // One banner per new version, so someone who lives in the menu bar still hears about it.
+    func notifyUpdate(_ v: String, banner: Bool) {
+        guard UserDefaults.standard.string(forKey: Self.notifiedKey) != v else { return }
+        UserDefaults.standard.set(v, forKey: Self.notifiedKey)
+        guard banner else { return }
+        let c = UNMutableNotificationContent()
+        c.title = "Tempo \(v) is ready"
+        c.body = "Click to update. Your pages and any running timer carry over."
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "tempo.update", content: c, trigger: nil))
+    }
+
+    func setUpdate(_ status: String, error: String = "") {
+        updateStatus = status; updateError = error
+        updateMenuItem?.title = status == "available" ? "Update to Tempo \(updateLatest)…" : "Check for Updates…"
+        pushUpdate()
+    }
+
+    func pushUpdate(to target: WKWebView? = nil) {
+        let info: [String: Any] = ["status": updateStatus, "current": currentVersion, "latest": updateLatest,
+                                   "error": updateError, "page": updatePage?.absoluteString ?? Self.releasesPage.absoluteString]
+        guard let d = try? JSONSerialization.data(withJSONObject: info), let s = String(data: d, encoding: .utf8) else { return }
+        let views = target.map { [$0] } ?? [webView, popWeb].compactMap { $0 }
+        for w in views { w.evaluateJavaScript("window.Tempo && window.Tempo.update && window.Tempo.update(\(s))", completionHandler: nil) }
+    }
+
+    func installUpdate() {
+        guard updateStatus == "available", let zip = updateZip else { return }
+        let fm = FileManager.default, dest = Bundle.main.bundleURL
+        // Tempo can only swap itself if it may write where it lives. Otherwise (a read-only folder, or macOS
+        // running a translocated copy) the release page is the way.
+        if dest.path.contains("/AppTranslocation/") || !fm.isWritableFile(atPath: dest.deletingLastPathComponent().path)
+            || !fm.isWritableFile(atPath: dest.path) {
+            NSWorkspace.shared.open(updatePage ?? Self.releasesPage); return
+        }
+        let expect = updateLatest
+        setUpdate("downloading")
+        URLSession.shared.downloadTask(with: zip) { [weak self] tmp, resp, err in
+            // `tmp` is deleted when this handler returns, so unpack it here.
+            var staged: URL?
+            if let self, let tmp, err == nil, (resp as? HTTPURLResponse)?.statusCode == 200 { staged = self.stage(tmp, version: expect) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let staged else {
+                    self.setUpdate("available", error: "The download didn't work. Try again, or get it from the release page.")
+                    return
+                }
+                self.relaunch(into: staged)
+            }
+        }.resume()
+    }
+
+    // Unzips the download and checks it really is a Tempo of the expected version, intact.
+    func stage(_ zip: URL, version: String) -> URL? {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("TempoUpdate-\(UUID().uuidString)", isDirectory: true)
+        let z = dir.appendingPathComponent("Tempo.zip"), app = dir.appendingPathComponent("Tempo.app")
+        guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
+              (try? fm.moveItem(at: zip, to: z)) != nil,
+              runTool("/usr/bin/ditto", ["-x", "-k", z.path, dir.path]),
+              let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+              info["CFBundleShortVersionString"] as? String == version,
+              runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]) else {
+            try? fm.removeItem(at: dir); return nil
+        }
+        try? fm.removeItem(at: z)
+        return app
+    }
+
+    func runTool(_ path: String, _ args: [String]) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+    }
+
+    // A small shell helper waits for Tempo to quit (state is saved on the way out), swaps the bundle,
+    // and opens the new one. If the swap fails it puts the old app back.
+    func relaunch(into app: URL) {
+        let script = """
+        while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
+        /bin/rm -rf "$2.old"
+        if /bin/mv "$2" "$2.old"; then
+          if /bin/mv "$3" "$2"; then /bin/rm -rf "$2.old"; else /bin/mv "$2.old" "$2"; fi
+        fi
+        /usr/bin/xattr -dr com.apple.quarantine "$2" 2>/dev/null
+        /usr/bin/open "$2"
+        /bin/rm -rf "$4"
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", script, "tempo-update", String(getpid()), Bundle.main.bundleURL.path, app.path,
+                       app.deletingLastPathComponent().path]
+        do { try p.run() } catch {
+            setUpdate("available", error: "Tempo couldn't restart itself. Get the update from the release page."); return
+        }
+        // Not NSApp.terminate directly: we're inside a main-queue block, and the quit waits on main-queue
+        // callbacks (the views' flush, the 1.5s fallback) that can't run until this block returns.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 }
 

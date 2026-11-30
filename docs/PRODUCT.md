@@ -46,6 +46,9 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 ## Launch page (built, Nov 2026)
 `site/` is a single static page to introduce Tempo: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
 
+## Updates (built, Nov 2026)
+Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
+
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
 - Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit).

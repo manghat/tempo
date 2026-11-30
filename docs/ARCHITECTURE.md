@@ -52,9 +52,17 @@ Timestamps, never decrements: `remaining = segMins*60000 + extra − (now − se
 Clicking `split` (`splitTask`) inserts an indented line under a big step and puts the caret there. The timer view shows the step's path in `#fPath`; the popover in `.pn-path`.
 
 ## Native bridge messages (web → Swift, `webkit.messageHandlers.tempo`)
-`save`, `state`, `cue`, `preview`, `previewAmb`, `pip`, `openApp`, `openSettings`, `closePop`, `size`, `openURL`, `quit`.
+`save`, `state`, `cue`, `preview`, `previewAmb`, `pip`, `openApp`, `openSettings`, `closePop`, `size`, `openURL`, `quit`, `update` (`action: 'check' | 'install'`).
 `state` carries a `timeline` of upcoming segment ends (with notification text and which cue to play) so Swift can fire sounds, banners and the menu bar countdown exactly, even with the window hidden. When the native tick sees a segment end it plays the cue and calls `Tempo.command('tick')`.
-Swift → web: `Tempo.command(...)` (`toggle`, `skip`, `show`, `tick`, `settings`, `newPlan`, `newProject`, `popShown`), `Tempo.external(state)`, `Tempo.pip(bool)`, `Tempo.flush()` (on quit; returns the unsaved state JSON or null).
+Swift → web: `Tempo.command(...)` (`toggle`, `skip`, `show`, `tick`, `settings`, `newPlan`, `newProject`, `popShown`), `Tempo.external(state)`, `Tempo.pip(bool)`, `Tempo.flush()` (on quit; returns the unsaved state JSON or null). `Tempo.update({ status, current, latest, error, page })` (after every page load and whenever the update status changes).
+
+## Updates (`// MARK: - Updates` in `main.swift`)
+The feed is GitHub's `releases/latest` for `manghat/tempo` (the releases `release.sh` makes). Native owns the whole flow; the web view just shows it (`renderUpdate()` in Settings → Updates, `.side-update` in the sidebar) and sends `update` messages.
+- **Check**: 20s after launch, then every 3h, but a request only goes out if the last one was more than 20h ago, or if a version seen before is still newer than this one. `settings.autoUpdate` (mirrored through `state`) turns the automatic check off. Tempo → Check for Updates… opens Settings and checks right away. A failed background check stays silent.
+- **Notify**: one notification per new version (`NotifiedUpdate` in UserDefaults). Clicking it opens Settings.
+- **Install** (only when the user clicks): download `Tempo.zip`, `ditto` it into a temp folder, then check that the bundle id is the same, the version is the one advertised, and `codesign --verify --deep --strict` passes. A detached `bash` helper waits for Tempo's pid to exit, moves the old bundle to `Tempo.app.old`, moves the new one in (and puts the old one back if that fails), clears quarantine, `open`s it, and removes the temp folder. Tempo quits through the normal `applicationShouldTerminate` path, so the pending state is flushed first. It's triggered with `perform(_:afterDelay:)`: calling `terminate` inside a main-queue block deadlocks the flush. If the app's folder isn't writable, or macOS is running a translocated copy, Update opens the release page instead.
+- **Testing**: launch the binary with `TEMPO_UPDATE_FEED=<url>` to point at a local `latest.json` and zip. Also set `CFFIXED_USER_HOME` so the test copy gets its own Application Support. Preferences still go to the real `app.tempo.timer` domain, so delete `LastUpdateCheck` and `NotifiedUpdate` afterwards.
+- **Homebrew**: the cask has `auto_updates true`, so `brew upgrade` leaves a self-updated copy alone (`brew upgrade --greedy` still works).
 
 ## Sounds
 `node mac/make-sounds.mjs web/sounds` regenerates `{bowl,kalimba,glass,tide}-{focus,break,done,warn}.m4a` and `amb-{brown,rain,waves}.m4a` (AAC via `afconvert`). Native plays them with AVAudioPlayer; ambience uses `setVolume(_:fadeDuration:)`.

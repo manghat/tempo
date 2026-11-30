@@ -23,6 +23,10 @@ brew install --cask manghat/tempo/tempo                         # or Homebrew
 
 Or download [Tempo.zip](https://github.com/manghat/tempo/releases/latest/download/Tempo.zip) from the latest release. Tempo isn't notarised by Apple, so the first time you open a hand-downloaded copy macOS says it can't check it: open System Settings, then Privacy & Security, and click Open Anyway. The two commands above don't hit that.
 
+### Updates
+
+Tempo looks for a new release once a day and, when there is one, says so in the sidebar, in Settings → Updates and with one notification. Click Update: it downloads the new version, checks it, saves your pages, swaps itself and reopens. A running timer carries over. **Tempo → Check for Updates…** checks right away, and the daily check can be turned off in Settings. If Tempo can't write to its own folder, Update opens the release page instead. Homebrew users can also run `brew upgrade --cask tempo`.
+
 ### Build from source
 
 Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
@@ -35,9 +39,9 @@ Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
 
 ### Releasing
 
-Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release.
+Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
 
-**Your data** is one file: `~/Library/Application Support/Tempo/state.json`. No account, no network, no tracking.
+**Your data** is one file: `~/Library/Application Support/Tempo/state.json`. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
 ## What's in it
 

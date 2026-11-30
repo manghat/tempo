@@ -4,6 +4,9 @@
 #   2. creates GitHub release v<version> on manghat/tempo with that zip
 #   3. points the Homebrew tap (manghat/homebrew-tempo) at the new zip
 # The version comes from CFBundleShortVersionString in mac/Info.plist; bump it first.
+#   ./release.sh "What changed, in a line or two"
+# Installed copies of Tempo (2.1 and later) find the new release within a day and offer to update;
+# the "What's new" link in Settings opens this release's page, so the notes are what people read.
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO=manghat/tempo
@@ -17,14 +20,17 @@ fi
 ./build.sh --universal
 rm -f dist/Tempo.zip
 ditto -c -k --sequesterRsrc --keepParent dist/Tempo.app dist/Tempo.zip
+NOTES="${1:-}"
 SHA=$(shasum -a 256 dist/Tempo.zip | cut -d' ' -f1)
 echo "→ Tempo.zip  $SHA"
 
-gh release create "v$V" dist/Tempo.zip -R "$REPO" --title "Tempo $V" --notes "Install: \`curl -fsSL https://tempo-xi-livid.vercel.app/install.sh | bash\` or \`brew install --cask manghat/tempo/tempo\`.
+gh release create "v$V" dist/Tempo.zip -R "$REPO" --title "Tempo $V" --notes "${NOTES:+$NOTES
+
+}Install: \`curl -fsSL https://tempo-xi-livid.vercel.app/install.sh | bash\` or \`brew install --cask manghat/tempo/tempo\`.
 
 Downloading the zip by hand: Tempo isn't notarised by Apple, so the first time you open it macOS will say it can't check it. Open System Settings → Privacy & Security and click Open Anyway.
 
-Works on Apple silicon and Intel Macs, macOS 13 or later."
+Works on Apple silicon and Intel Macs, macOS 13 or later. Already have Tempo? It updates itself: Settings → Updates."
 
 echo "→ Updating Homebrew tap"
 T=$(mktemp -d)
