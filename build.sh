@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds dist/Tempo.app. Pass --install to copy it into ~/Applications and launch it.
+# Builds dist/Tempo.app. Pass --install to copy it into ~/Applications and launch it,
+# or --universal for an Apple silicon + Intel build (used by release.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP=dist/Tempo.app
@@ -7,9 +8,16 @@ BUILD=.build
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD"
 
 echo "→ Compiling"
-swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
-  -framework Cocoa -framework WebKit -framework UserNotifications -framework AVFoundation -framework Carbon \
-  mac/main.swift -o "$APP/Contents/MacOS/Tempo"
+FW=(-framework Cocoa -framework WebKit -framework UserNotifications -framework AVFoundation -framework Carbon)
+if [ "${1:-}" = "--universal" ]; then
+  # Apple silicon + Intel in one binary, for releases.
+  for a in arm64 x86_64; do
+    swiftc -O -swift-version 5 -target $a-apple-macos13.0 "${FW[@]}" mac/main.swift -o "$BUILD/Tempo-$a" 2>&1 | grep -v "libswiftCompatibilityPacks" || true
+  done
+  lipo -create "$BUILD/Tempo-arm64" "$BUILD/Tempo-x86_64" -output "$APP/Contents/MacOS/Tempo"
+else
+  swiftc -O -swift-version 5 -target arm64-apple-macos13.0 "${FW[@]}" mac/main.swift -o "$APP/Contents/MacOS/Tempo"
+fi
 
 echo "→ Icon"
 if [ ! -f "$BUILD/AppIcon.icns" ] || [ mac/make-icon.swift -nt "$BUILD/AppIcon.icns" ]; then

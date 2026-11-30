@@ -14,14 +14,28 @@ Ship pricing - 1.5h                     11:25 am  1h 30m
 
 ## Install
 
-Requirements: a Mac with Apple silicon, macOS 13 or later, and the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
+Free and open source (MIT). Any Mac on macOS 13 or later, Apple silicon or Intel.
 
 ```bash
-./build.sh            # builds dist/Tempo.app
-./build.sh --install  # also copies it to ~/Applications and opens it
+curl -fsSL https://tempo-xi-livid.vercel.app/install.sh | bash   # one line
+brew install --cask manghat/tempo/tempo                         # or Homebrew
 ```
 
-**Status.** There is no download yet. The build is signed ad hoc, so it runs on the Mac that built it; it isn't notarised, and a copy sent to another Mac would be blocked by Gatekeeper. The build targets `arm64` only.
+Or download [Tempo.zip](https://github.com/manghat/tempo/releases/latest/download/Tempo.zip) from the latest release. Tempo isn't notarised by Apple, so the first time you open a hand-downloaded copy macOS says it can't check it: open System Settings, then Privacy & Security, and click Open Anyway. The two commands above don't hit that.
+
+### Build from source
+
+Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
+
+```bash
+./build.sh              # builds dist/Tempo.app (Apple silicon)
+./build.sh --install    # also copies it to ~/Applications and opens it
+./build.sh --universal  # Apple silicon + Intel
+```
+
+### Releasing
+
+Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release.
 
 **Your data** is one file: `~/Library/Application Support/Tempo/state.json`. No account, no network, no tracking.
 

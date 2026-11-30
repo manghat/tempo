@@ -353,3 +353,6 @@ h3 { margin: 0; font: 650 19px/1.2 var(--display); letter-spacing: -0.015em; }
   .sounds { grid-template-columns: 1fr; }
   .bar-styles { grid-template-columns: repeat(2, 1fr); }
 }
+.get-cmd { max-width: 640px; margin: 22px auto 0; text-align: left; user-select: all; }
+.get-steps ul { margin: 0; padding-left: 18px; display: grid; gap: 10px; }
+.get-steps a, .get-facts a { color: inherit; text-decoration-color: var(--faint); text-underline-offset: 3px; }
