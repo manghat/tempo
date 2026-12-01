@@ -52,6 +52,7 @@ body.v-main::before {
 body.v-main #pop, body.v-pop #app, body.v-pop .focus { display: none !important; }
 body:not(.native) .native-only { display: none !important; }
 body.native .browser-only { display: none !important; }
+body:not(.native) .set-label + .native-only + .set-row, body.native .set-label + .browser-only + .set-row { border-top: 0; }
 
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus-visible, [tabindex]:focus-visible, input:focus-visible { outline: 2px solid rgba(255, 179, 92, .6); outline-offset: 2px; }

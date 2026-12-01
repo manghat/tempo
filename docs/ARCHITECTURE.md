@@ -2,7 +2,7 @@
 
 ```
 web/ (UI, runs in WKWebView or any browser)        mac/main.swift (native shell)
-  app.js ── state S ── save() ──────────────── "save" ──▶ writes state.json, mirrors to the other view
+  app.js ── state S ── save() ──────────────── "save" ──▶ writes changed page .md files + state.json, mirrors to the other view
           ── syncNative() ──────────────────── "state" ─▶ timeline → notifications, cues, menu bar, ambience
           ◀── window.Tempo.command('tick' …) ─────────── natural block ends, menu items, hotkey
           ◀── window.Tempo.external(state) ───────────── edits made in the other view
@@ -13,11 +13,16 @@ Two web views load the same `index.html`:
 - **Menu bar popover**: `index.html?view=pop` (`body.v-pop`). Displays and edits; never advances the clock on its own.
 In a plain browser both work (two tabs sync via the `storage` event); sound and notifications fall back to Web Audio / Notification API.
 
-## State (`S`, persisted as `tempo.v2`; shape version `v: 3`)
+## State (`S`, persisted as `tempo.v2`; shape version `v: 4`)
 ```js
-{ v: 3, current: docId,
+{ v: 4, current: docId,
   docs: [{ id, kind: 'plan'|'project', name, text, progress: { [taskKey]: pomodorosDone },
-           folded: { [lineKey]: true }, zoom: lineKey | null, created, updated }],
+           folded: { [lineKey]: true }, zoom: lineKey | null, created, updated,
+           file,      // its Markdown file in the pages folder (Mac app), or null
+           meta }],   // front matter lines Tempo doesn't know, written back unchanged
+  onDisk,                // true once every page has been written as a file and read back (see "Pages on disk")
+  folder,                // the pages folder if not ~/Documents/Tempo, else null
+  unsynced: [docId],     // pages sent to native whose write isn't confirmed yet
   settings: { pomo, short, long, longEvery, autoBreak, sound, ambience, volume, warn, barStyle, barTitle, guide },
   pomoStreak,            // focus sessions done, drives long breaks
   run: null | { docId, kind, phase: 'running'|'paused'|'ready'|'done', segStart, pausedAt, extra, startedAt,
@@ -27,7 +32,7 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
 ```
 - `migrate()` upgrades older shapes (v1 had one plan + one project; v2 lacked `folded`/`zoom`). Add to it whenever the shape changes. Anything with a `docs` array is treated as v2 or later (a newer `v` is kept as is), so a state file written by a later build is never mistaken for v1 and replaced with samples.
 - `save()` is debounced (150ms). `writeNow()` writes immediately; the Mac app calls it as `Tempo.flush()` from `applicationShouldTerminate` and writes the returned state itself, so ⌘Q right after typing loses nothing.
-- Native injects saved state as `window.__TEMPO_STATE__` before load; the browser uses localStorage.
+- Native injects saved state as `window.__TEMPO_STATE__` and the pages folder as `window.__TEMPO_DISK__` before load; the browser uses localStorage. With `onDisk`, the pages in `state.json` are a safety copy: the files win.
 - `lineKey` / `taskKey` = the line's name lowercased (before the number), prefixed by its parents' names joined with ` › ` (`build › auth`). Top-level keys are just the name, so pre-outline progress still matches. `carryKeys()` moves progress, folds, zoom and run keys when lines are renamed or re-parented (lines are matched by position around the edit; a key that still exists elsewhere is never moved; nothing is deleted from `progress`).
 
 ## Pages on disk (`// Markdown`, `// State`, `// MARK: - Pages on disk`)
@@ -82,13 +87,13 @@ Checking a box in another app (`- [ ]` → `- [x]`) checks the line off in Tempo
 - Native owns the folder and the bytes; `app.js` owns the format (`toMarkdown`, `fromMarkdown`), names and merging. Native never parses Markdown except to read `id:` from front matter (to know which file belongs to which page).
 - At launch native reads `state.json`, lists the folder (`*.md`, `*.markdown`, not hidden) and injects `window.__TEMPO_DISK__ = { ok, folder, error, files: [{ file, md }] }` next to `__TEMPO_STATE__`. iCloud placeholders (`.Name.md.icloud`) are asked to download and listed as `{ file, pending: true }`; their page is kept from the copy until the real file arrives.
 - `load()` → `migrate()` → if the pages are on disk (`S.onDisk`) and the folder is readable, `mergeDisk()` builds `S.docs` from the files: a file whose `id` matches a page replaces that page; an unknown file becomes a new page; a page whose file is gone is dropped, unless its last write wasn't confirmed (`S.unsynced`) or every page vanished at once (a sync hiccup, not a decision). The order of pages comes from the copy; new ones go at the end.
-- `save()` (debounced 150ms) → `writeNow()` posts `{ type: 'save', data: <state JSON>, pages: [{ id, file, prev, md }], removed: [{ id, file }] }`. Only pages whose content changed since the last write are sent (`pageSig`). Native writes each file atomically (temp + rename), renames `prev` → `file` when the page was renamed, moves files of deleted pages to the Trash, writes `state.json`, then answers `Tempo.disk({ wrote, failed, renamed, ok, error })`. A page stays in `S.unsynced` until a write of it is confirmed.
-- Native never overwrites a file that belongs to another page (its `id` differs): it picks the next free name and reports it in `renamed`.
+- `save()` (debounced 150ms) → `writeNow()` posts `{ type: 'save', data: <state JSON>, pages: [{ id, file, prev, md }], removed: [{ id, file }] }`. Only pages whose content changed since the last write are sent (`sent` holds each page's last file name + Markdown). Native writes each file atomically (temp + rename), renames `prev` → `file` when the page was renamed, moves files of deleted pages to the Trash, writes `state.json`, then answers `Tempo.disk({ wrote: [{ id, file }], failed: [id], ok, error })`. A page stays in `S.unsynced` until a write of it is confirmed.
+- Native never overwrites a file that belongs to another page (its `id` differs): it picks the next free name (`Name 2.md`) and reports the name it used in `wrote`.
 - ⌘Q: `Tempo.flush()` returns the same payload (or null); native writes it before quitting.
 
 ### Edits made outside Tempo
 Native watches the folder with FSEvents (plus a rescan when Tempo becomes active). After 0.3s of quiet it rescans and compares each file with the bytes it last wrote or read, so its own writes never echo. Changes go to the main window as `Tempo.disk({ changed: [{ file, md }], removed: [file] })`; the main window merges them and saves, which mirrors them to the menu bar panel through the usual `external(state)` path.
-- A changed file replaces its page's text, progress, folds and zoom. If you're typing in that page (an edit in the last 1.5s), the change waits until you pause; if you typed after it arrived, your version wins and is written over it.
+- A changed file replaces its page's text, progress, folds and zoom (when only the text changed, pomodoros and folds follow renamed lines through `carryKeys`). If you typed in that page in the last 2s, both versions are new: yours stays in the editor and is written to the file, and theirs becomes a separate page, "Name (edited elsewhere)". Nothing is lost and nothing moves under the caret.
 - A new file becomes a page. A file gone for two scans in a row (about a second, so editors that save by delete-and-recreate don't flicker) removes its page. If the running timer was on that page, the timer ends, the same as deleting the page in Tempo.
 - A page's Markdown is only rewritten when Tempo changes the page, so a file edited elsewhere keeps its formatting until then.
 
@@ -122,9 +127,9 @@ Timestamps, never decrements: `remaining = segMins*60000 + extra − (now − se
 Clicking `split` (`splitTask`) inserts an indented line under a big step and puts the caret there. The timer view shows the step's path in `#fPath`; the popover in `.pn-path`.
 
 ## Native bridge messages (web → Swift, `webkit.messageHandlers.tempo`)
-`save`, `state`, `cue`, `preview`, `previewAmb`, `pip`, `openApp`, `openSettings`, `closePop`, `size`, `openURL`, `quit`, `update` (`action: 'check' | 'install'`).
+`save` (state, plus `pages`/`removed` when pages changed), `migrate`, `import`, `export`, `exportAll`, `reveal`, `chooseFolder`, `state`, `cue`, `preview`, `previewAmb`, `pip`, `openApp`, `openSettings`, `closePop`, `size`, `openURL`, `quit`, `update` (`action: 'check' | 'install'`).
 `state` carries a `timeline` of upcoming segment ends (with notification text and which cue to play) so Swift can fire sounds, banners and the menu bar countdown exactly, even with the window hidden. When the native tick sees a segment end it plays the cue and calls `Tempo.command('tick')`.
-Swift → web: `Tempo.command(...)` (`toggle`, `skip`, `show`, `tick`, `settings`, `newPlan`, `newProject`, `popShown`), `Tempo.external(state)`, `Tempo.pip(bool)`, `Tempo.flush()` (on quit; returns the unsaved state JSON or null). `Tempo.update({ status, current, latest, error, page })` (after every page load and whenever the update status changes).
+Swift → web: `Tempo.command(...)` (`toggle`, `skip`, `show`, `tick`, `settings`, `newPlan`, `newProject`, `popShown`, `exportPage`, `exportAll`, `reveal`), `Tempo.external(state)`, `Tempo.pip(bool)`, `Tempo.flush()` (on quit; returns the unsent save message as JSON, or null), `Tempo.disk({...})` (write results, folder status, outside edits), `Tempo.importFiles([{ name, text }])`. `Tempo.update({ status, current, latest, error, page })` (after every page load and whenever the update status changes).
 
 ## Updates (`// MARK: - Updates` in `main.swift`)
 The feed is GitHub's `releases/latest` for `manghat/tempo` (the releases `release.sh` makes). Native owns the whole flow; the web view just shows it (`renderUpdate()` in Settings → Updates, `.side-update` in the sidebar) and sends `update` messages.

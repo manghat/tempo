@@ -660,7 +660,6 @@ Marketing and planning - 3
   }
 
   // Files changed or removed outside Tempo, while it runs.
-  const heldDisk = new Map();  // file → { md, at }: changes to a page you're typing in, applied when you pause
   // `diskNames` lists every file in the folder (sent with each change), to tell a rename in Finder (old file gone)
   // from a copy (both there).
   let diskNames = null;
@@ -671,8 +670,15 @@ Marketing and planning - 3
       const p = fromMarkdown(f.md, f.file);
       let d = p.id ? docById(p.id) : S.docs.find((x) => eqFile(x.file, f.file)) || null;
       if (d && p.id && d.file && !eqFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
-      if (d && Date.now() - (typedAt.get(d.id) || 0) < 1500) { heldDisk.set(f.file, { md: f.md, at: Date.now() }); scheduleHeld(); return; }
       touched = true;
+      // Changed elsewhere while you're typing in it: both versions are new. Yours stays (and is written back);
+      // theirs becomes a page of its own, so nothing is lost and nothing moves under your caret.
+      if (d && Date.now() - (typedAt.get(d.id) || 0) < 2000) {
+        if (d.text === p.text) return;
+        sent.delete(d.id);
+        S.docs.push({ ...newDocFrom(p, null), id: uid(), name: `${docName(d)} (edited elsewhere)` });
+        return;
+      }
       if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) primeOne(nd); return; }
       const before = d.text;
       // Only the text changed (the usual outside edit): carry pomodoros and folds along with renamed lines.
@@ -697,22 +703,6 @@ Marketing and planning - 3
   }
   // Mark one page as matching its file (only if its name still fits it, else it needs a rename write).
   function primeOne(d) { const f = planFiles().get(d.id); if (f === d.file) sent.set(d.id, sigOf(d, f)); }
-  let heldT;
-  function scheduleHeld() {
-    clearTimeout(heldT);
-    heldT = setTimeout(() => {
-      const ready = [];
-      heldDisk.forEach((h, file) => {
-        const d = S.docs.find((x) => eqFile(x.file, file)), t = d ? typedAt.get(d.id) || 0 : 0;
-        if (Date.now() - t < 1500) return;
-        heldDisk.delete(file);
-        if (t > h.at) return; // you typed after it arrived: your version wins and is written over it
-        ready.push({ file, md: h.md });
-      });
-      if (ready.length) applyDisk(ready, []);
-      if (heldDisk.size) scheduleHeld();
-    }, 600);
-  }
 
   // Before the switch: write every page, check each reads back identically, and only then let the files lead.
   let diskNote = '';
