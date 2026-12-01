@@ -1312,6 +1312,9 @@ Marketing and planning - 3
     });
     // A bullet opens its line as a page (Dynalist); the chevron beside a parent's bullet folds it (so does ⌥-click).
     gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul, .lg-fold')) e.preventDefault(); });
+    // Pressing a button in the answer column mustn't blur the page: the blur re-renders the column,
+    // which replaced the button under the pointer before mouseup, so split, dots and play missed the click.
+    ans.addEventListener('mousedown', (e) => { if (e.target.closest('button') && document.activeElement === ta) e.preventDefault(); });
     gut.addEventListener('click', (e) => {
       const b = e.target.closest('.lg-bul, .lg-fold'); if (!b) return;
       const d = doc(), L = parseLines(d.text, d.kind), l = L[ed.view.vis[+b.dataset.k]]; if (!l) return;
