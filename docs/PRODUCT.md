@@ -49,6 +49,15 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 ## Updates (built, Nov 2026)
 Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
 
+## Pages as Markdown files (built, Dec 2026)
+The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:
+- Each page is a `.md` file in `~/Documents/Tempo/` (Settings → Pages shows it, opens it in Finder, and can move it). The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.
+- The file name is the page name; renaming either renames the other. What isn't text (id, kind, logged pomodoros, folds, zoom, created) goes in YAML front matter.
+- The body is written as a Markdown list (tasks as `- [ ]`/`- [x]` checkboxes) so it reads well in any Markdown app, and it round-trips exactly. `#` comments stay comments in files Tempo wrote; in other Markdown files headings become parents.
+- Edits made elsewhere show up live. If someone edits a page in another app while you're typing in it, your version stays and theirs becomes a separate page, "Name (edited elsewhere)": nothing is overwritten.
+- Deleting a page moves its file to the Trash. Before Tempo first rewrites a Markdown file it didn't write, it keeps the original in `~/Library/Application Support/Tempo/originals/`.
+- File menu: Import Markdown… (⌘O, or drop files on the window), Export Page as Markdown… (⇧⌘E), Export All Pages…, Show Pages in Finder.
+
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
 - Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit).
