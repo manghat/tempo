@@ -766,6 +766,11 @@ body.v-pop::-webkit-scrollbar { display: none; }
 .a-gap:hover { color: var(--text-2); border-color: rgba(255, 179, 92, .4); }
 .a-gapnow { color: var(--muted); font-size: 12px; }
 .ledger.compact .a-gap { padding: 3px 6px; font-size: 11px; }
+/* Narrow answer columns keep the number; the dashed outline and the tooltip say what it is. */
+.a-est-p { display: none; }
+.ledger.compact .a-gap-w { display: none; }
+.ledger.compact .a-est-p { display: inline; }
+@container (max-width: 440px) { .a-gap-w { display: none; } .a-est-p { display: inline; } }
 .ledger.compact .a-gapnow { display: none; }
 .a-split { padding: 4px 8px; border-radius: 99px; font: 600 11px/1 var(--sans); color: var(--over); background: rgba(255, 207, 92, .08); opacity: .75; flex: none; transition: opacity .2s, background .2s; }
 .a-split:hover { opacity: 1; background: rgba(255, 207, 92, .16); }

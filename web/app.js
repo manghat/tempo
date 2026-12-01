@@ -1487,8 +1487,8 @@ Marketing and planning - 3
   function sizeNote(doc, l, g) {
     if (!l.budget || l.done) return '';
     const f = doc.kind === 'plan' ? fmtDur : String, unit = doc.kind === 'plan' ? '' : ' pomodoros';
-    if (g.over) return `<span class="a-over a-est" title="You estimated ${f(l.budget)}${unit}. The steps add up to ${f(g.kids)}, ${f(g.over)} more.">${f(g.over)} over</span>`;
-    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet. Click to add a step.">${f(g.gap)} unplanned</button>`;
+    if (g.over) return `<span class="a-over a-est" title="You estimated ${f(l.budget)}${unit}. The steps add up to ${f(g.kids)}, ${f(g.over)} more."><span class="a-est-p">+</span>${f(g.over)}<span class="a-gap-w"> over</span></span>`;
+    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet. Click to add a step.">${f(g.gap)}<span class="a-gap-w"> unplanned</span></button>`;
     return '';
   }
 
