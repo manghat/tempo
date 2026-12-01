@@ -21,7 +21,7 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - Plan: number = minutes; `h` hours, `p` pomodoros. Words like break/lunch/walk/coffee make a rest block.
 - Project: number = pomodoros, not minutes; `90m`/`2h` get converted and rounded.
 - `(note)` in brackets adds detail to a task; `#` starts a comment.
-- **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it adds up its steps, and its own number (if any) becomes a budget shown in gold when the steps exceed it. Steps run; branches don't.
+- **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it counts the larger of its own number and what its steps add up to (see Roll-up below). Steps run; branches don't.
 - `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
 - The two modes intentionally differ in what the number means; the UI says so under the title ("numbers are minutes" / "numbers are pomodoros") and in the `?` guide.
 
@@ -36,12 +36,23 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 ## Outlining (built, Nov 2026)
 Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
 - The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
-- Parents add up their children unless they have their own number, which becomes a budget, never an override.
+- Parents add up their children unless they have their own number. (Replaced in Dec 2026; see "Roll-up" below.)
 - The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
 - Bullets appear only on parents (in the margin), so a flat page looks exactly as before. Click folds, ⌘-click / ⌘. zooms, ⌘⇧. / Esc / breadcrumbs zoom out.
 - Tab still types ` - ` after a bare name (decided earlier); Tab again turns it into an indent; ⌥Tab always indents. ⌘] stays Finish Block.
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
 - Plans log how long each block really took; done lines and the done screen show it (gold when over). Questions indented under a branch answer for that branch.
+
+## Roll-up (decided Dec 2026)
+The owner found the earlier "budget, never an override" rule produced numbers that contradicted the text (`Development - 2` next to `1/5`) or vanished (`Marketing plan - 2` with one step of 1 showed `0/1`). Full case table and reasoning: `docs/OUTLINE.md` ("How numbers relate up the tree", "Roll-up, case by case"). Decisions:
+- **A parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the plan.
+- The part not split into steps yet shows as a quiet **`N unplanned`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel, drawer) show just the number in a dashed outline, and `+N` in gold.
+- In the text, a parent's own number reads as an **estimate**: muted with a dotted underline (gold when over). Colour and underline only, so the textarea and mirror stay aligned in any font.
+- **Projects** don't run unplanned pomodoros; they count in totals and `? left`, and a branch with some left isn't done (no early celebration) until you add steps or check it off. When nothing is left to start, the dock says *Add a step to start*.
+- **Plans** run a branch's unplanned time as one block after its last step, named after the branch, so later start times don't move when you start splitting. Writing a step into the branch while that block runs moves the timer onto the step.
+- Page totals (dock, sidebar, `? left` / `? done` / `? finish`, zoom heading) all come from the same roll-up, so the top-level rows add up to them.
+- Unchecking a line that's only done because its parent is checked moves the check down (parent unchecked, everything else under it keeps its own ✓).
+- ⌥⇧↑/↓ now leaves a branch at its first/last child: into the neighbouring branch if that one has children, otherwise out next to the parent. It never turns a plain step into a branch and never leaves a zoomed branch.
 
 ## Launch page (built, Nov 2026)
 `site/` is a single static page to introduce Tempo: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
