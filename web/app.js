@@ -37,25 +37,32 @@ Marketing and planning - 3
     barStyle: 'clock', barTitle: false, guide: false, autoUpdate: true,
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, folded: {}, zoom: null, created: Date.now() });
+  // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
+  const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
   function fresh() {
     const a = blankDoc('plan', 'Today', SAMPLE_PLAN), b = blankDoc('project', 'Launch', SAMPLE_PROJECT);
-    return { v: 3, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS }, pomoStreak: 0, run: null };
+    return { v: 4, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS }, pomoStreak: 0, run: null, onDisk: false, folder: null, unsynced: [] };
   }
 
   function migrate(s) {
     if (!s || typeof s !== 'object') return fresh();
     // v3 adds outlining: per-page folds and zoom (view state, never part of the text).
-    // Anything with a docs list is v2 or later. A newer shape (written by a later build) is read as v3
-    // rather than as v1, which would replace the pages with samples.
+    // v4 keeps each page as a Markdown file (docs/ARCHITECTURE.md "Pages on disk"): `onDisk` turns true once every
+    // page has been written and read back; until then the pages here are the only copy.
+    // Anything with a docs list is v2 or later. A newer shape (written by a later build) is kept as is
+    // rather than read as v1, which would replace the pages with samples.
     if (Array.isArray(s.docs)) {
-      if (!(s.v > 3)) s.v = 3;
+      if (!(s.v > 4)) s.v = 4;
       s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+      s.onDisk = !!s.onDisk; if (typeof s.folder !== 'string' || !s.folder) s.folder = null;
+      s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === 'string') : [];
       s.docs = s.docs.filter((d) => d && typeof d === 'object');
       s.docs.forEach((d) => {
         d.progress = d.progress || {}; d.text = d.text || ''; d.name = d.name || ''; if (!d.id) d.id = uid();
         d.folded = d.folded && typeof d.folded === 'object' ? d.folded : {}; if (d.zoom === undefined) d.zoom = null;
+        if (typeof d.file !== 'string' || !d.file) d.file = null;
+        d.meta = Array.isArray(d.meta) ? d.meta.filter((x) => typeof x === 'string') : [];
       });
       if (!s.docs.length) return fresh();
       if (!s.docs.some((d) => d.id === s.current)) s.current = s.docs[0].id;
@@ -71,7 +78,7 @@ Marketing and planning - 3
     const settings = { ...DEFAULT_SETTINGS };
     ['pomo', 'short', 'long', 'longEvery', 'autoBreak'].forEach((k) => { if (old[k] != null) settings[k] = old[k]; });
     settings.sound = old.sound === false ? 'off' : 'bowl';
-    const out = { v: 3, current: s.mode === 'project' ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null };
+    const out = { v: 4, current: s.mode === 'project' ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, unsynced: [] };
     const r = s.run;
     try {
       if (r && Array.isArray(r.segs) && ['running', 'paused', 'ready'].includes(r.phase)) {
@@ -90,9 +97,13 @@ Marketing and planning - 3
     return out;
   }
 
+  // The Mac app also lists the pages folder before load: { ok, folder, display, error, files: [{ file, md, pending }] }.
+  // The files are merged in at boot (bootDisk), once the parser is defined.
+  let DISK = window.__TEMPO_DISK__ || null, WAS_FRESH = false;
   function load() {
     let s = null;
     try { s = window.__TEMPO_STATE__ || JSON.parse(localStorage.getItem(STORE) || localStorage.getItem('tempo.v1') || 'null'); } catch (e) {}
+    WAS_FRESH = !s;
     return migrate(s);
   }
   let S = load();
@@ -102,13 +113,15 @@ Marketing and planning - 3
     clearTimeout(saveT); dirty = true;
     saveT = setTimeout(writeNow, 150);
   }
-  // Also called by the Mac app just before it quits, so the last keystrokes aren't lost.
+  // Also called by the Mac app just before it quits (Tempo.flush), so the last keystrokes aren't lost.
+  // Returns the same message it posts; the pages that changed ride along with the state.
   function writeNow() {
     clearTimeout(saveT); if (!dirty) return null; dirty = false;
-    const data = JSON.stringify(S);
+    const pages = diskPayload(), data = JSON.stringify(S); // pages first: it marks them unsynced in S
     try { localStorage.setItem(STORE, data); } catch (e) {}
-    native({ type: 'save', data });
-    return data;
+    const msg = { type: 'save', data, ...pages };
+    native(msg);
+    return JSON.stringify(msg);
   }
 
   // ───────────────────────── Helpers ─────────────────────────
@@ -380,6 +393,7 @@ Marketing and planning - 3
   function deleteDoc(id) {
     const i = S.docs.findIndex((d) => d.id === id); if (i < 0) return;
     if (S.run && S.run.docId === id) { S.run = null; if (focusOpen) closeFocus(); }
+    forgetFile(S.docs[i], true);
     S.docs.splice(i, 1);
     if (!S.docs.length) S.docs.push(blankDoc('plan', 'Today', ''));
     S.current = (S.docs[Math.min(i, S.docs.length - 1)] || S.docs[0]).id;
@@ -389,9 +403,444 @@ Marketing and planning - 3
   function onDocText(doc, text) {
     carryKeys(doc, doc.text, text);
     doc.text = text; doc.updated = Date.now();
+    typedAt.set(doc.id, Date.now()); // an outside edit to this page waits until you pause (applyDisk)
     save();
     if (S.run && S.run.docId === doc.id) scheduleRunSync();
     renderAll();
+  }
+
+  // ───────────────────────── Markdown ─────────────────────────
+  // A page as a Markdown file (docs/ARCHITECTURE.md "Pages on disk"): YAML front matter for what isn't text,
+  // then the text written as a list. Reading strips exactly what writing added, so the round trip is exact.
+  const MD_FORMAT = 1;
+  const MD_KEEP = /^(?:\d+[.)]|•)\s/; // already a list item: written as is
+  // One line of a Tempo file back to page text.
+  function mdReadLine(line) {
+    const ws = line.match(/^[ \t]*/)[0], c = line.slice(ws.length);
+    if (/^[-*] \[[xX]\] /.test(c)) return ws + '✓ ' + c.slice(6);
+    if (/^[-*] \[ \] /.test(c)) return ws + c.slice(6);
+    if (/^[-*+] /.test(c)) return ws + c.slice(2);
+    return line;
+  }
+  const isOpenTask = (c) => !isComment(c) && !isQuestion(c) && !DONE_RE.test(c) && !!taskMatch(c.replace(BULLET_RE, '').trim());
+  // One line of page text as Markdown. Falls back to the `+ ` escape whenever the nicer form wouldn't read back exactly.
+  function mdWriteLine(raw) {
+    const ws = raw.match(/^[ \t]*/)[0], c = raw.slice(ws.length);
+    if (!c.trim()) return raw;
+    let out;
+    if (!ws && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
+    else if (c.startsWith('✓ ')) out = `${ws}- [x] ${c.slice(2)}`;
+    else if (MD_KEEP.test(c)) out = raw;
+    else if (isOpenTask(c)) out = `${ws}- [ ] ${c}`;
+    else out = `${ws}- ${c}`;
+    return mdReadLine(out) === raw ? out : `${ws}+ ${c}`;
+  }
+  const textToBody = (text) => text.split('\n').map(mdWriteLine).join('\n') + '\n';
+  const bodyToText = (body) => body.replace(/\n$/, '').split('\n').map(mdReadLine).join('\n');
+
+  // Markdown that Tempo didn't write: headings become parents, list markers go, checkboxes become ✓.
+  function foreignToText(body) {
+    const out = [], heads = [];
+    let fence = null;
+    body.replace(/\n$/, '').split('\n').forEach((raw) => {
+      const pad = ' '.repeat(heads.length * 2);
+      if (fence) { out.push(raw ? pad + raw : raw); if (raw.trim().startsWith(fence)) fence = null; return; }
+      const f = raw.match(/^\s*(```|~~~)/);
+      if (f) { fence = f[1]; out.push(pad + raw); return; }
+      const h = raw.match(/^(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/);
+      if (h && h[2]) {
+        while (heads.length && heads[heads.length - 1] >= h[1].length) heads.pop();
+        out.push(' '.repeat(heads.length * 2) + h[2]); heads.push(h[1].length); return;
+      }
+      if (!raw.trim()) { out.push(''); return; }
+      const ws = raw.match(/^[ \t]*/)[0]; let c = raw.slice(ws.length);
+      if (/^[-*+] \[[xX]\](?:\s|$)/.test(c)) c = '✓ ' + c.slice(6);
+      else if (/^[-*+] \[ \](?:\s|$)/.test(c)) c = c.slice(6);
+      else if (/^[-*+]\s/.test(c)) c = c.slice(2);
+      out.push(pad + ws + c);
+    });
+    return out.join('\n');
+  }
+  const PLANISH = /\b(today|tomorrow|tonight|day|daily|plan|schedule|agenda|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+  // A file without front matter: a plan if it looks like one (a day-ish name, or mostly minute-sized numbers).
+  function guessKind(name, text) {
+    if (PLANISH.test(name || '')) return 'plan';
+    const ms = text.split('\n').map((l) => taskMatch(l.trim().replace(DONE_RE, '').replace(BULLET_RE, '').trim())).filter(Boolean);
+    const minutey = ms.filter((m) => /^(m|h)/i.test(m[3] || '') || (!m[3] && parseFloat(m[2]) >= 10)).length;
+    return ms.length && minutey * 2 > ms.length ? 'plan' : 'project';
+  }
+
+  // Front matter: a small YAML subset, written plainly and read forgivingly.
+  const YAML_WORD = /^(?:true|false|yes|no|on|off|null|y|n)$/i;
+  const yq = (s) => (s = String(s), /^[A-Za-z_\u00C0-\uFFFF][^:#"'\\{}[\],&*!|>%@`\t\u0000-\u001f]*$/.test(s) && s === s.trim() && !YAML_WORD.test(s) ? s : JSON.stringify(s));
+  function yScalar(v) {
+    v = (v || '').trim();
+    let m;
+    if ((m = v.match(/^"((?:[^"\\]|\\.)*)"/))) { try { return JSON.parse(`"${m[1]}"`); } catch (e) { return m[1]; } }
+    if ((m = v.match(/^'((?:[^']|'')*)'/))) return m[1].replace(/''/g, "'");
+    v = v.replace(/\s+#.*$/, '').trim();
+    return v === '' || v === '~' || v === 'null' ? null : v;
+  }
+  const yKey = (k) => { k = k.trim(); return /^["']/.test(k) ? yScalar(k) : k; };
+  const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"][^:]*?)\s*:(?:\s+(.*))?\s*$/;
+  // Returns { fields, extra }: the keys Tempo knows, and every other line kept verbatim.
+  function readFront(lines) {
+    const KNOWN = ['tempo', 'id', 'kind', 'name', 'created', 'zoom', 'progress', 'folded'];
+    const fields = {}, extra = [], blocks = [];
+    lines.forEach((ln) => {
+      if (/^[^\s#-]/.test(ln) || /^-[^\s]/.test(ln)) blocks.push({ head: ln, kids: [] });
+      else if (blocks.length) blocks[blocks.length - 1].kids.push(ln);
+      else extra.push(ln);
+    });
+    blocks.forEach(({ head, kids }) => {
+      const m = head.match(KEY_LINE), key = m && yKey(m[1]);
+      if (!m || !KNOWN.includes(key)) { extra.push(head, ...kids); return; }
+      const val = (m[2] || '').trim();
+      if (key === 'progress') {
+        const p = {};
+        kids.forEach((k) => { const km = k.trim().match(KEY_LINE); if (km) { const n = parseFloat(yScalar(km[2])); if (isFinite(n)) p[yKey(km[1])] = n; } });
+        fields.progress = p;
+      } else if (key === 'folded') {
+        let items = kids.map((k) => k.match(/^\s*-\s+(.*)$/)).filter(Boolean).map((x) => yScalar(x[1]));
+        if (/^\[.*\]$/.test(val)) { try { items = JSON.parse(val); } catch (e) { items = val.slice(1, -1).split(',').map(yScalar); } }
+        fields.folded = items.filter((x) => typeof x === 'string' && x);
+      } else fields[key] = yScalar(val);
+    });
+    return { fields, extra };
+  }
+
+  const PAGE_EXT = /\.(md|markdown|txt)$/i;
+  // A page's file name (without .md): its name, safe for the file system.
+  function stemFor(doc) {
+    let s = (doc.name || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[/:]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').trim();
+    if (s.length > 80) s = s.slice(0, 80).trim();
+    return s || (doc.kind === 'plan' ? 'Untitled plan' : 'Untitled project');
+  }
+  const stemOf = (file) => (file || '').replace(PAGE_EXT, '');
+  // Does this file name belong to a page called `stem` ("Name.md", or "Name 2.md" when the name was taken)?
+  const fitsStem = (file, stem) => { const s = stemOf(file); return s === stem || (s.startsWith(stem + ' ') && /^ \d+$/.test(s.slice(stem.length))); };
+
+  function toMarkdown(doc, file) {
+    file = file || stemFor(doc) + '.md';
+    const fm = ['---', `tempo: ${MD_FORMAT}`, `id: ${yq(doc.id)}`, `kind: ${doc.kind}`];
+    if (stemOf(file) !== doc.name) fm.push(`name: ${yq(doc.name || '')}`);
+    if (isFinite(doc.created) && doc.created !== null) fm.push(`created: ${new Date(doc.created).toISOString()}`);
+    const prog = Object.entries(doc.progress || {}).filter(([, n]) => typeof n === 'number' && isFinite(n));
+    if (prog.length) fm.push('progress:', ...prog.map(([k, n]) => `  ${yq(k)}: ${n}`));
+    const folds = Object.keys(doc.folded || {}).filter((k) => doc.folded[k]);
+    if (folds.length) fm.push('folded:', ...folds.map((k) => `  - ${yq(k)}`));
+    if (doc.zoom) fm.push(`zoom: ${yq(doc.zoom)}`);
+    fm.push(...(doc.meta || []), '---');
+    return fm.join('\n') + '\n' + textToBody(doc.text || '');
+  }
+
+  // A file's text as page fields. `tempo` says whether Tempo wrote it (then the body is read exactly).
+  function fromMarkdown(md, file) {
+    md = String(md || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const lines = md.split('\n');
+    let fields = {}, extra = [], body = md, has = false;
+    if (/^---[ \t]*$/.test(lines[0])) {
+      const j = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)[ \t]*$/.test(l));
+      if (j > 0) { ({ fields, extra } = readFront(lines.slice(1, j))); body = lines.slice(j + 1).join('\n'); has = true; }
+    }
+    const tempo = has && fields.tempo != null;
+    const stem = stemOf(file);
+    const text = tempo ? bodyToText(body) : foreignToText(body);
+    const kind = fields.kind === 'plan' || fields.kind === 'project' ? fields.kind : guessKind(typeof fields.name === 'string' ? fields.name : stem, text);
+    let name = stem;
+    if (typeof fields.name === 'string' && (!file || fitsStem(file, stemFor({ name: fields.name, kind })))) name = fields.name;
+    const progress = fields.progress || {}, folded = {};
+    (fields.folded || []).forEach((k) => { folded[k] = true; });
+    const t = fields.created != null ? (isNaN(+fields.created) ? Date.parse(fields.created) : +fields.created) : NaN;
+    return { tempo, id: typeof fields.id === 'string' && fields.id ? fields.id : null, kind, name, text, progress, folded,
+      zoom: typeof fields.zoom === 'string' && fields.zoom ? fields.zoom : null, created: isFinite(t) ? t : null, meta: extra };
+  }
+
+  // Equal as far as a file can tell (used to verify the migration and the round-trip test).
+  const pageKey = (d) => JSON.stringify([d.id, d.kind, d.name || '', d.text, d.created == null ? null : d.created,
+    Object.entries(d.progress || {}).filter(([, n]) => typeof n === 'number' && isFinite(n)),
+    Object.keys(d.folded || {}).filter((k) => d.folded[k]), d.zoom || null]);
+  const samePage = (a, b) => pageKey(a) === pageKey(b);
+
+  // A stable id for a file that has none yet, so both views (and a relaunch) agree on it until it's written.
+  const fileId = (file) => { let h = 2166136261; for (const ch of String(file).toLowerCase()) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return 'f' + h.toString(36); };
+
+  // ───────────────────────── Pages on disk ─────────────────────────
+  // Native owns the folder and the bytes; this side owns the format, names and merging (docs/ARCHITECTURE.md).
+  const sent = new Map();      // page id → file + Markdown last handed to native (what's on disk, as far as we know)
+  const typedAt = new Map();   // page id → last keystroke
+  let removedFiles = [];       // files of deleted pages, to move to the Trash on the next save
+  const onDiskNow = () => isNative && S.onDisk;
+  const eqFile = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+  // File names for every page: a page keeps its file while the name still fits it, others get the next free name.
+  function planFiles() {
+    const plan = new Map(), taken = new Set();
+    S.docs.forEach((d) => { if (d.file && fitsStem(d.file, stemFor(d)) && !taken.has(d.file.toLowerCase())) { plan.set(d.id, d.file); taken.add(d.file.toLowerCase()); } });
+    S.docs.forEach((d) => {
+      if (plan.has(d.id)) return;
+      const base = stemFor(d); let n = 1, f;
+      do { f = `${base}${n > 1 ? ' ' + n : ''}.md`; n++; } while (taken.has(f.toLowerCase()));
+      plan.set(d.id, f); taken.add(f.toLowerCase());
+    });
+    return plan;
+  }
+  const sigOf = (d, file) => file + '\n' + toMarkdown(d, file);
+  // What's on disk now matches these pages: don't write them until they change.
+  function primeSent(ids) {
+    const plan = planFiles();
+    S.docs.forEach((d) => { if ((!ids || ids.has(d.id)) && plan.get(d.id) === d.file) sent.set(d.id, sigOf(d, d.file)); });
+  }
+  // The pages that changed since they were last written, and files to trash. Marks the written ones unsynced
+  // until native confirms (Tempo.disk → wrote), so a failed write is never lost on the next launch.
+  function diskPayload() {
+    if (!onDiskNow()) return {};
+    const plan = planFiles(), pages = [];
+    S.docs.forEach((d) => {
+      const file = plan.get(d.id), sig = sigOf(d, file);
+      if (sent.get(d.id) === sig) return;
+      sent.set(d.id, sig);
+      pages.push({ id: d.id, file, prev: d.file, md: sig.slice(file.length + 1) });
+      if (!S.unsynced.includes(d.id)) S.unsynced.push(d.id);
+    });
+    const removed = removedFiles; removedFiles = [];
+    return pages.length || removed.length ? { pages, removed } : {};
+  }
+  function forgetFile(d, trash) {
+    if (!d) return;
+    sent.delete(d.id);
+    S.unsynced = S.unsynced.filter((x) => x !== d.id);
+    if (trash && onDiskNow() && d.file) removedFiles.push({ id: d.id, file: d.file });
+  }
+  const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
+  function newDocFrom(p, file) {
+    const taken = (id) => !id || S.docs.some((d) => d.id === id);
+    const id = !taken(p.id) ? p.id : file && !taken(fileId(file)) ? fileId(file) : uid();
+    return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null };
+  }
+  // After the pages changed underneath: keep `current` and the timer pointing at pages that exist.
+  function settleDocs() {
+    if (!S.docs.length) S.docs.push(blankDoc('plan', 'Today', ''));
+    if (!S.docs.some((d) => d.id === S.current)) S.current = S.docs[0].id;
+    if (S.run && !docById(S.run.docId)) { S.run = null; if (!IS_POP && focusOpen) closeFocus(); }
+  }
+
+  // The whole folder (launch, or a newly chosen folder): files win, pages without a file yet are kept.
+  function mergeDisk(files) {
+    const unsynced = new Set(S.unsynced), seen = new Set(), clean = new Set(), fresh = [];
+    const parsed = files.map((f) => ({ f, p: f.pending ? null : fromMarkdown(f.md, f.file) }));
+    // A page's own file claims its id first, so a Finder copy ("Name copy.md") becomes a page of its own.
+    const owns = ({ f, p }) => p && p.id && eqFile((docById(p.id) || {}).file, f.file);
+    [...parsed.filter(owns), ...parsed.filter((x) => !owns(x))].forEach(({ f, p }) => {
+      if (!p) { const d = S.docs.find((x) => eqFile(x.file, f.file)); if (d) { seen.add(d.id); clean.add(d.id); } return; }
+      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && eqFile(x.file, f.file)) || null;
+      if (d) {
+        seen.add(d.id);
+        if (unsynced.has(d.id)) return; // written here last, never confirmed: this copy is newer
+        Object.assign(d, pageFields(p), { file: f.file });
+        if (p.tempo) clean.add(d.id);
+      } else {
+        const nd = newDocFrom(p, f.file); fresh.push(nd); seen.add(nd.id);
+        if (p.tempo && nd.id === p.id) clean.add(nd.id);
+      }
+    });
+    const hadFiles = S.docs.some((d) => d.file);
+    const keep = (d) => seen.has(d.id) || unsynced.has(d.id) || !d.file;
+    // Every page gone at once looks like a sync hiccup, not a decision: keep them and write them back.
+    if (!fresh.length && !seen.size && hadFiles) S.docs.forEach((d) => { if (!S.unsynced.includes(d.id)) S.unsynced.push(d.id); });
+    else S.docs = S.docs.filter(keep);
+    S.docs.push(...fresh);
+    settleDocs();
+    sent.clear();
+    // The menu bar panel never writes what it found on disk; the main window does (one writer, no races).
+    primeSent(PRIMARY ? clean : null);
+  }
+
+  // Files changed or removed outside Tempo, while it runs.
+  const heldDisk = new Map();  // file → { md, at }: changes to a page you're typing in, applied when you pause
+  // `diskNames` lists every file in the folder (sent with each change), to tell a rename in Finder (old file gone)
+  // from a copy (both there).
+  let diskNames = null;
+  function applyDisk(changed, removed) {
+    let touched = false;
+    const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
+    (changed || []).forEach((f) => {
+      const p = fromMarkdown(f.md, f.file);
+      let d = p.id ? docById(p.id) : S.docs.find((x) => eqFile(x.file, f.file)) || null;
+      if (d && p.id && d.file && !eqFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
+      if (d && Date.now() - (typedAt.get(d.id) || 0) < 1500) { heldDisk.set(f.file, { md: f.md, at: Date.now() }); scheduleHeld(); return; }
+      touched = true;
+      if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) primeOne(nd); return; }
+      const before = d.text;
+      // Only the text changed (the usual outside edit): carry pomodoros and folds along with renamed lines.
+      const sameMeta = JSON.stringify([d.progress, d.folded, d.zoom || null]) === JSON.stringify([p.progress, p.folded, p.zoom]);
+      if (sameMeta) { carryKeys(d, before, p.text); const keep = { progress: d.progress, folded: d.folded, zoom: d.zoom }; Object.assign(d, pageFields(p), keep); }
+      else Object.assign(d, pageFields(p));
+      d.file = f.file;
+      S.unsynced = S.unsynced.filter((x) => x !== d.id);
+      // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
+      if (p.tempo && samePage(d, { ...p, id: d.id })) primeOne(d); else sent.delete(d.id);
+      if (S.run && S.run.docId === d.id && before !== d.text) scheduleRunSync();
+    });
+    (removed || []).forEach((file) => {
+      const i = S.docs.findIndex((d) => eqFile(d.file, file));
+      if (i < 0 || S.unsynced.includes(S.docs[i].id)) return;
+      touched = true; forgetFile(S.docs[i], false);
+      S.docs.splice(i, 1);
+    });
+    if (!touched) return;
+    settleDocs();
+    save(); syncNative(); renderAll();
+  }
+  // Mark one page as matching its file (only if its name still fits it, else it needs a rename write).
+  function primeOne(d) { const f = planFiles().get(d.id); if (f === d.file) sent.set(d.id, sigOf(d, f)); }
+  let heldT;
+  function scheduleHeld() {
+    clearTimeout(heldT);
+    heldT = setTimeout(() => {
+      const ready = [];
+      heldDisk.forEach((h, file) => {
+        const d = S.docs.find((x) => eqFile(x.file, file)), t = d ? typedAt.get(d.id) || 0 : 0;
+        if (Date.now() - t < 1500) return;
+        heldDisk.delete(file);
+        if (t > h.at) return; // you typed after it arrived: your version wins and is written over it
+        ready.push({ file, md: h.md });
+      });
+      if (ready.length) applyDisk(ready, []);
+      if (heldDisk.size) scheduleHeld();
+    }, 600);
+  }
+
+  // Before the switch: write every page, check each reads back identically, and only then let the files lead.
+  let diskNote = '';
+  function migrateToDisk() {
+    const plan = planFiles(), pages = [];
+    for (const d of S.docs) {
+      const file = plan.get(d.id), md = toMarkdown(d, file), back = fromMarkdown(md, file);
+      if (!samePage(d, { ...back, id: back.id })) { diskNote = `“${docName(d)}” didn't read back exactly, so pages stay where they were for now.`; return; }
+      pages.push({ id: d.id, file, prev: d.file, md });
+    }
+    native({ type: 'migrate', pages });
+  }
+  function bootDisk() {
+    if (!isNative || !DISK || !DISK.ok) return;
+    const files = DISK.files || [];
+    if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
+    if (S.onDisk) mergeDisk(files);
+    else if (PRIMARY) migrateToDisk();
+  }
+  // Native's answers: writes confirmed or failed, the folder's state, outside edits, a migration or a new folder.
+  function diskMsg(m) {
+    if (!m || typeof m !== 'object') return;
+    if (Array.isArray(m.names)) diskNames = m.names;
+    DISK = { ...(DISK || {}), ...('ok' in m ? { ok: m.ok, error: m.error || '' } : {}), ...(m.folder ? { folder: m.folder, display: m.display } : {}) };
+    let dirtyNow = false;
+    if (m.migrated === true) { S.onDisk = true; diskNote = ''; dirtyNow = true; }
+    else if (m.migrated === false) diskNote = m.error || 'Some pages couldn’t be written, so they stay where they were for now.';
+    (m.wrote || []).forEach(({ id, file }) => {
+      const d = docById(id); if (!d) return;
+      if (d.file !== file) { d.file = file; dirtyNow = true; }
+      if (S.unsynced.includes(id)) { S.unsynced = S.unsynced.filter((x) => x !== id); dirtyNow = true; }
+    });
+    (m.failed || []).forEach((id) => sent.delete(id)); // tried again on the next save; still unsynced meanwhile
+    if (m.switched) { S.folder = m.folder || null; S.docs.forEach((d) => { d.file = null; }); S.unsynced = []; dirtyNow = true; }
+    if (m.files && (m.switched || m.migrated === true || m.full)) { mergeDisk(m.files); dirtyNow = true; }
+    if (m.changed || m.removed) applyDisk(m.changed, m.removed);
+    if (dirtyNow) { save(); renderAll(); }
+    renderPages();
+  }
+
+  // ─── Import and export ───
+  // Each file becomes a new page (a fresh id if that one's taken), front matter and all.
+  function importFiles(list) {
+    const added = [];
+    (list || []).forEach(({ name, text }) => {
+      if (typeof text !== 'string') return;
+      const d = newDocFrom(fromMarkdown(text, name || 'Imported.md'), null);
+      S.docs.push(d); added.push(d);
+    });
+    if (!added.length) return;
+    S.current = added[added.length - 1].id;
+    if (!IS_POP && focusOpen) closeFocus();
+    commit();
+  }
+  const exportName = (d) => (onDiskNow() && d.file) || planFiles().get(d.id) || stemFor(d) + '.md';
+  function exportPage(d) {
+    if (!d) return;
+    const name = exportName(d), md = toMarkdown(d, name);
+    if (isNative) native({ type: 'export', name, md }); else download(name, new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+  }
+  function exportAll() {
+    const plan = planFiles(), files = S.docs.map((d) => ({ name: plan.get(d.id), md: toMarkdown(d, plan.get(d.id)) }));
+    if (isNative) native({ type: 'exportAll', files });
+    else download(`Tempo pages ${new Date().toISOString().slice(0, 10)}.zip`, zipFiles(files));
+  }
+  function download(name, blob) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  // A plain (stored, uncompressed) zip, so Export all works in a browser without a library.
+  function zipFiles(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    const crcT = zipFiles.t || (zipFiles.t = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }));
+    const crc = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const now = new Date(), dt = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(), tm = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    let off = 0;
+    files.forEach(({ name, md }) => {
+      const nm = enc.encode(name), data = enc.encode(md), c = crc(data);
+      const h = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]]
+        .forEach(([o, v, n]) => (n === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true)));
+      const ce = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]
+        .forEach(([o, v, n]) => (n === 4 ? ce.setUint32(o, v, true) : ce.setUint16(o, v, true)));
+      parts.push(h, nm, data); central.push(ce, nm);
+      off += 30 + nm.length + data.length;
+    });
+    const size = central.reduce((s, x) => s + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, off, 4], [20, 0, 2]]
+      .forEach(([o, v, n]) => (n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true)));
+    return new Blob([...parts, ...central, end], { type: 'application/zip' });
+  }
+  // Browser import: a file picker; the Mac app uses its own open panel (File → Import Markdown…).
+  function pickImport() {
+    if (isNative) { native({ type: 'import' }); return; }
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.multiple = true; inp.accept = '.md,.markdown,.txt,text/markdown,text/plain';
+    inp.onchange = () => readDropped(inp.files);
+    inp.click();
+  }
+  function readDropped(fileList) {
+    const fs = [...(fileList || [])].filter((f) => PAGE_EXT.test(f.name));
+    if (fs.length) Promise.all(fs.map((f) => f.text().then((text) => ({ name: f.name, text })))).then(importFiles);
+  }
+  // Dropping Markdown files on the window imports them.
+  function bindDrop() {
+    const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    let hint = null, depth = 0;
+    const show = (on) => {
+      if (!hint) { hint = document.createElement('div'); hint.className = 'drop-hint'; hint.textContent = 'Drop Markdown files to add them as pages'; document.body.appendChild(hint); }
+      hint.classList.toggle('on', on);
+    };
+    document.addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; show(true); } });
+    document.addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; show(false); } });
+    document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+    document.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation(); depth = 0; show(false);
+      readDropped(e.dataTransfer.files);
+    }, true);
+  }
+  // File → Show Pages in Finder: the current page's file, or the folder.
+  function revealPage() { const d = curDoc(); native({ type: 'reveal', file: onDiskNow() && d ? d.file : null }); }
+  // Settings → Pages.
+  function renderPages() {
+    const el = $('#pgFolder'); if (!el) return;
+    const err = diskNote || (DISK && !DISK.ok && DISK.error) || '';
+    const where = DISK ? DISK.display || DISK.folder || '' : '';
+    el.textContent = err || (S.onDisk ? where : `${where} (moving your pages here…)`);
+    el.classList.toggle('err', !!err);
+    const r = $('#pgReveal'); if (r) r.disabled = !S.onDisk;
   }
 
   // ───────────────────────── Projects ─────────────────────────
@@ -735,6 +1184,8 @@ Marketing and planning - 3
     const focusedEd = editors.find((e) => document.activeElement === e.ta);
     const wasRun = !!S.run;
     S = migrate(s);
+    // The other view wrote these pages (or will); only what changes here from now on is ours to write.
+    sent.clear(); primeSent(null);
     // The editor you're typing in wins (its full page text, not just the visible part).
     if (focusedEd && focusedEd.lastFull != null) { const d = docById(focusedEd.docId); if (d && d.text !== focusedEd.lastFull) { d.text = focusedEd.lastFull; save(); } }
     if (S.run && S.run.kind === 'plan' && !S.run.items.length) syncRunFromDoc();
@@ -750,11 +1201,16 @@ Marketing and planning - 3
       if (c === 'settings') return openSettings();
       if (c === 'newPlan' || c === 'newProject') return newDoc(c === 'newPlan' ? 'plan' : 'project');
       if (c === 'popShown') { renderAll(); if (popEd) popEd.focusEnd(); return; }
+      if (c === 'exportPage') return exportPage(curDoc());
+      if (c === 'exportAll') return exportAll();
+      if (c === 'reveal') return revealPage();
       if (c === 'toggle' && S.run && S.run.phase === 'ready') return readyPrimary();
       cmd(c);
     },
     external,
     flush: writeNow,
+    disk: diskMsg,
+    importFiles,
     update(info) { UPD = info; renderUpdate(); if (!IS_POP) renderSide(); },
     pip(on) {
       document.body.classList.toggle('pip', !!on);
@@ -1780,9 +2236,13 @@ Marketing and planning - 3
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
-    renderPickers(); renderUpdate();
+    renderPickers(); renderUpdate(); renderPages();
     const dlg = $('#settings'); if (!dlg.open) dlg.showModal();
   }
+  $('#pgReveal').addEventListener('click', revealPage);
+  $('#pgChange').addEventListener('click', () => native({ type: 'chooseFolder' }));
+  $('#pgImport').addEventListener('click', () => { $('#settings').close(); pickImport(); });
+  $('#pgExport').addEventListener('click', exportAll);
   Object.entries(NUM_FIELDS).forEach(([id, k]) => $('#' + id).addEventListener('input', (e) => {
     const v = Math.round(+e.target.value);
     if (v >= +e.target.min && v <= +e.target.max) setSetting(k, v);
@@ -1876,6 +2336,9 @@ Marketing and planning - 3
       return;
     }
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); return; }
+    // The Mac app's File menu owns these; in a browser the keys do the same.
+    if (!isNative && mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); pickImport(); return; }
+    if (!isNative && mod && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(curDoc()); return; }
     if (mod && /^[1-9]$/.test(e.key)) { const d = sidebarOrder()[+e.key - 1]; if (d) { e.preventDefault(); if (focusOpen) closeFocus(); select(d.id); } return; }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); native({ type: 'pip' }); return; }
@@ -1936,12 +2399,16 @@ Marketing and planning - 3
   }
 
   // ───────────────────────── Boot ─────────────────────────
+  bootDisk(); // the Mac app: pages come from their Markdown files
+  if (!IS_POP) bindDrop();
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
   renderAll();
   if (PRIMARY) { if (S.run && S.run.phase === 'running') advance(); syncNative(); }
   if (!IS_POP && S.run && S.run.phase !== 'done') openFocus();
   if (!IS_POP && !S.run && !matchMedia('(max-width: 780px)').matches) setTimeout(() => homeEd.focusEnd(), 100);
-  save();
+  // The main window persists what loading changed (a migration, pages found on disk). In the Mac app the menu bar
+  // panel doesn't: its copy would overwrite the main window's and race it for the files.
+  if (PRIMARY) save();
 
   setInterval(() => {
     const r = S.run;
