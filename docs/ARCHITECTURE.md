@@ -30,6 +30,76 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
 - Native injects saved state as `window.__TEMPO_STATE__` before load; the browser uses localStorage.
 - `lineKey` / `taskKey` = the line's name lowercased (before the number), prefixed by its parents' names joined with ` › ` (`build › auth`). Top-level keys are just the name, so pre-outline progress still matches. `carryKeys()` moves progress, folds, zoom and run keys when lines are renamed or re-parented (lines are matched by position around the edit; a key that still exists elsewhere is never moved; nothing is deleted from `progress`).
 
+## Pages on disk (`// Markdown`, `// State`, `// MARK: - Pages on disk`)
+In the Mac app every page is a Markdown file in one folder, `~/Documents/Tempo/` by default (Settings → Pages can pick another). **The files are the source of truth for pages.** `state.json` keeps settings, `current`, `pomoStreak`, the running timer `run` (which points at a page by `id`), the folder, and a copy of every page as a safety net. When the copy and a file disagree, the file wins; the copy is only used when the folder can't be read at all, or for a page whose last write hasn't been confirmed (`S.unsynced`). In a plain browser nothing changes: pages live in localStorage, and import/export use a file picker and downloads.
+
+### A page file
+```markdown
+---
+tempo: 1
+id: k3j2h1ab
+kind: project
+created: 2026-11-30T10:12:03.120Z
+progress:
+  competitive research: 2
+  build › auth: 1
+folded:
+  - marketing plan
+---
+# Research first
+- [ ] Competitive research - 3
+  - pricing pages, app store reviews
+- [x] One page pitch - 2
+- Build
+  - [ ] auth - 2
+
+- ? left
+```
+- **File name = page name**, made safe for the file system (`/` and `:` become `-`, no leading dot, at most 80 characters) and unique in the folder (`Name 2.md`, case-insensitively). An unnamed page is `Untitled plan.md` / `Untitled project.md`. Renaming the page renames the file. Renaming the file in Finder renames the page.
+- **Front matter** holds what isn't text. `tempo: 1` marks a file Tempo wrote (it decides how the body is read, below). `id` and `kind` are always there; `created` when known; `progress`, `folded` and `zoom` only when not empty; `name` only when the file name can't hold the page name exactly (a `/` in it, an empty name, a ` 2` suffix). Keys are quoted (JSON style) only when YAML needs it. Front matter keys Tempo doesn't know (an editor's `tags:`, say) are kept as they are and written back unchanged.
+- Hand-edited front matter is read forgivingly: a value that doesn't parse is ignored, never fatal. A file with no front matter becomes a new page (a plan if it looks like one: a plan-ish name or minute-sized numbers; otherwise a project) and gets `id` and front matter the first time Tempo writes it. Before Tempo first rewrites a file it didn't write, the original is copied to `~/Library/Application Support/Tempo/originals/`.
+
+### The body: Markdown that reads well and round-trips exactly
+Page text is indented lines. Written as-is it renders as one run-on paragraph, so each line is written as a list item, and reading strips exactly what writing added. Per line (indentation, tabs or spaces, is always kept verbatim in front of the marker):
+
+| Page line | In the file | Read back |
+|---|---|---|
+| blank (even with spaces) | unchanged | unchanged |
+| `# comment` at the left edge | unchanged (a Markdown heading) | unchanged |
+| `✓ Outline - 20` (checked) | `- [x] Outline - 20` | `✓ ` + rest |
+| `Outline - 20` (an open task, as the parser sees it) | `- [ ] Outline - 20` | rest |
+| `1. Step - 2`, `1) …`, `• …` (already a list) | unchanged | unchanged |
+| anything else (notes, `?`, `(notes)`, links, `- already a bullet`, indented `#`) | `- ` + line | line without `- ` |
+| a line the rules above wouldn't read back exactly (`[x] Task`, `[ ] note`, …) | `+ ` + line | line without `+ `, nothing else touched |
+
+Reading a Tempo file, per line after the indentation: `- [x] ` or `* [x] ` (any case) → `✓ `; `- [ ] ` / `* [ ] ` → removed; `- ` / `* ` → removed; `+ ` → removed (the escape); anything else is kept as it is. The writer checks every line by reading it back and falls back to `+ ` when the plain rule wouldn't survive, so the round trip is exact by construction. The body always ends with one newline, and reading drops exactly one trailing newline (so an editor adding a final newline changes nothing). `\r\n` is read as `\n`.
+
+Comments vs headings: in a file Tempo wrote (`tempo:` in its front matter) a line starting with `#` is a comment, exactly as in Tempo, so `# Morning` stays a comment and shows as a heading in other apps. In any other Markdown file (no `tempo:` key) headings become parents: `# Launch` / `## Copy` turn into top-level and nested lines, and everything under a heading is indented beneath it (two spaces per level). List markers (`-`, `*`, `+`, `- [ ]`) are stripped, `- [x]` becomes `✓ `, numbered items keep their numbers, everything else stays a note. Code fences are kept verbatim. So a foreign file is converted once, on import or when it first appears in the folder; from then on it carries `tempo: 1` and round-trips exactly.
+
+Checking a box in another app (`- [ ]` → `- [x]`) checks the line off in Tempo, and the other way round.
+
+### Storage flow (`// State` in `app.js`, `// MARK: - Pages on disk` in `main.swift`)
+- Native owns the folder and the bytes; `app.js` owns the format (`toMarkdown`, `fromMarkdown`), names and merging. Native never parses Markdown except to read `id:` from front matter (to know which file belongs to which page).
+- At launch native reads `state.json`, lists the folder (`*.md`, `*.markdown`, not hidden) and injects `window.__TEMPO_DISK__ = { ok, folder, error, files: [{ file, md }] }` next to `__TEMPO_STATE__`. iCloud placeholders (`.Name.md.icloud`) are asked to download and listed as `{ file, pending: true }`; their page is kept from the copy until the real file arrives.
+- `load()` → `migrate()` → if the pages are on disk (`S.onDisk`) and the folder is readable, `mergeDisk()` builds `S.docs` from the files: a file whose `id` matches a page replaces that page; an unknown file becomes a new page; a page whose file is gone is dropped, unless its last write wasn't confirmed (`S.unsynced`) or every page vanished at once (a sync hiccup, not a decision). The order of pages comes from the copy; new ones go at the end.
+- `save()` (debounced 150ms) → `writeNow()` posts `{ type: 'save', data: <state JSON>, pages: [{ id, file, prev, md }], removed: [{ id, file }] }`. Only pages whose content changed since the last write are sent (`pageSig`). Native writes each file atomically (temp + rename), renames `prev` → `file` when the page was renamed, moves files of deleted pages to the Trash, writes `state.json`, then answers `Tempo.disk({ wrote, failed, renamed, ok, error })`. A page stays in `S.unsynced` until a write of it is confirmed.
+- Native never overwrites a file that belongs to another page (its `id` differs): it picks the next free name and reports it in `renamed`.
+- ⌘Q: `Tempo.flush()` returns the same payload (or null); native writes it before quitting.
+
+### Edits made outside Tempo
+Native watches the folder with FSEvents (plus a rescan when Tempo becomes active). After 0.3s of quiet it rescans and compares each file with the bytes it last wrote or read, so its own writes never echo. Changes go to the main window as `Tempo.disk({ changed: [{ file, md }], removed: [file] })`; the main window merges them and saves, which mirrors them to the menu bar panel through the usual `external(state)` path.
+- A changed file replaces its page's text, progress, folds and zoom. If you're typing in that page (an edit in the last 1.5s), the change waits until you pause; if you typed after it arrived, your version wins and is written over it.
+- A new file becomes a page. A file gone for two scans in a row (about a second, so editors that save by delete-and-recreate don't flicker) removes its page. If the running timer was on that page, the timer ends, the same as deleting the page in Tempo.
+- A page's Markdown is only rewritten when Tempo changes the page, so a file edited elsewhere keeps its formatting until then.
+
+### Migration (shape `v: 4`)
+`migrate()` adds `onDisk: false`, `folder: null`, `unsynced: []` and per-page `file`/`meta`. Native backs up `state.json` as `state.backup-<date>-pre-markdown.json` the first time it sees a shape below 4. Then the main window (`migrateToDisk()`) writes every page, after checking in JS that each one's Markdown reads back to the identical page (text, kind, name, created, progress, folds, zoom); native writes each file, reads it back and compares the bytes. Only when every page passes does `S.onDisk` become true. If anything fails, nothing switches, the reason shows in Settings → Pages, and it tries again next launch. The old data is never deleted (the copy in `state.json` and the backup both stay).
+
+### Import and export
+- File → Import Markdown… (⌘O), Settings → Pages → Import, or dropping `.md`/`.markdown`/`.txt` files on the window: each file becomes a new page (a fresh `id` if one with that id exists; front matter kept, so a Tempo export comes back with its progress).
+- File → Export Page as Markdown… (⇧⌘E) saves the page's file (front matter included) wherever you like. Export All Pages… writes every page into a new `Tempo pages <date>` folder. In a browser, Export downloads the `.md`, Export All downloads a `.zip` (stored, uncompressed; written by `zipFiles()`, no library).
+- File → Show Pages in Finder reveals the current page's file.
+
 ## Parser (`// Parser`, `// Outline`)
 `parseLines(text, kind)` (memoised) → one entry per line: `task | group | note | q | comment | blank`, each with `ind`, `parent`, `end` (last line of its subtree), `depth`, `kids`, `key`, `path` (ancestor titles), `own`/`done` (✓, inherited). A *group* is any line with a task under it (`budget` = its own number). `parse()` = steps (leaf tasks) only.
 `scopeRange(L, key)` → `[from, to, root]` for a branch. `rollup(doc, L)` → per-parent totals. `planSnapshot(doc, scope)` → runnable steps in reading order with `path` and `ends` (branches a step finishes). `nextTask(doc, afterKey, scope)`, `projectStats(doc, scope)`, `doneBranches(doc)`.
