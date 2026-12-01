@@ -753,7 +753,15 @@ Marketing and planning - 3
         return items[idx].isBreak ? 'break' : 'focus';
       }
       if (!items.length) return false;
-      const idx = locate(items, r.curKey, r.index);
+      let idx = locate(items, r.curKey, r.index);
+      // A branch's unplanned time is running and you write a step into that branch: the timer moves onto
+      // the new step (the minutes so far count toward it) instead of treating it as already passed.
+      const now = old[r.index];
+      if (now && now.rest && isActive(r) && items[idx] && items[idx].key === now.key) {
+        const g = Math.floor(items[idx].line), end = parseLines(doc.text, 'plan')[g].end;
+        const fresh = items.findIndex((x, i) => i < idx && !x.rest && x.line > g && x.line <= end && !old.some((y) => y.key === x.key));
+        if (fresh >= 0) idx = fresh;
+      }
       r.items = items; r.index = idx; r.curKey = items[idx].key;
       return true;
     }
