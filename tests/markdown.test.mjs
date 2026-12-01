@@ -103,7 +103,7 @@ suite('names and keys', [
   page('plan', '', 'unnamed'), page('project', '', 'unnamed project'),
   page('plan', 'a/b: c', 'slash and colon'), page('plan', '.hidden', 'leading dot'), page('plan', '  spaced  ', 'spaces'),
   page('plan', 'Today', 'suffixed', { file: 'Today 2.md' }), page('plan', 'Today 2', 'really called that'),
-  page('plan', 'x'.repeat(120), 'very long name'), page('plan', 'true', 'yaml word'), page('plan', '2026', 'number name'),
+  page('plan', 'x'.repeat(120), 'very long name'), page('plan', '🍅'.repeat(70), 'long emoji name'), page('plan', 'true', 'yaml word'), page('plan', '2026', 'number name'),
   page('plan', 'Quote "me" \'too\'', 'quotes'), page('plan', '# hash', 'hash name'), page('plan', 'Tab\tname', 'tab'),
   page('project', 'Keys', 'Build\n  auth - 2', {
     progress: { 'build › auth': 2, 'competitive research': 1, 'key: with colon': 3, '# hash': 1, '"quoted"': 2, "it's": 1, '- dash': 1, '[x] done': 1, 'true': 1, '2026': 2, 'trailing ': 1, ' leading': 1, 'emoji 🍅': 4, 'back\\slash': 1, 'zero': 0, 'half': 0.5 },

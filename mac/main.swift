@@ -6,6 +6,7 @@ import WebKit
 import UserNotifications
 import AVFoundation
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 struct Segment {
     let startAt: Date
@@ -56,6 +57,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var updateTimer: Timer?
     var updateMenuItem: NSMenuItem?
 
+    // Pages on disk (see the extension at the bottom)
+    var pagesDir: URL!
+    var known: [String: String] = [:]      // file name → the bytes Tempo last wrote or read there
+    var missing = Set<String>()            // files gone in the last scan (dropped only if still gone in the next)
+    var diskOK = false
+    var diskError = ""
+    var fsStream: FSEventStreamRef?
+    var scanWork: DispatchWorkItem?
+
     var latestState: String?
     var pipOn = false
     var savedFrame: NSRect?
@@ -82,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         latestState = try? String(contentsOf: stateURL, encoding: .utf8)
+        setupPages()
         buildMainMenu()
         buildWindow()
         buildStatusItem()
@@ -107,9 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let group = DispatchGroup()
         for w in views {
             group.enter()
-            // flush() hands back the unsaved state (or 0); write it here so it can't race the quit.
+            // flush() hands back the unsaved save message (state + changed pages, or 0); write it here so it can't race the quit.
             w.evaluateJavaScript("(window.Tempo && window.Tempo.flush && window.Tempo.flush()) || 0") { [weak self] result, _ in
-                if let s = result as? String, let self { self.latestState = s; try? s.data(using: .utf8)?.write(to: self.stateURL, options: .atomic) }
+                if let s = result as? String, let self {
+                    if let d = s.data(using: .utf8), let msg = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], msg["type"] as? String == "save" {
+                        self.handleSave(msg, from: nil)
+                    } else { self.latestState = s; try? s.data(using: .utf8)?.write(to: self.stateURL, options: .atomic) }
+                }
                 group.leave()
             }
         }
@@ -146,6 +161,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ucc.removeAllUserScripts()
         if let json = latestState, let d = json.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) != nil {
             ucc.addUserScript(WKUserScript(source: "window.__TEMPO_STATE__ = \(json);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // The pages folder as it is now (the files are the pages; see "Pages on disk").
+        if let disk = jsonString(diskInfo(full: true)) {
+            ucc.addUserScript(WKUserScript(source: "window.__TEMPO_DISK__ = \(disk);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
     }
 
@@ -193,6 +212,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         sub("File", [
             mi("New Plan", #selector(menuNewPlan), "n"),
             mi("New Project", #selector(menuNewProject), "n", [.command, .shift]),
+            .separator(),
+            mi("Import Markdown…", #selector(menuImport), "o"),
+            mi("Export Page as Markdown…", #selector(menuExport), "e", [.command, .shift]),
+            mi("Export All Pages…", #selector(menuExportAll)),
+            .separator(),
+            mi("Show Pages in Finder", #selector(menuReveal)),
         ])
         sub("Edit", [
             mi("Undo", Selector(("undo:")), "z"),
@@ -315,14 +340,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
-        let fromPop = message.webView === popWeb
         switch type {
         case "save":
-            guard let s = body["data"] as? String else { return }
-            latestState = s
-            try? s.data(using: .utf8)?.write(to: stateURL, options: .atomic)
-            // Keep the other view in step.
-            (fromPop ? webView : popWeb)?.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil)
+            handleSave(body, from: message.webView)
+        case "migrate":
+            migratePages(body, from: message.webView)
+        case "import":
+            menuImport()
+        case "export":
+            if let n = body["name"] as? String, let md = body["md"] as? String { exportPage(name: n, md: md) }
+        case "exportAll":
+            if let fs = body["files"] as? [[String: Any]] { exportAll(fs) }
+        case "reveal":
+            revealPage(body["file"] as? String)
+        case "chooseFolder":
+            chooseFolder()
         case "state":
             applyState(body)
         case "cue":
@@ -787,6 +819,349 @@ extension AppDelegate {
         // Not NSApp.terminate directly: we're inside a main-queue block, and the quit waits on main-queue
         // callbacks (the views' flush, the 1.5s fallback) that can't run until this block returns.
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
+}
+
+// MARK: - Pages on disk
+// Each page is a Markdown file in one folder (~/Documents/Tempo by default; docs/ARCHITECTURE.md "Pages on disk").
+// The web side owns the format, names and merging; this side owns the folder and the bytes: listing, atomic writes,
+// renames, the Trash, and watching for edits made in other apps. It never overwrites a file that belongs to
+// another page, and before it first rewrites a file Tempo didn't write, it keeps a copy of the original.
+extension AppDelegate {
+    var defaultPagesDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Tempo", isDirectory: true) }
+    var supportDir: URL { stateURL.deletingLastPathComponent() }
+
+    func setupPages() {
+        let state = latestState.flatMap { $0.data(using: .utf8) }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        if let p = state?["folder"] as? String, !p.isEmpty {
+            pagesDir = URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true)
+        } else { pagesDir = defaultPagesDir }
+        // First launch of the Markdown build: keep the old state file exactly as it was.
+        if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
+        rescanAll()
+        watchPages()
+    }
+
+    func backupState(tag: String) {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? []
+        guard fm.fileExists(atPath: stateURL.path), !names.contains(where: { $0.hasSuffix("-\(tag).json") }) else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        try? fm.copyItem(at: stateURL, to: supportDir.appendingPathComponent("state.backup-\(f.string(from: Date()))-\(tag).json"))
+    }
+
+    var folderDisplay: String {
+        let home = NSHomeDirectory(), p = pagesDir.path
+        return p.hasPrefix(home + "/") ? "~" + p.dropFirst(home.count) : p
+    }
+    static func isPageName(_ n: String) -> Bool {
+        let e = (n as NSString).pathExtension.lowercased()
+        return !n.hasPrefix(".") && (e == "md" || e == "markdown")
+    }
+    func isSafeName(_ n: String) -> Bool {
+        !n.isEmpty && !n.contains("/") && !n.hasPrefix(".") && n.utf8.count < 250 && Self.isPageName(n)
+    }
+    func read(_ u: URL) -> String? {
+        guard let d = try? Data(contentsOf: u) else { return nil }
+        return String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
+    }
+    // The page id in a file's front matter (top-level `id:`), so Tempo knows which file is whose.
+    static func frontMatter(_ s: String) -> [String] {
+        let lines = s.split(separator: "\n", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else { return [] }
+        var out: [String] = []
+        for l in lines.dropFirst() {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t == "---" || t == "..." { return out }
+            out.append(l)
+        }
+        return []
+    }
+    static func idOf(_ s: String) -> String? {
+        for l in frontMatter(s) where l.hasPrefix("id:") {
+            let v = l.dropFirst(3).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            return v.isEmpty ? nil : v
+        }
+        return nil
+    }
+    static func isTempoFile(_ s: String) -> Bool { frontMatter(s).contains { $0.hasPrefix("tempo:") } }
+
+    // MARK: Listing and watching
+
+    struct Listing { var ok: Bool; var error: String; var files: [String: String]; var pending: [String] }
+    func listPages() -> Listing {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        if !fm.fileExists(atPath: pagesDir.path, isDirectory: &isDir) {
+            do { try fm.createDirectory(at: pagesDir, withIntermediateDirectories: true) }
+            catch { return Listing(ok: false, error: "Tempo couldn’t create \(folderDisplay).", files: [:], pending: []) }
+        } else if !isDir.boolValue {
+            return Listing(ok: false, error: "\(folderDisplay) isn’t a folder.", files: [:], pending: [])
+        }
+        guard let names = try? fm.contentsOfDirectory(atPath: pagesDir.path) else {
+            return Listing(ok: false, error: "Tempo can’t open \(folderDisplay). If macOS asked about access, allow it in System Settings → Privacy & Security → Files and Folders.", files: [:], pending: [])
+        }
+        var files: [String: String] = [:], pending: [String] = []
+        for n in names {
+            // iCloud keeps evicted files as ".Name.md.icloud": ask for it, and keep the page until it arrives.
+            if n.hasPrefix("."), n.hasSuffix(".icloud") {
+                let real = String(n.dropFirst().dropLast(7))
+                if Self.isPageName(real) { pending.append(real); try? fm.startDownloadingUbiquitousItem(at: pagesDir.appendingPathComponent(real)) }
+                continue
+            }
+            guard Self.isPageName(n) else { continue }
+            if let s = read(pagesDir.appendingPathComponent(n)) { files[n] = s } else { pending.append(n) }
+        }
+        return Listing(ok: true, error: "", files: files, pending: pending)
+    }
+
+    // What the web side needs to know about the folder. `full` adds every file's contents.
+    func diskInfo(full: Bool) -> [String: Any] {
+        var d: [String: Any] = ["ok": diskOK, "error": diskError, "folder": pagesDir.path, "display": folderDisplay]
+        if full {
+            let l = listPages()
+            d["files"] = l.files.keys.sorted().map { ["file": $0, "md": l.files[$0]!] } + l.pending.map { ["file": $0, "pending": true] }
+            d["names"] = Array(l.files.keys) + l.pending
+        }
+        return d
+    }
+    func jsonString(_ o: Any) -> String? {
+        guard let d = try? JSONSerialization.data(withJSONObject: o) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    func pushDisk(_ info: [String: Any], to target: WKWebView? = nil) {
+        guard let s = jsonString(info) else { return }
+        (target ?? webView)?.evaluateJavaScript("window.Tempo && window.Tempo.disk && window.Tempo.disk(\(s))", completionHandler: nil)
+    }
+
+    // Forget what we knew and read the folder afresh (launch, or a new folder).
+    func rescanAll() {
+        let l = listPages()
+        diskOK = l.ok; diskError = l.error
+        known = l.files; missing = []
+    }
+
+    func watchPages() {
+        if let s = fsStream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s); fsStream = nil }
+        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let cb: FSEventStreamCallback = { _, info, _, _, _, _ in
+            guard let info else { return }
+            Unmanaged<AppDelegate>.fromOpaque(info).takeUnretainedValue().scheduleScan(0.3)
+        }
+        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
+        guard let s = FSEventStreamCreate(kCFAllocatorDefault, cb, &ctx, [pagesDir.path] as CFArray,
+                                          FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags) else { return }
+        FSEventStreamSetDispatchQueue(s, DispatchQueue.main)
+        FSEventStreamStart(s)
+        fsStream = s
+    }
+
+    func scheduleScan(_ delay: Double) {
+        scanWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.rescan() }
+        scanWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
+    }
+
+    // Compare the folder with what Tempo last wrote or read, and tell the main window what changed elsewhere.
+    func rescan() {
+        let l = listPages()
+        guard l.ok else {
+            if diskOK || diskError != l.error { diskOK = false; diskError = l.error; pushDisk(["ok": false, "error": l.error]) }
+            return
+        }
+        let cameBack = !diskOK
+        diskOK = true; diskError = ""
+        if cameBack { known = l.files; missing = []; var d = diskInfo(full: true); d["full"] = true; pushDisk(d); return }
+        var changed: [[String: String]] = [], removed: [String] = []
+        for (f, md) in l.files where known[f] != md { changed.append(["file": f, "md": md]); known[f] = md }
+        let gone = Set(known.keys).subtracting(l.files.keys).subtracting(l.pending)
+        // Gone twice in a row (about a second): editors that save by delete + recreate don't flicker a page away.
+        for f in gone where missing.contains(f) { removed.append(f); known[f] = nil }
+        missing = gone.subtracting(removed)
+        if !missing.isEmpty { scheduleScan(1.0) }
+        if changed.isEmpty && removed.isEmpty { return }
+        pushDisk(["ok": true, "error": "", "changed": changed, "removed": removed, "names": Array(l.files.keys) + l.pending])
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { scheduleScan(0.1) }
+
+    // MARK: Writing
+
+    func handleSave(_ body: [String: Any], from w: WKWebView?) {
+        var reply: [String: Any] = [:]
+        if let pages = body["pages"] as? [[String: Any]], !pages.isEmpty { reply = writePages(pages, verify: false) }
+        for r in body["removed"] as? [[String: Any]] ?? [] {
+            if let id = r["id"] as? String, let f = r["file"] as? String { trashPage(id: id, file: f) }
+        }
+        if let s = body["data"] as? String {
+            latestState = s
+            try? s.data(using: .utf8)?.write(to: stateURL, options: .atomic)
+            // Keep the other view in step.
+            if let w { (w === popWeb ? webView : popWeb)?.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil) }
+        }
+        if !reply.isEmpty, let w { pushDisk(reply, to: w) }
+    }
+
+    // The next name in the folder that is free, or already this page's.
+    func freeName(_ file: String, id: String, prev: String?) -> String {
+        let fm = FileManager.default
+        func mine(_ f: String) -> Bool {
+            if let prev, f.lowercased() == prev.lowercased() { return true }
+            let u = pagesDir.appendingPathComponent(f)
+            guard fm.fileExists(atPath: u.path) else { return true }
+            return read(u).flatMap { Self.idOf($0) } == id
+        }
+        if mine(file) { return file }
+        let stem = (file as NSString).deletingPathExtension
+        var n = 2
+        while !mine("\(stem) \(n).md") { n += 1 }
+        return "\(stem) \(n).md"
+    }
+
+    // Writes pages atomically; renames a page's old file when its name changed. `verify` reads each one back.
+    func writePages(_ pages: [[String: Any]], verify: Bool) -> [String: Any] {
+        let fm = FileManager.default
+        var wrote: [[String: String]] = [], failed: [String] = [], err = ""
+        try? fm.createDirectory(at: pagesDir, withIntermediateDirectories: true)
+        for p in pages {
+            guard let id = p["id"] as? String, let want = p["file"] as? String, let md = p["md"] as? String, isSafeName(want) else { continue }
+            let prev = (p["prev"] as? String).flatMap { isSafeName($0) ? $0 : nil }
+            let file = freeName(want, id: id, prev: prev)
+            let dest = pagesDir.appendingPathComponent(file)
+            if let prev, prev != file {
+                let src = pagesDir.appendingPathComponent(prev)
+                // Only move a file that is still this page's (rename(2) also handles a change of case).
+                if fm.fileExists(atPath: src.path), read(src).flatMap({ Self.idOf($0) }) == id,
+                   !fm.fileExists(atPath: dest.path) || prev.lowercased() == file.lowercased() {
+                    if rename(src.path, dest.path) == 0 { known[file] = known[prev]; known[prev] = nil }
+                }
+            }
+            let current = read(dest)
+            if current == md { known[file] = md; wrote.append(["id": id, "file": file]); continue }
+            if let current, !Self.isTempoFile(current) { keepOriginal(dest, current) }
+            do {
+                try Data(md.utf8).write(to: dest, options: .atomic)
+                if verify, read(dest) != md { throw NSError(domain: "Tempo", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(file) didn’t read back the same."]) }
+                known[file] = md
+                wrote.append(["id": id, "file": file])
+            } catch {
+                failed.append(id)
+                err = "Tempo couldn’t save “\(file)” in \(folderDisplay). \(error.localizedDescription)"
+            }
+        }
+        diskOK = failed.isEmpty ? diskOK : false
+        if !failed.isEmpty { diskError = err } else if diskOK { diskError = "" }
+        return ["wrote": wrote, "failed": failed, "ok": failed.isEmpty && diskOK, "error": failed.isEmpty ? diskError : err]
+    }
+
+    // Before Tempo first rewrites a file it didn't write (front matter, ids, list markers), keep the original.
+    func keepOriginal(_ u: URL, _ s: String) {
+        let dir = supportDir.appendingPathComponent("originals", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let name = "\(u.deletingPathExtension().lastPathComponent)-\(f.string(from: Date())).\(u.pathExtension)"
+        try? Data(s.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
+    }
+
+    // A deleted page's file goes to the Trash (never deleted outright), and only if it's still that page's.
+    func trashPage(id: String, file: String) {
+        guard isSafeName(file) else { return }
+        let u = pagesDir.appendingPathComponent(file)
+        guard let s = read(u), Self.idOf(s) == id else { return }
+        do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) }
+        catch {
+            let dir = supportDir.appendingPathComponent("deleted", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? FileManager.default.moveItem(at: u, to: dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970))-\(file)"))
+        }
+        known[file] = nil; missing.remove(file)
+    }
+
+    // First launch of this build: write every page, read each back, and only then let the files lead.
+    func migratePages(_ body: [String: Any], from w: WKWebView?) {
+        let pages = body["pages"] as? [[String: Any]] ?? []
+        var r = writePages(pages, verify: true)
+        let ok = (r["failed"] as? [String] ?? []).isEmpty && (r["wrote"] as? [Any] ?? []).count == pages.count
+        r["migrated"] = ok
+        if !ok, (r["error"] as? String ?? "").isEmpty { r["error"] = "Some pages couldn’t be written to \(folderDisplay), so they stay where they were for now." }
+        if ok { rescanAll(); r.merge(diskInfo(full: true)) { _, b in b } }
+        pushDisk(r, to: w)
+    }
+
+    // MARK: Menu, panels
+
+    @objc func menuImport() {
+        showWindow()
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true; p.canChooseDirectories = false
+        p.allowedContentTypes = ["md", "markdown", "txt"].compactMap { UTType(filenameExtension: $0) }
+        p.message = "Each file becomes a new page."
+        p.prompt = "Import"
+        p.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .OK else { return }
+            let files: [[String: String]] = p.urls.compactMap { u in self.read(u).map { ["name": u.lastPathComponent, "text": $0] } }
+            if let s = self.jsonString(files) { self.webView.evaluateJavaScript("window.Tempo && window.Tempo.importFiles(\(s))", completionHandler: nil) }
+        }
+    }
+    @objc func menuExport() { showWindow(); send("exportPage") }
+    @objc func menuExportAll() { showWindow(); send("exportAll") }
+    @objc func menuReveal() { send("reveal") }
+
+    func exportPage(name: String, md: String) {
+        showWindow()
+        let p = NSSavePanel()
+        p.nameFieldStringValue = isSafeName(name) ? name : "Page.md"
+        if let t = UTType(filenameExtension: "md") { p.allowedContentTypes = [t] }
+        p.beginSheetModal(for: window) { resp in
+            guard resp == .OK, let u = p.url else { return }
+            try? Data(md.utf8).write(to: u, options: .atomic)
+        }
+    }
+
+    func exportAll(_ files: [[String: Any]]) {
+        showWindow()
+        let p = NSOpenPanel()
+        p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.message = "Tempo makes a new folder here with every page as a Markdown file."
+        p.prompt = "Export Here"
+        p.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .OK, let base = p.url else { return }
+            let fm = FileManager.default
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+            var dir = base.appendingPathComponent("Tempo pages \(f.string(from: Date()))", isDirectory: true), n = 2
+            while fm.fileExists(atPath: dir.path) { dir = base.appendingPathComponent("Tempo pages \(f.string(from: Date())) \(n)", isDirectory: true); n += 1 }
+            guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
+            for x in files {
+                guard let name = x["name"] as? String, let md = x["md"] as? String, self.isSafeName(name) else { continue }
+                try? Data(md.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([dir])
+        }
+    }
+
+    func revealPage(_ file: String?) {
+        if let file, isSafeName(file), FileManager.default.fileExists(atPath: pagesDir.appendingPathComponent(file).path) {
+            NSWorkspace.shared.activateFileViewerSelecting([pagesDir.appendingPathComponent(file)])
+        } else { NSWorkspace.shared.open(pagesDir) }
+    }
+
+    // Settings → Pages → Change…: pages are written into the new folder; Markdown files already there become pages too.
+    func chooseFolder() {
+        showWindow()
+        let p = NSOpenPanel()
+        p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.directoryURL = pagesDir
+        p.message = "Tempo keeps each page here as a Markdown file. Markdown files already in the folder become pages too."
+        p.prompt = "Use This Folder"
+        p.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .OK, let u = p.url, u.standardizedFileURL != self.pagesDir.standardizedFileURL else { return }
+            self.pagesDir = u
+            self.rescanAll()
+            self.watchPages()
+            var d = self.diskInfo(full: true); d["switched"] = true
+            self.pushDisk(d)
+        }
     }
 }
 

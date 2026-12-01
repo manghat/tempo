@@ -513,7 +513,10 @@ Marketing and planning - 3
   // A page's file name (without .md): its name, safe for the file system.
   function stemFor(doc) {
     let s = (doc.name || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[/:]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').trim();
-    if (s.length > 80) s = s.slice(0, 80).trim();
+    // At most 80 characters and 200 bytes (file names top out at 255 bytes, and a " 12.md" may follow).
+    let chars = [...s].slice(0, 80);
+    while (chars.length && new TextEncoder().encode(chars.join('')).length > 200) chars.pop();
+    s = chars.join('').trim();
     return s || (doc.kind === 'plan' ? 'Untitled plan' : 'Untitled project');
   }
   const stemOf = (file) => (file || '').replace(PAGE_EXT, '');
@@ -725,6 +728,7 @@ Marketing and planning - 3
   function bootDisk() {
     if (!isNative || !DISK || !DISK.ok) return;
     const files = DISK.files || [];
+    if (Array.isArray(DISK.names)) diskNames = DISK.names;
     if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
     if (S.onDisk) mergeDisk(files);
     else if (PRIMARY) migrateToDisk();
