@@ -22,7 +22,7 @@ Launch the website                    3:10 pm  4h 10m
 - A **step** is a task with no task under it. Steps are what the timer runs and what pomodoros are logged against.
 - A **branch** is a parent that has steps somewhere under it. It runs nothing itself; it adds up what's beneath it.
 - Indented notes under a step are still its notes and follow it into the timer, exactly as before.
-- Tab inserts two spaces. Tabs typed elsewhere still count as indentation.
+- A level is two spaces in the page. The editor shows each leading space as a fixed-width tab, so a level looks the same width in every font; tabs pasted or typed elsewhere still count as indentation.
 
 Existing pages keep working: a flat list has no parents, so nothing changes. The only behaviour change is that an indented *task* under a task is now a step inside it, not a separate block after it.
 
@@ -63,8 +63,9 @@ Why budgets instead of "explicit wins": the most common way a branch is born is 
 | **Enter** | New line at the same depth (a sibling). On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. |
 | **Tab / ⇧Tab** | Indent / outdent the line *and everything under it*. Works on a selection. Tab at the end of a name with no number still types ` - ` (decided earlier; the fastest way to write `Task - 20`). Press Tab again straight away and the ` - ` turns into an indent instead. ⌥Tab always indents. (⌘] is taken by Finish Block in the Mac menu.) |
 | **⌥⇧↑ / ⌥⇧↓** | Move the line with its children past the sibling above or below. |
-| **Click a bullet** | Fold or unfold. Bullets appear only on parents, in the left margin, so a flat page looks exactly as it did. A folded parent shows a filled ring and still shows its total. |
-| **⌘-click a bullet, or ⌘.** | Zoom in: only that branch is on the page. The branch's name and total sit above as a heading, with breadcrumbs back up. **⌘⇧.** or the breadcrumbs or Esc (when not typing) zoom out. |
+| **Click a bullet, or ⌘.** | Open that line as its own page (zoom in), like following a link in Dynalist. Only what's under it is on the page; its name sits above as an editable heading with its total, with breadcrumbs back up. Once a page has any nesting, every line has a bullet; a flat page has none. |
+| **⌘[, ⌘⇧., Esc (when not typing), ‹ or the breadcrumbs** | Go back up a level. |
+| **Chevron beside a parent's bullet** (shows on hover), or ⌥-click a bullet | Fold or unfold. A folded parent's bullet gets a ring and still shows its total. |
 | **⌘⇧↵** | Check off / uncheck. |
 
 Folding and zoom are view state, not plan data (`doc.folded`, `doc.zoom`), so they persist per page but never touch the text. Every editor of a page (main window, timer drawer, menu bar panel) shares them. Edits made while folded or zoomed are mapped back onto the full text: hidden lines always stay attached to the line they were under, and never get deleted by typing over their parent.
