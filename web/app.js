@@ -216,35 +216,75 @@ Marketing and planning - 3
   const parse = (text, kind) => parseLines(text, kind).filter((x) => x.type === 'task');
 
   // The lines a branch covers: [from, to, root]. The whole page when key is null; null when the branch is gone.
+  // A branch starts half a line after its root, so a plan's unplanned time (at root + 0.5) is inside it.
   function scopeRange(L, key) {
     if (!key) return [0, L.length - 1];
     const r = L.findIndex((l) => l.type !== 'blank' && l.key === key);
     // Zoomed into a single step, that step is the whole branch.
-    return r < 0 ? null : [L[r].type === 'task' ? r : r + 1, L[r].end, r];
+    return r < 0 ? null : [L[r].type === 'task' ? r : r + 0.5, L[r].end, r];
   }
   const inRange = (rg, i) => !!rg && i >= rg[0] && i <= rg[1];
   // The branch a line sits in (its parent), for questions and nudges.
   const parentKey = (L, l) => (l.parent >= 0 ? L[l.parent].key : null);
 
-  // Each parent's totals, added up from the steps under it.
+  // ─── Roll-up (docs/OUTLINE.md, "Roll-up, case by case") ───
+  // A parent's own number is its size until it's broken down: it counts the larger of its own number and its children.
+  // The part not broken down yet is its `gap` (shown as "unplanned"); children adding up to more is `over` (gold).
+  // Every task and parent gets a node; the page itself is node -1, so the page total is what the top-level lines show.
+  //   size     what it counts for: steps' estimate, or max(own number, children) for a parent
+  //   kids     what its children add up to (plus pomodoros logged on it before it was split)
+  //   gap/over own number minus kids / kids minus own number (0 when it has no number of its own)
+  //   gaps     unplanned amount still open anywhere in it (its own gap and its children's)
+  //   counted  progress (project): full steps, capped dots, everything when checked off. logged: dots, uncapped
+  //   mins     minutes still to run (plan), including unplanned time, which a plan runs as a block
+  //   open     open steps plus open gaps; 0 means done. steps / openSteps: steps under it (runnable ones)
+  const REST = ' › …'; // key of a branch's unplanned time when a plan runs it
   function rollup(doc, L) {
-    const R = new Map(), prog = doc.progress || {};
-    const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = { mins: 0, all: 0, total: 0, done: 0, counted: 0, steps: 0, open: 0, first: -1, last: -1 })); return g; };
-    L.forEach((l) => {
-      if (l.type !== 'task') return;
-      const d = prog[l.key] || 0, complete = doc.kind === 'plan' ? l.done : l.done || d >= l.count;
-      for (let a = l.parent; a >= 0; a = L[a].parent) {
-        const g = get(a); g.steps++;
-        if (doc.kind === 'plan') { g.all += l.mins; if (!l.done) { g.mins += l.mins; g.open++; if (g.first < 0) g.first = l.line; g.last = l.line; } }
-        else { g.total += l.count; g.done += d; g.counted += complete ? l.count : Math.min(d, l.count); if (!complete) { g.open++; if (g.first < 0) g.first = l.line; } }
+    const R = new Map(), prog = doc.progress || {}, plan = doc.kind === 'plan';
+    const node = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 });
+    const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = node())); return g; };
+    get(-1);
+    // Bottom up: a line's children (always below it) are added up before the line itself.
+    for (let i = L.length - 1; i >= 0; i--) {
+      const l = L[i];
+      if (l.type !== 'task' && l.type !== 'group') continue;
+      const g = get(i);
+      if (l.type === 'task') {
+        const d = prog[l.key] || 0, complete = plan ? l.done : l.done || d >= l.count;
+        g.size = g.kids = plan ? l.mins : l.count; g.logged = d; g.steps = 1;
+        g.counted = plan ? 0 : complete ? l.count : Math.min(d, l.count);
+        if (!complete) { g.open = g.openSteps = 1; g.first = i; if (plan) g.mins = l.mins; }
+      } else {
+        // Pomodoros logged on a task before it was split still count.
+        const pre = plan ? 0 : prog[l.key] || 0;
+        g.kids += pre; g.logged += pre; g.counted += pre;
+        g.budget = l.budget || 0;
+        g.size = Math.max(g.budget, g.kids);
+        g.gap = Math.max(0, g.budget - g.kids);
+        g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
+        if (l.done) { g.counted = plan ? 0 : g.size; g.open = g.openSteps = g.mins = g.gaps = 0; g.first = -1; }
+        else if (g.gap) { g.open++; g.gaps += g.gap; if (plan) g.mins += g.gap; }
       }
-    });
-    // Pomodoros logged on a task before it was split still count.
-    if (doc.kind === 'project') L.forEach((l) => {
-      const d = l.type === 'group' && prog[l.key]; if (!d) return;
-      for (let a = l.line; a >= 0; a = L[a].parent) { const g = get(a); g.total += d; g.done += d; g.counted += d; }
-    });
+      const p = get(l.parent);
+      p.kids += g.size; p.counted += g.counted; p.logged += g.logged; p.mins += g.mins; p.gaps += g.gaps;
+      p.open += g.open; p.steps += g.steps; p.openSteps += g.openSteps;
+      if (g.first >= 0 && (p.first < 0 || g.first < p.first)) p.first = g.first;
+    }
+    const top = R.get(-1); top.size = top.kids;
     return R;
+  }
+  // The roll-up node for a branch (or a step, or the whole page when key is null).
+  function nodeFor(doc, L, key) {
+    const R = rollup(doc, L), rg = scopeRange(L, key) || scopeRange(L, null);
+    if (rg[2] == null) return R.get(-1);
+    // A parent with no steps under it yet adds up to nothing.
+    return R.get(rg[2]) || { size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 };
+  }
+  // A parent's own number reads as an estimate in the text: 'over' when its steps add up to more, else 'est'.
+  function budgetMarks(doc, L) {
+    const R = rollup(doc, L), out = {};
+    L.forEach((l) => { if (l.type === 'group' && l.budget) out[l.line] = R.get(l.line).over ? 'over' : 'est'; });
+    return out;
   }
 
   // What an editor shows of a page: the zoomed branch (dedented to the left edge) with folded children hidden.
@@ -290,14 +330,15 @@ Marketing and planning - 3
 
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
-  function carryKeys(doc, oldText, newText) {
+  // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
+  function carryKeys(doc, oldText, newText, known) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
-    const a = oldText.split('\n'), b = newText.split('\n'), pairs = [];
-    let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
-    let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    const a = oldText.split('\n'), b = newText.split('\n'), pairs = known || [];
+    let p = 0; while (!known && p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0; while (!known && s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
     for (let i = 0; i < p; i++) pairs.push([i, i]);
-    if (a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
+    if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
     for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
     const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
     const oldKeys = keysOf(A), newKeys = keysOf(B), r = S.run, mine = r && r.docId === doc.id;
@@ -312,34 +353,123 @@ Marketing and planning - 3
         if (r.taskKey === o.key) { r.taskKey = n.key; r.title = n.title; r.note = n.note || ''; }
         if (r.lastKey === o.key) r.lastKey = n.key;
         if (r.curKey === o.key) r.curKey = n.key;
+        if (r.curKey === o.key + REST) r.curKey = n.key + REST;
         if (r.scope === o.key) r.scope = n.key;
-        if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });
+        if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; else if (it.key === o.key + REST) it.key = n.key + REST; });
       }
     });
     if (doc.zoom && !newKeys.has(doc.zoom)) doc.zoom = null;
   }
 
   // Runnable steps of a plan (in reading order, depth first), as the timer will walk them.
+  // A branch whose own number is more than its steps add up to keeps that time: the rest runs as one block
+  // named after the branch, after its last step (`rest: true`, `line` = the branch's line + 0.5).
   function planSnapshot(doc, scope) {
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
-    const leaves = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line));
-    const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0, last = new Map(); // the path keeps the zoomed branch's own name
-    leaves.forEach((l) => { for (let a = l.parent; a >= 0 && (rg[2] == null || a > rg[2]); a = L[a].parent) last.set(a, l.line); });
-    return leaves.map(({ key, title, note, mins, isBreak, line, path, parent }) => {
-      const ends = []; for (let a = parent; a >= 0 && (rg[2] == null || a > rg[2]); a = L[a].parent) if (last.get(a) === line) ends.unshift(L[a].title);
-      return { key, title, note, mins, isBreak, line, path: path.slice(cut), ends };
+    const R = rollup(doc, L), ending = new Map(), items = [];
+    L.forEach((l) => {
+      if (l.type !== 'group' || l.done || !R.get(l.line).gap || !inRange(rg, l.line + 0.5)) return;
+      if (!ending.has(l.end)) ending.set(l.end, []);
+      ending.get(l.end).push(l);
+    });
+    const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0; // the path keeps the zoomed branch's own name
+    L.forEach((l) => {
+      if (l.type === 'task' && !l.done && inRange(rg, l.line)) {
+        const { key, title, note, mins, isBreak, line, path, parent } = l;
+        items.push({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent });
+      }
+      // Inner branches end before the ones around them.
+      (ending.get(l.line) || []).sort((a, b) => b.depth - a.depth).forEach((g) => {
+        const gap = R.get(g.line).gap;
+        items.push({ key: g.key + REST, title: g.title, note: `The rest of the ${fmtDur(g.budget)} you set aside. Not split into steps yet.`, mins: gap, isBreak: !!g.isBreak, line: g.line + 0.5, path: g.path.slice(cut), rest: true, up: g.line });
+      });
+    });
+    // `ends`: the branches inside the run that this block finishes, outermost first.
+    const last = new Map(), mine = (a) => a >= 0 && (rg[2] == null || a > rg[2]);
+    items.forEach((x, i) => { for (let a = x.up; mine(a); a = L[a].parent) last.set(a, i); });
+    return items.map((x, i) => {
+      const ends = []; for (let a = x.up; mine(a); a = L[a].parent) if (last.get(a) === i) ends.unshift(L[a].title);
+      delete x.up; x.ends = ends; return x;
     });
   }
+  // ⌘⇧↵ on page lines `fs`: check them off, or uncheck them when they're all done already.
+  // Unchecking a line that's only done because a parent is checked moves the check down: the parent is unchecked
+  // and everything else that was done under it gets its own ✓, so only that line (and the branches around it) reopen.
+  // Returns { text, delta } (characters added per line, for the caret) or null.
+  function toggleChecks(text, kind, fs) {
+    const raws = text.split('\n'), L = parseLines(text, kind), delta = new Map();
+    fs = fs.filter((f) => L[f] && !['blank', 'q', 'comment'].includes(L[f].type));
+    if (!fs.length) return null;
+    const lead = (f) => raws[f].match(/^[ \t]*/)[0];
+    const on = (f) => { if (L[f].own) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
+    const off = (f) => { if (!L[f].own || delta.has(f)) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
+    if (!fs.every((f) => L[f].done)) { fs.forEach(on); return { text: raws.join('\n'), delta }; }
+    const path = new Set(fs), above = new Set();
+    fs.forEach((f) => { for (let a = L[f].parent; a >= 0; a = L[a].parent) { path.add(a); above.add(a); } });
+    fs.forEach(off); above.forEach(off);
+    // Everything else that was done under a reopened line keeps its own ✓.
+    above.forEach((a) => {
+      if (!L[a].done || fs.includes(a)) return;
+      L.forEach((c) => { if (c.parent === a && !path.has(c.line) && !['blank', 'q', 'comment'].includes(c.type)) on(c.line); });
+    });
+    return { text: raws.join('\n'), delta };
+  }
+
+  // ⌥⇧↑ / ⌥⇧↓: move line f with its children, within page lines lo..hi (what the editor shows).
+  // Past a sibling it swaps. At the first or last child it leaves its parent: into the end (↑) or the start (↓) of the
+  // parent's neighbouring branch if that has children, otherwise out, next to the parent. It never turns a plain
+  // step into a branch; Tab does that. Returns { text, order, at, shift, unfold } or null:
+  // order[newLine] = oldLine, at = the line's new index, shift = indent change, unfold = a key to open.
+  function moveBlock(text, kind, f, dir, lo, hi) {
+    const raws = text.split('\n'), L = parseLines(text, kind), l = L[f];
+    if (!l || l.type === 'blank') return null;
+    const idx = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; };
+    const block = idx(f, l.end);
+    let order = null, shift = 0, unfold = null;
+    // A sibling above or below: swap.
+    let g = -1;
+    if (dir < 0) { for (let i = f - 1; i >= lo; i--) { if (L[i].type === 'blank') continue; if (i === l.parent || L[i].ind < l.ind) break; if (L[i].parent === l.parent) { g = i; break; } } }
+    else { for (let i = l.end + 1; i <= hi; i++) { if (L[i].type === 'blank') continue; if (L[i].parent === l.parent) g = i; break; } }
+    if (g >= 0) {
+      order = dir < 0
+        ? [...idx(0, g - 1), ...block, ...idx(L[g].end + 1, f - 1), ...idx(g, L[g].end), ...idx(l.end + 1, raws.length - 1)]
+        : [...idx(0, f - 1), ...idx(g, L[g].end), ...idx(l.end + 1, g - 1), ...block, ...idx(L[g].end + 1, raws.length - 1)];
+    } else {
+      // Leaving the parent. Not past the edge of what's shown (a zoomed branch keeps its lines).
+      const p = l.parent; if (p < lo || p > hi) return null;
+      const P = L[p], kidInd = (q) => { for (let i = q + 1; i <= L[q].end; i++) if (L[i].ind >= 0) return L[i].ind; return L[q].ind + 2; };
+      let q = -1;
+      if (dir < 0) { for (let i = p - 1; i >= lo; i--) { if (L[i].type === 'blank') continue; if (L[i].parent === P.parent) q = i; if (L[i].ind <= P.ind) break; } }
+      else { for (let i = P.end + 1; i <= hi; i++) { if (L[i].type === 'blank') continue; if (L[i].parent === P.parent) q = i; break; } }
+      if (q >= 0 && L[q].kids) {
+        shift = kidInd(q) - l.ind; unfold = L[q].key;
+        order = dir < 0
+          ? [...idx(0, L[q].end), ...block, ...idx(L[q].end + 1, f - 1), ...idx(l.end + 1, raws.length - 1)]
+          : [...idx(0, f - 1), ...idx(l.end + 1, q), ...block, ...idx(q + 1, raws.length - 1)];
+      } else {
+        shift = P.ind - l.ind;
+        order = dir < 0
+          ? [...idx(0, p - 1), ...block, ...idx(p, f - 1), ...idx(l.end + 1, raws.length - 1)]
+          : [...idx(0, f - 1), ...idx(l.end + 1, P.end), ...block, ...idx(P.end + 1, raws.length - 1)];
+      }
+    }
+    const inBlock = (i) => i >= f && i <= l.end;
+    const out = order.map((i) => (inBlock(i) && shift && raws[i].trim() ? (shift > 0 ? ' '.repeat(shift) + raws[i] : dedent(raws[i], -shift)) : raws[i]));
+    return { text: out.join('\n'), order, at: order.indexOf(f), shift, unfold };
+  }
+
   const projectTasks = (doc) => parse(doc.text, 'project');
   const isOpen = (doc, x) => !x.done && (doc.progress[x.key] || 0) < x.count;
 
   // ───────────────────────── Syntax colour ─────────────────────────
   const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
-  function hlLine(raw, kind) {
+  // `bud` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
+  // reads as the total, which is in the answer column. Colour and underline only: widths must match the textarea.
+  function hlLine(raw, kind, bud) {
     const t = raw.trim();
     if (!t) return esc(raw);
     const dm = !isComment(t) && !isQuestion(t) && raw.match(/^([ \t]*)(✓|✔|\[x\])(\s*)/i);
-    if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind)}</span>`;
+    if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind, bud)}</span>`;
     if (isComment(t)) return `<span class="hl-comment">${linkify(esc(raw))}</span>`;
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
@@ -349,7 +479,8 @@ Marketing and planning - 3
     const pre = linkify(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
-    return `<span class="${cls}">${pre}<span class="hl-num">${esc(m[2])}</span></span>`;
+    const est = bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : '';
+    return `<span class="${cls}">${pre}<span class="hl-num${est}">${esc(m[2])}</span></span>`;
   }
   // The URL under a text offset, for ⌘-click.
   function urlAt(text, pos) {
@@ -417,23 +548,20 @@ Marketing and planning - 3
     if (afterKey) { const same = open.find((x) => x.key === afterKey); if (same) return same; }
     return open[0] || null;
   }
+  // A project's numbers for the page (or a branch): the same roll-up the answer column shows, so the dock,
+  // the sidebar, the zoom heading and `? left` / `? done` always agree with the top-level lines.
   function projectStats(doc, scope) {
-    const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null);
+    const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null), n = nodeFor(doc, L, scope);
     const tasks = L.filter((x) => x.type === 'task' && inRange(rg, x.line));
-    let planned = 0, done = 0, counted = 0, over = 0; const overTasks = [];
-    tasks.forEach((x) => {
-      const d = doc.progress[x.key] || 0;
-      planned += x.count; done += d; counted += x.done ? x.count : Math.min(d, x.count);
-      if (d > x.count) { over += d - x.count; overTasks.push(x.title); }
-    });
-    // Pomodoros logged on a task before it was split still count.
-    L.forEach((x) => { const d = x.type === 'group' && inRange(rg, x.line) && doc.progress[x.key]; if (d) { planned += d; done += d; counted += d; } });
-    return { tasks, planned, done, counted, over, overTasks, left: Math.max(0, planned - counted) };
+    let over = 0; const overTasks = [];
+    tasks.forEach((x) => { const d = doc.progress[x.key] || 0; if (d > x.count) { over += d - x.count; overTasks.push(x.title); } });
+    // left counts unplanned pomodoros too; gap is how many of them aren't broken into steps yet.
+    return { tasks, planned: n.size, done: n.logged, counted: n.counted, over, overTasks, left: Math.max(0, n.size - n.counted), gap: n.gaps };
   }
-  // Branches (parents with steps) whose every step is done.
+  // Branches that are finished: every step done and nothing left unplanned, or checked off.
   function doneBranches(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = new Set();
-    L.forEach((l) => { if (l.type === 'group') { const g = R.get(l.line); if (g && g.steps && !g.open) out.add(l.key); } });
+    L.forEach((l) => { if (l.type === 'group' && !R.get(l.line).open) out.add(l.key); });
     return out;
   }
   function remainingWithBreaks(n) {
@@ -571,7 +699,8 @@ Marketing and planning - 3
         r.branchDone = doc ? finishedBranch(doc, before, r.scope) : null;
         r.lastKey = r.taskKey; r.taskKey = null;
         r.isBreak = true; r.long = S.pomoStreak % S.settings.longEvery === 0;
-        cue = doc && (!nextTask(doc, null, r.scope) || r.branchDone) ? 'done' : 'break';
+        // The done cue means something real finished: a branch, or everything (nothing runnable and nothing unplanned).
+        cue = doc && ((!nextTask(doc, null, r.scope) && !projectStats(doc, r.scope).left) || r.branchDone) ? 'done' : 'break';
         if (S.settings.autoBreak) r.segStart = end; else { r.phase = 'ready'; r.pending = true; }
       } else {
         r.phase = 'ready'; r.pending = false; cue = 'focus';
@@ -680,7 +809,7 @@ Marketing and planning - 3
       let last = false, branch = null;
       if (doc && r.taskKey) {
         const after = { ...doc, progress: { ...doc.progress, [r.taskKey]: d } };
-        last = !nextTask(after, null, r.scope);
+        last = !nextTask(after, null, r.scope) && !projectStats(after, r.scope).left;
         branch = finishedBranch(after, doneBranches(doc), r.scope);
       }
       out.push({ startAt: start, endAt: end, title: r.title, isBreak: false, cue: last || branch ? 'done' : 'break',
@@ -867,9 +996,10 @@ Marketing and planning - 3
       if (!r || r.docId !== doc.id || r.kind !== 'plan' || !r.items) return marks;
       const items = planSnapshot(doc, r.scope);
       const idx = r.phase === 'done' ? items.length : locate(items, r.curKey, r.index);
+      // A branch's unplanned time (line + 0.5) marks the branch's own line while it runs.
       items.forEach((x, i) => {
-        if (i < idx) marks[x.line] = 'ln-done';
-        else if (i === idx && isActive(r)) marks[x.line] = 'ln-now' + (x.isBreak ? ' b' : '');
+        if (i < idx) marks[Math.floor(x.line)] = 'ln-done';
+        else if (i === idx && isActive(r)) marks[Math.floor(x.line)] = 'ln-now' + (x.isBreak ? ' b' : '');
       });
       // A branch is done once the timer has passed every step in it.
       L.forEach((l) => {
@@ -965,7 +1095,7 @@ Marketing and planning - 3
 
     function paint() {
       const d = doc(); if (!d || !ed.view) return;
-      const v = ed.view, L = parseLines(d.text, d.kind), marks = lineMarks(d), now = Date.now();
+      const v = ed.view, L = parseLines(d.text, d.kind), marks = lineMarks(d), bud = budgetMarks(d, L), now = Date.now();
       // A branch that just finished glows once.
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
@@ -973,7 +1103,7 @@ Marketing and planning - 3
       const html = v.lines.map((raw, k) => {
         const f = v.empty ? -1 : v.vis[k], l = L[f];
         const g = l && glow.get(l.key) > now ? ' ln-glow' : '';
-        return `<div class="ln ${(f >= 0 && marks[f]) || ''}${g}">${hlLine(raw, d.kind) || '​'}</div>`;
+        return `<div class="ln ${(f >= 0 && marks[f]) || ''}${g}">${hlLine(raw, d.kind, bud[f]) || '​'}</div>`;
       }).join('');
       if (html !== lastMirror) { mirror.innerHTML = html; lastMirror = html; }
       host.classList.toggle('empty', !ta.value);
@@ -1014,7 +1144,7 @@ Marketing and planning - 3
         for (let a = root.parent; a >= 0; a = L[a].parent) chain.unshift(L[a]);
         const raw = d.text.split('\n')[v.root].trim();
         h = `<div class="zc-path"><button class="zc" data-zoom="" title="Whole page">${esc(docName(d))}</button>${chain.map((x) => `<span class="zc-sep">›</span><button class="zc" data-zoom="${esc(x.key)}">${esc(x.title)}</button>`).join('')}</div>
-          <div class="zc-head"><button class="zc-out" data-zoom="${root.parent >= 0 ? esc(L[root.parent].key) : ''}" title="Zoom out  ⌘⇧." aria-label="Zoom out"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title">${hlLine(raw, d.kind)}</span><span class="zc-ans">${zoomSummary(d, L, v.root)}</span></div>`;
+          <div class="zc-head"><button class="zc-out" data-zoom="${root.parent >= 0 ? esc(L[root.parent].key) : ''}" title="Zoom out  ⌘⇧." aria-label="Zoom out"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title">${hlLine(raw, d.kind, budgetMarks(d, L)[v.root])}</span><span class="zc-ans">${zoomSummary(d, L, v.root)}</span></div>`;
       }
       if (h !== lastCrumbs) { crumbs.innerHTML = h; lastCrumbs = h; }
       crumbs.classList.toggle('on', !!h);
@@ -1061,7 +1191,7 @@ Marketing and planning - 3
     }
     // Swap in a new full page: replace only the part of the view that changed, then select page positions.
     function applyFull(d, full, sel) {
-      carryKeys(d, d.text, full);
+      carryKeys(d, d.text, full, sel.pairs);
       d.text = full;
       if (sel.unfold) sel.unfold(d);
       const nv = projectView(d), nt = nv.lines.join('\n'), old = ta.value;
@@ -1104,37 +1234,25 @@ Marketing and planning - 3
       });
     }
     // ⌥⇧↑ / ⌥⇧↓: move the line with its children past the sibling above or below.
+    // Past a sibling, or out of / into the neighbouring branch at the edges (moveBlock).
     function moveOp(dir) {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
-      const raws = d.text.split('\n'), L = parseLines(d.text, d.kind), [a] = selLines(), f = v.vis[a], l = L[f], sf = selFull();
-      if (l.type === 'blank') return;
-      let A, B;
-      if (dir < 0) {
-        let g = -1; for (let i = f - 1; i >= v.from; i--) { if (L[i].type === 'blank') continue; if (i === l.parent || L[i].ind < l.ind) break; if (L[i].parent === l.parent) { g = i; break; } }
-        if (g < 0) return; A = [g, L[g].end]; B = [f, l.end];
-      } else {
-        let h = -1; for (let i = l.end + 1; i <= v.to; i++) { if (L[i].type === 'blank') continue; if (L[i].parent === l.parent) h = i; break; }
-        if (h < 0) return; A = [f, l.end]; B = [h, L[h].end];
-      }
-      const blockA = raws.slice(A[0], A[1] + 1), gap = raws.slice(A[1] + 1, B[0]), blockB = raws.slice(B[0], B[1] + 1);
-      const out = [...raws.slice(0, A[0]), ...blockB, ...gap, ...blockA, ...raws.slice(B[1] + 1)];
-      const nf = dir < 0 ? A[0] : A[0] + blockB.length + gap.length, off = nf - f;
-      const inBlock = (x) => x >= f && x <= l.end;
-      applyFull(d, out.join('\n'), { f0: sf.fa + off, c0: sf.ca, f1: inBlock(sf.fb) ? sf.fb + off : sf.fa + off, c1: inBlock(sf.fb) ? sf.cb : sf.ca });
+      const [a] = selLines(), f = v.vis[a], sf = selFull(), L = parseLines(d.text, d.kind);
+      const m = moveBlock(d.text, d.kind, f, dir, v.from, v.to); if (!m) return;
+      const off = m.at - f, inBlock = (x) => x >= f && x <= L[f].end;
+      applyFull(d, m.text, {
+        f0: sf.fa + off, c0: sf.ca + m.shift, f1: inBlock(sf.fb) ? sf.fb + off : sf.fa + off, c1: (inBlock(sf.fb) ? sf.cb : sf.ca) + m.shift,
+        pairs: m.order.map((o, n) => [o, n]),
+        unfold: (dd) => { if (m.unfold && dd.folded) delete dd.folded[m.unfold]; },
+      });
     }
     // ⌘⇧↵: check off / uncheck.
     function checkOp() {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
-      const raws = d.text.split('\n'), L = parseLines(d.text, d.kind), [a, b] = selLines(), sf = selFull();
-      const fs = []; for (let k = a; k <= b; k++) { const l = L[v.vis[k]]; if (l && !['blank', 'q', 'comment'].includes(l.type)) fs.push(v.vis[k]); }
-      if (!fs.length) return;
-      const allOn = fs.every((f) => L[f].own), delta = new Map();
-      fs.forEach((f) => {
-        const lead = raws[f].match(/^[ \t]*/)[0], rest = raws[f].slice(lead.length);
-        if (allOn) { const m = rest.match(DONE_RE); raws[f] = lead + rest.slice(m[0].length); delta.set(f, -m[0].length); }
-        else if (!L[f].own) { raws[f] = lead + '✓ ' + rest; delta.set(f, 2); }
-      });
-      applyFull(d, raws.join('\n'), { f0: sf.fa, c0: sf.ca + (delta.get(sf.fa) || 0), f1: sf.fb, c1: sf.cb + (delta.get(sf.fb) || 0) });
+      const [a, b] = selLines(), sf = selFull(), fs = [];
+      for (let k = a; k <= b; k++) fs.push(v.vis[k]);
+      const m = toggleChecks(d.text, d.kind, fs); if (!m) return;
+      applyFull(d, m.text, { f0: sf.fa, c0: sf.ca + (m.delta.get(sf.fa) || 0), f1: sf.fb, c1: sf.cb + (m.delta.get(sf.fb) || 0) });
     }
     function tabKey(alt) {
       const v = ta.value, st = ta.selectionStart, en = ta.selectionEnd;
@@ -1209,14 +1327,17 @@ Marketing and planning - 3
   }
 
   // A step that's bigger than about 4 pomodoros gets a "split" that opens a line under it.
-  function splitTask(docId, line, hostEl) {
+  // A parent's "unplanned" opens one at the end of its branch instead (atEnd), indented like its children.
+  function splitTask(docId, line, hostEl, atEnd) {
     const d = docById(docId); if (!d) return;
     const raws = d.text.split('\n'), L = parseLines(d.text, d.kind), l = L[line]; if (!l) return;
-    raws.splice(line + 1, 0, ' '.repeat(l.ind + 2));
+    let at = line + 1, ind = l.ind + 2;
+    if (atEnd && l.end > line) { at = l.end + 1; for (let i = line + 1; i <= l.end; i++) if (L[i].ind >= 0) { ind = L[i].ind; break; } }
+    raws.splice(at, 0, ' '.repeat(ind));
     if (d.folded) delete d.folded[l.key];
     onDocText(d, raws.join('\n'));
     const ed = editors.find((e) => e.docId === d.id && hostEl && hostEl.contains(e.ta)) || editors.find((e) => e.docId === d.id);
-    if (ed) { ed.reproject(false); ed.focusLine(line + 1, Infinity); }
+    if (ed) { ed.reproject(false); ed.focusLine(at, Infinity); }
   }
 
   // When each block of a plan starts and ends, honouring a live run. Runs the run's branch, or the zoomed one.
@@ -1262,12 +1383,12 @@ Marketing and planning - 3
     const st = projectStats(doc, scope), pomo = S.settings.pomo;
     if (!st.planned) return { html: 'no tasks yet', cls: 'a-hint' };
     if (/day/.test(q)) return { html: st.left ? `${plural(Math.ceil(st.left / 8), 'day')} at 8 a day` : 'all done' };
-    if (/left|remain/.test(q)) return { html: st.left ? `${plural(st.left, 'pomodoro')} · ${fmtDur(remainingWithBreaks(st.left))}` : 'all done' };
+    if (/left|remain/.test(q)) return { html: st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} unplanned)` : ''} · ${fmtDur(remainingWithBreaks(st.left))}` : 'all done' };
     if (/done|progress|complete/.test(q)) return { html: `${st.counted} of ${st.planned}${st.over ? ` · ${st.over} over` : ''}` };
     if (/total|plan|estimate/.test(q)) return { html: `${plural(st.planned, 'pomodoro')} · ${fmtDur(st.planned * pomo)} focus` };
     if (/focus|hour|time/.test(q)) return { html: `${fmtDur(st.left * pomo)} of focus left` };
     if (/finish|when|end/.test(q)) return { html: st.left ? `today at ${fmtTime(Date.now() + remainingWithBreaks(st.left) * 60000)} if nonstop` : 'all done' };
-    if (/next/.test(q)) { const n = nextTask(doc, null, scope); return { html: n ? esc(n.title) : 'all done' }; }
+    if (/next/.test(q)) { const n = nextTask(doc, null, scope); return { html: n ? esc(n.title) : st.left ? 'no step planned yet' : 'all done' }; }
     return { html: hint, cls: 'a-hint' };
   }
 
@@ -1292,11 +1413,17 @@ Marketing and planning - 3
         if (wantsStep(L, l)) return stepHint(l);
         if (l.type === 'group') {
           const g = R.get(l.line), mine = P.tasks.map((x, i) => (x.line > l.line && x.line <= l.end ? i : -1)).filter((i) => i >= 0);
-          const left = mine.filter((i) => !P.live || i >= P.idx);
-          const over = l.budget && g.all > l.budget ? `<span class="a-over" title="Its steps add up to more than the ${fmtDur(l.budget)} you first planned">of ${fmtDur(l.budget)}</span>` : '';
-          if (!g.open || (mine.length && !left.length)) { out[l.line] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(g.all)}</span>`, cls: 'group done' }; return; }
-          if (!mine.length) { out[l.line] = { html: `${over}<span class="a-d">${fmtDur(g.mins)}</span>`, cls: 'group' }; return; }
+          const left = mine.filter((i) => !P.live || i >= P.idx), note = sizeNote(doc, l, g);
+          if (!g.open || (mine.length && !left.length)) { out[l.line] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(g.size)}</span>`, cls: 'group done' }; return; }
+          if (!mine.length) { out[l.line] = { html: `${note}<span class="a-d">${fmtDur(g.mins)}</span>`, cls: 'group' }; return; }
+          // Its unplanned time is running: the branch's own line is the one on now.
+          const cur = P.live ? P.tasks[P.idx] : null;
+          if (cur && cur.rest && Math.floor(cur.line) === l.line) {
+            out[l.line] = { html: `<span class="a-gapnow">unplanned</span><button class="a-live${cur.isBreak ? ' b' : ''}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'group now', band: 'now' + (cur.isBreak ? ' b' : '') };
+            return;
+          }
           const live = P.live && mine.includes(P.idx);
+          const over = live ? '' : note;
           const start = live ? '' : timeParts(P.at.get(P.tasks[left[0]].line)).clock;
           const rest = left.reduce((a, i) => a + (P.live && i === P.idx ? remainingMs() / 60000 : P.tasks[i].mins), 0);
           out[l.line] = { html: `<span class="a-t">${live ? `until ${timeParts(stepEnd(P, left[left.length - 1])).clock}` : start}</span>${over}<span class="a-d">${fmtDur(live ? Math.ceil(rest) : rest)}</span>`, cls: 'group' + (live ? ' live' : '') };
@@ -1325,11 +1452,10 @@ Marketing and planning - 3
       if (l.type === 'q') return qRow(l);
       if (wantsStep(L, l)) return stepHint(l);
       if (l.type === 'group') {
-        const g = R.get(l.line), pct = g.total ? Math.round((g.counted / g.total) * 100) : 0;
-        const over = l.budget && g.total > l.budget ? `<span class="a-over" title="Its steps add up to more than the ${l.budget} you first planned">of ${l.budget}</span>` : '';
+        const g = R.get(l.line), pct = g.size ? Math.round((g.counted / g.size) * 100) : 0;
         out[l.line] = !g.open
-          ? { html: `<span class="a-ok">✓</span><span class="a-d${g.done > g.total ? ' a-over' : ''}" title="${g.done} pomodoros logged for ${g.total} planned">${g.done}/${g.total}</span>`, cls: 'group done' }
-          : { html: `${over}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${g.counted}/${g.total}</span>`, cls: 'group' };
+          ? { html: `<span class="a-ok">✓</span><span class="a-d${g.logged > g.size ? ' a-over' : ''}" title="${plural(g.logged, 'pomodoro')} logged for ${g.size} planned">${g.logged}/${g.size}</span>`, cls: 'group done' }
+          : { html: `${sizeNote(doc, l, g)}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${g.counted}/${g.size}</span>`, cls: 'group' };
         return;
       }
       if (l.type !== 'task') return;
@@ -1349,10 +1475,27 @@ Marketing and planning - 3
   }
   // The total shown next to a zoomed branch's name.
   function zoomSummary(doc, L, root) {
-    const g = rollup(doc, L).get(root), l = L[root];
-    if (!g) return l.type === 'task' ? (doc.kind === 'plan' ? fmtDur(l.mins) : plural(l.count, 'pomodoro')) : 'no steps yet';
-    if (doc.kind === 'plan') return g.open ? `<b>${fmtDur(g.mins)}</b> · ${plural(g.open, 'step')}` : `<b>✓</b> ${fmtDur(g.all)}`;
-    return `<b>${g.counted} / ${g.total}</b> pomodoros`;
+    const g = rollup(doc, L).get(root), l = L[root], plan = doc.kind === 'plan', f = plan ? fmtDur : String;
+    if (l.type === 'task') return plan ? fmtDur(l.mins) : `<b>${doc.progress[l.key] || 0} / ${l.count}</b> pomodoros`;
+    if (!g) return 'no steps yet';
+    const extra = g.over ? ` · <span class="a-over">${f(g.over)} over</span>` : g.gaps ? ` · ${f(g.gaps)} unplanned` : '';
+    if (plan) return g.open ? `<b>${fmtDur(g.mins)}</b> · ${plural(g.openSteps, 'step')}${extra}` : `<b>✓</b> ${fmtDur(g.size)}`;
+    return `<b>${g.counted} / ${g.size}</b> pomodoros${g.open ? extra : ''}`;
+  }
+  // Next to a parent with its own number: how its steps compare. Over is gold (information, not failure);
+  // the part not broken down yet is quiet, and clicking it opens a line for the next step at the end of the branch.
+  function sizeNote(doc, l, g) {
+    if (!l.budget || l.done) return '';
+    const f = doc.kind === 'plan' ? fmtDur : String, unit = doc.kind === 'plan' ? '' : ' pomodoros';
+    if (g.over) return `<span class="a-over a-est" title="You estimated ${f(l.budget)}${unit}. The steps add up to ${f(g.kids)}, ${f(g.over)} more.">${f(g.over)} over</span>`;
+    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet. Click to add a step.">${f(g.gap)} unplanned</button>`;
+    return '';
+  }
+
+  // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
+  if (/[?&]test\b/.test(location.search)) {
+    window.TempoTest = { state: () => S, parseLines, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+      dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll() };
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc);
@@ -1472,7 +1615,7 @@ Marketing and planning - 3
       if (st.planned) sum = `<b>${st.counted} / ${st.planned}</b><span>pomodoros · ${fmtDur(st.left * S.settings.pomo)} of focus left</span>`;
       btn = (st.done ? `<button class="link-btn danger" data-act="resetProg" data-docid="${d.id}">Reset</button>` : '') + (liveHere
         ? '<button class="primary small" data-act="openFocus">Open timer</button>'
-        : `<button class="primary small" data-act="startNext" data-docid="${d.id}" ${nxt ? '' : 'disabled'}>${nxt ? `Start · ${esc(nxt.title)}` : st.planned ? 'All done ✦' : 'Start'}<kbd>⌘↵</kbd></button>`);
+        : `<button class="primary small" data-act="startNext" data-docid="${d.id}" ${nxt ? '' : 'disabled'}>${nxt ? `Start · ${esc(nxt.title)}` : st.left ? 'Add a step to start' : st.planned ? 'All done ✦' : 'Start'}<kbd>⌘↵</kbd></button>`);
     }
     return `${chip}<div class="dock-sum">${sum}</div><div class="dock-act">${btn}</div>`;
   }
@@ -1483,7 +1626,8 @@ Marketing and planning - 3
       const r = S.run, live = !!r && r.docId === d.id && r.phase !== 'done';
       let frac = 0, sub;
       if (d.kind === 'plan') {
-        const v = parse(d.text, 'plan').filter((x) => !x.done);
+        // What Start would run, unplanned time included, so it matches the dock.
+        const v = planSnapshot(d, null);
         if (live && r.kind === 'plan') { frac = r.index / Math.max(1, r.items.length); sub = `Block ${r.index + 1} of ${r.items.length}`; }
         else sub = v.length ? `${fmtDur(v.reduce((a, x) => a + x.mins, 0))} · ${plural(v.length, 'block')}` : 'Empty';
       } else {
@@ -1606,7 +1750,8 @@ Marketing and planning - 3
   }
   function runTaskLine(r, doc) {
     if (!doc) return -1;
-    if (r.kind === 'plan') { const t = parse(doc.text, 'plan'); return t.length ? t[locate(t, r.curKey, r.index)].line : -1; }
+    // A plan's unplanned time (a rest block) has no line of its own; its note says what it is.
+    if (r.kind === 'plan') { const it = r.items && r.items[r.index]; const t = it && !it.rest && parse(doc.text, 'plan').find((x) => x.key === it.key); return t ? t.line : -1; }
     const t = !r.isBreak && projectTasks(doc).find((x) => x.key === r.taskKey);
     return t ? t.line : -1;
   }
@@ -1627,9 +1772,10 @@ Marketing and planning - 3
       const P = planSchedule(doc), i0 = Math.max(0, P.idx - 1);
       P.tasks.slice(i0, i0 + 3).forEach((x, k) => {
         const i = i0 + k;
-        if (i < P.idx) rows.push(row('done', x.line, '✓'));
-        else if (i === P.idx) rows.push(row('now' + (x.isBreak ? ' b' : ''), x.line, '<span data-live="clock"></span>'));
-        else rows.push(row('', x.line, timeParts(P.at.get(x.line)).clock));
+        const ln = Math.floor(x.line); // a branch's unplanned time shows on the branch's line
+        if (i < P.idx) rows.push(row('done', ln, '✓'));
+        else if (i === P.idx) rows.push(row('now' + (x.isBreak ? ' b' : ''), ln, '<span data-live="clock"></span>'));
+        else rows.push(row('', ln, timeParts(P.at.get(x.line)).clock));
       });
     } else {
       const cur = r.isBreak ? r.lastKey : r.taskKey;
@@ -1666,6 +1812,14 @@ Marketing and planning - 3
           <div class="panel-actions"><button class="primary" data-act="break">Start ${b.title.toLowerCase()}<kbd>Space</kbd></button><button class="secondary" data-act="skipbreak">Skip the break</button></div>`;
     }
     const n = nextTask(doc, r.lastKey, r.scope);
+    // Nothing left to start, but the estimate isn't used up: the rest isn't split into steps yet.
+    if (!n && doc && projectStats(doc, r.scope).gap) {
+      const what = r.scope ? esc(scopeTitle(doc, r.scope)) : 'This project';
+      return small
+        ? `<div class="pn-msg"><h4>Nothing left to start</h4><p>${what} has pomodoros you haven't split into steps yet.</p><div class="row"><button class="secondary small" data-act="clearRun">Back to the plan</button></div></div>`
+        : `<div class="panel-mark"></div><h2 class="panel-title">Every step is done.</h2><p class="panel-sub">${what} still has pomodoros you haven't split into steps. Add the next step on the page, or check it off if it's finished.</p>
+          <div class="panel-actions"><button class="secondary" data-act="clearRun">Back to the plan</button></div>`;
+    }
     if (!n) {
       const what = r.scope ? `${esc(scopeTitle(doc, r.scope))} is done` : 'The whole project is done';
       return small
@@ -1847,7 +2001,7 @@ Marketing and planning - 3
       return;
     }
     if ((el = t.closest('.dot-add'))) { bumpEstimate(el.dataset.docid, el.dataset.key); return; }
-    if ((el = t.closest('[data-split]'))) { splitTask(el.dataset.docid, +el.dataset.split, el.closest('.ledger')); return; }
+    if ((el = t.closest('[data-split]'))) { splitTask(el.dataset.docid, +el.dataset.split, el.closest('.ledger'), !!el.dataset.end); return; }
     if ((el = t.closest('[data-start]'))) { startPomodoro(el.dataset.docid, el.dataset.start, el); return; }
     if ((el = t.closest('[data-bar]'))) { setSetting('barStyle', el.dataset.bar); return; }
     if ((el = t.closest('[data-snd]'))) { setSetting('sound', el.dataset.snd); previewSound(el.dataset.snd); return; }

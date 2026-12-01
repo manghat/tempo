@@ -184,6 +184,9 @@ kbd {
 .hl-break { color: #bfeedd; }
 .hl-num { color: var(--focus-b); }
 .hl-break .hl-num { color: var(--break-a); }
+/* A parent's own number is an estimate, not the total (that's in the answer column). Colour and underline only. */
+.hl-num.hl-est { color: var(--muted); text-decoration: underline dotted; text-decoration-color: rgba(141, 134, 124, .6); text-underline-offset: 4px; }
+.hl-num.hl-est.over { color: var(--over); text-decoration-color: rgba(255, 207, 92, .5); }
 .hl-sep { color: var(--faint); }
 .hl-paren { color: var(--muted); }
 .hl-comment { color: var(--faint); font-style: italic; }
@@ -759,6 +762,11 @@ body.v-pop::-webkit-scrollbar { display: none; }
 .a-bar { width: 56px; height: 4px; border-radius: 4px; background: rgba(255, 240, 220, .08); overflow: hidden; flex: none; }
 .a-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--focus-a), var(--focus-b)); transition: width .6s var(--ease); }
 .a-over { color: var(--over) !important; font-weight: 500; }
+.a-gap { flex: none; color: var(--muted); font: 500 12px/1 var(--sans); padding: 4px 8px; border-radius: 99px; border: 1px dashed rgba(255, 240, 220, .16); transition: color .2s, border-color .2s; }
+.a-gap:hover { color: var(--text-2); border-color: rgba(255, 179, 92, .4); }
+.a-gapnow { color: var(--muted); font-size: 12px; }
+.ledger.compact .a-gap { padding: 3px 6px; font-size: 11px; }
+.ledger.compact .a-gapnow { display: none; }
 .a-split { padding: 4px 8px; border-radius: 99px; font: 600 11px/1 var(--sans); color: var(--over); background: rgba(255, 207, 92, .08); opacity: .75; flex: none; transition: opacity .2s, background .2s; }
 .a-split:hover { opacity: 1; background: rgba(255, 207, 92, .16); }
 .a-step { color: var(--faint); font-style: italic; font-weight: 450; opacity: 0; transition: opacity .2s; }
