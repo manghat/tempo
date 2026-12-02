@@ -264,12 +264,12 @@ Marketing and planning - 3
   const REST = ' › …'; // key of a branch's unplanned time when a plan runs it
   // Memoised like parseLines: one paint asks for it from half a dozen places. Read-only for callers.
   const rollMemo = new WeakMap();
+  const blankNode = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 });
   function rollup(doc, L) {
     const pk = JSON.stringify(doc.progress || {}), hit = rollMemo.get(L);
     if (hit && hit.pk === pk) return hit.R;
     const R = new Map(), prog = doc.progress || {}, plan = doc.kind === 'plan';
-    const node = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 });
-    const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = node())); return g; };
+    const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = blankNode())); return g; };
     get(-1);
     // Bottom up: a line's children (always below it) are added up before the line itself.
     for (let i = L.length - 1; i >= 0; i--) {
@@ -306,7 +306,7 @@ Marketing and planning - 3
     const R = rollup(doc, L), rg = scopeRange(L, key) || scopeRange(L, null);
     if (rg[2] == null) return R.get(-1);
     // A parent with no steps under it yet adds up to nothing.
-    return R.get(rg[2]) || { size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 };
+    return R.get(rg[2]) || blankNode();
   }
   // A parent's own number reads as an estimate in the text: 'over' when its steps add up to more, else 'est'.
   function budgetMarks(doc, L) {
@@ -568,7 +568,7 @@ Marketing and planning - 3
   function onDocText(doc, text) {
     carryKeys(doc, doc.text, text);
     doc.text = text; doc.updated = Date.now();
-    typedAt.set(doc.id, Date.now()); // an outside edit to this page waits until you pause (applyDisk)
+    typedAt.set(doc.id, Date.now()); // an outside edit to a page you're typing in becomes its own page (applyDisk)
     save();
     if (S.run && S.run.docId === doc.id) scheduleRunSync();
     renderAll();
@@ -666,9 +666,7 @@ Marketing and planning - 3
         kids.forEach((k) => { const km = k.trim().match(KEY_LINE); if (km) { const n = parseFloat(yScalar(km[2])); if (isFinite(n)) p[yKey(km[1])] = n; } });
         fields.progress = p;
       } else if (key === 'folded') {
-        let items = kids.map((k) => k.match(/^\s*-\s+(.*)$/)).filter(Boolean).map((x) => yScalar(x[1]));
-        if (/^\[.*\]$/.test(val)) { try { items = JSON.parse(val); } catch (e) { items = val.slice(1, -1).split(',').map(yScalar); } }
-        fields.folded = items.filter((x) => typeof x === 'string' && x);
+        fields.folded = kids.map((k) => k.match(/^\s*-\s+(.*)$/)).filter(Boolean).map((x) => yScalar(x[1])).filter((x) => typeof x === 'string' && x);
       } else fields[key] = yScalar(val);
     });
     return { fields, extra };
@@ -785,9 +783,8 @@ Marketing and planning - 3
     const id = taken(p.id) ? uid() : p.id;
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null };
   }
-  // After the pages changed underneath: keep `current` and the timer pointing at pages that exist.
-  // Keys written before a dangling separator stopped counting as part of a name ("development - › auth")
-  // move to the name the line has now ("development › auth"). Idempotent; never drops a count.
+  // Once, at boot: keys written before a dangling separator stopped counting as part of a name
+  // ("development - › auth") move to the name the line has now ("development › auth"). Never drops a count.
   const tidyKey = (k) => (typeof k === 'string' ? k.split(KEY_SEP).map((x) => x.replace(/\s+[-–—:|=@]+$/, '') || x).join(KEY_SEP) : k);
   function tidyKeys(d) {
     for (const map of [d.progress || {}, d.folded || {}]) for (const k of Object.keys(map)) {
@@ -799,8 +796,8 @@ Marketing and planning - 3
     ['taskKey', 'lastKey', 'curKey', 'scope'].forEach((f) => { if (r[f]) r[f] = tidyKey(r[f]); });
     (r.items || []).forEach((it) => { it.key = tidyKey(it.key); });
   }
+  // After the pages changed underneath: keep `current` and the timer pointing at pages that exist.
   function settleDocs() {
-    S.docs.forEach(tidyKeys);
     if (!S.docs.length) S.docs.push(blankDoc('plan', 'Today', ''));
     if (!S.docs.some((d) => d.id === S.current)) S.current = S.docs[0].id;
     if (S.run && !docById(S.run.docId)) { S.run = null; if (!IS_POP && focusOpen) closeFocus(); }
@@ -859,11 +856,10 @@ Marketing and planning - 3
       }
       if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) markWritten([nd]); return; }
       const before = d.text;
-      // Only the text changed (the usual outside edit): carry pomodoros and folds along with renamed lines.
-      const sameMeta = JSON.stringify([d.progress, d.folded, d.zoom || null]) === JSON.stringify([p.progress, p.folded, p.zoom]);
-      if (sameMeta) { carryKeys(d, before, p.text); const keep = { progress: d.progress, folded: d.folded, zoom: d.zoom }; Object.assign(d, pageFields(p), keep); }
-      else Object.assign(d, pageFields(p));
-      d.file = f.file;
+      // Only the text changed (the usual outside edit): pomodoros and folds follow renamed lines.
+      const carry = JSON.stringify([d.progress, d.folded, d.zoom || null]) === JSON.stringify([p.progress, p.folded, p.zoom]);
+      if (carry) carryKeys(d, before, p.text);
+      Object.assign(d, pageFields(p), carry ? { progress: d.progress, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
       S.unsynced = S.unsynced.filter((x) => x !== d.id);
       // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
       if (p.tempo && samePage(d, { ...p, id: d.id })) markWritten([d]); else written.delete(d.id);
@@ -983,12 +979,12 @@ Marketing and planning - 3
   function revealPage() { const d = curDoc(); native({ type: 'reveal', file: onDiskNow() && d ? d.file : null }); }
   // Settings → Pages.
   function renderPages() {
-    const el = $('#pgFolder'); if (!el) return;
+    const el = $('#pgFolder');
     const err = diskNote || (DISK && !DISK.ok && DISK.error) || '';
     const where = DISK ? DISK.display || DISK.folder || '' : '';
     el.textContent = err || (S.onDisk ? where : `${where} (moving your pages here…)`);
     el.classList.toggle('err', !!err);
-    const r = $('#pgReveal'); if (r) r.disabled = !S.onDisk;
+    $('#pgReveal').disabled = !S.onDisk;
   }
 
   // ───────────────────────── Projects ─────────────────────────
@@ -1563,7 +1559,7 @@ Marketing and planning - 3
     if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
     const ta = host.querySelector('textarea'), mirror = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
     const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
-    let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', caret = -1, sig = '', pending = null, hoverLine = -1;
+    let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', pending = null, hoverLine = -1;
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
     const rawLine = (view, f) => view.full.split('\n')[f] || '';
@@ -1635,13 +1631,12 @@ Marketing and planning - 3
     function patchMirror(rows) {
       const old = shown, els = mirror.children, div = ([c, h]) => `<div class="${c}">${h}</div>`;
       shown = rows;
-      if (rows.length === old.length && els.length === rows.length) {
+      if (rows.length === old.length) {
         rows.forEach(([c, h], k) => { if (c !== old[k][0]) els[k].className = c; if (h !== old[k][1]) els[k].innerHTML = h; });
         return;
       }
       // Lines added or removed: replace the middle, between what's unchanged above and below.
       const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-      if (els.length !== old.length) { mirror.innerHTML = rows.map(div).join(''); return; }
       let p = 0; while (p < old.length && p < rows.length && same(old[p], rows[p])) p++;
       let q = 0; while (q < old.length - p && q < rows.length - p && same(old[old.length - 1 - q], rows[rows.length - 1 - q])) q++;
       for (let k = old.length - q - 1; k >= p; k--) els[k].remove();
@@ -1651,6 +1646,8 @@ Marketing and planning - 3
     function layoutAnswers(d, L) {
       const v = ed.view, rows = ledgerRows(d), lines = mirror.children, folded = d.folded || {};
       const outlined = host.classList.contains('outlined'), origin = textEl.getBoundingClientRect();
+      // Leading tabs have a fixed width, so every line indented the same starts at the same x: measure each depth once.
+      const xs = new Map(), textX = (el, n) => { if (!xs.has(n)) { const box = charBox(el, n, origin); xs.set(n, box && Math.round(box.x)); } return xs.get(n); };
       let a = '', b = '', g = '';
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
@@ -1661,8 +1658,8 @@ Marketing and planning - 3
         // too, even at the top, since clicking it opens them; top-level lines with nothing under them stay bare.
         const atTop = l && (l.parent < 0 || l.parent === v.root);
         if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
-        const box = charBox(el, v.lines[k].match(LEAD_RE)[0].length, origin); if (!box) continue;
-        const x = Math.round(box.x), shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
+        const x = textX(el, v.lines[k].match(LEAD_RE)[0].length); if (x == null) continue;
+        const shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
         g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
@@ -1691,7 +1688,7 @@ Marketing and planning - 3
         if (t !== lastTitle) { zTitle.innerHTML = t; lastTitle = t; }
       }
       const s = zoomSummary(d, L, v.root);
-      if (zAns.innerHTML !== s) zAns.innerHTML = s;
+      if (s !== lastSum) { zAns.innerHTML = s; lastSum = s; }
     }
     function caretLine() { return lineOf(ta.selectionStart); }
     // The answer on the caret's line stands out; so does the fold chevron on the line under the pointer.

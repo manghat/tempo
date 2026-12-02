@@ -54,3 +54,22 @@ Measured first (headless Chromium, the owner-shaped long page: 339 lines, four l
 - **`originals/`**: eight lines of Swift. Converting someone's own Markdown without a copy would be the one unforgivable bug.
 - **`diskNames`**: tells a Finder rename from a Finder copy. Two lines.
 - **The plan's unplanned rest blocks**: the owner decided them (PRODUCT, Roll-up).
+
+## Round 2 (a fresh read of `cda06d4..HEAD`, not of round 1's notes)
+
+Round 1 landed: typing on the long page went from 14–21ms of script and three forced layouts to ~6ms and one; launch reads the folder once; the sync has one name per idea. What a fresh read still found:
+
+1. **`onDocText`'s comment says an outside edit "waits until you pause".** It doesn't, and hasn't since session 06 changed its mind: it forks into "(edited elsewhere)". A comment that lies is worse than none. Fix it.
+2. **`tidyKeys` is a one-off migration living in the hot path.** `settleDocs` runs it over every page on every outside edit, and boot runs it twice (via `mergeDisk`, then directly). Boot only.
+3. **`patchMirror` guards against a mirror someone else wrote.** Nobody else writes it. Drop the guards.
+4. **`applyDisk` has two `Object.assign`s for "keep the carried keys or not".** Make it one, with the carried fields as an optional overlay.
+5. **The empty roll-up node is spelled out twice** (`rollup`'s `node()` and `nodeFor`'s fallback). One `blankNode()`.
+6. **`readFront` parses a YAML flow list for `folded:`.** Tempo never writes one, and folds are view state, so a hand-written one being ignored costs nothing. Delete it.
+7. **`renderPages` null-checks elements that are always in `index.html`.** Delete the checks.
+8. **The zoom heading's total is compared by reading `innerHTML` back on every paint** (the one place round 1 missed). Remember what was written.
+9. **Every bullet's x comes from its own Range measurement: ~320 per keystroke on the long page.** Lines indented the same start at the same x (leading tabs have a fixed width), so measure each depth once per paint. Checked in all three fonts: every bullet is within 0.41px (rounding) of its line's own measured text start.
+
+Left alone on purpose:
+- `rawLine` splitting the page per call (structural keys only, a few times per key press, not per keystroke);
+- `writePages` reading a file twice (a safety check before overwriting, on files of a few hundred bytes);
+- the O(branches × blocks) loops in `ledgerRows`/`lineMarks` (~0.1ms on the long page).
