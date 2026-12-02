@@ -126,6 +126,8 @@ h1 {
 .hl-break { color: #bfeedd; }
 .hl-num { color: var(--focus-b); }
 .hl-break .hl-num { color: var(--break-a); }
+.hl-num.hl-est { color: var(--muted); text-decoration: underline dotted; text-decoration-color: rgba(141, 134, 124, .6); text-underline-offset: 4px; }
+.hl-num.hl-est.over { color: var(--over); text-decoration-color: rgba(255, 207, 92, .5); }
 .hl-sep { color: var(--faint); }
 .hl-paren { color: var(--muted); }
 .hl-comment { color: var(--faint); font-style: italic; }
@@ -146,6 +148,7 @@ h1 {
 .a-d.b { color: #9fe3cb; }
 .a-ok { color: var(--break-a); font-weight: 600; }
 .a-over { color: var(--over); }
+.a-gap { color: var(--muted); text-decoration: underline dashed; text-decoration-color: rgba(141, 134, 124, .5); text-underline-offset: 4px; }
 .ans-row.done .a-d { color: var(--muted); }
 .ans-row.group .a-d { color: var(--muted); font-weight: 600; }
 .a-q { color: var(--focus-b); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }

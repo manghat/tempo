@@ -28,30 +28,93 @@ Existing pages keep working: a flat list has no parents, so nothing changes. The
 
 ## How numbers relate up the tree
 
-**A parent adds up its children unless it has its own number.** If it has one, that number becomes a *budget* and the sum is compared against it.
+**A parent's own number is its size until it's broken down.** A parent counts the larger of its own number and what its children add up to: `max(own, children)`. (Decided Dec 2026, replacing "budget, never an override"; the reasoning is in "Why this model" below.)
 
-| | Plan (minutes) | Project (pomodoros) |
-|---|---|---|
-| Branch without a number | start time + sum of steps | done / total of steps, with a thin bar |
-| Branch with a number | sum, plus `of 1h` in gold when the steps add up to more | the same, `of 6` in gold when over |
-| Step | start time + duration (unchanged) | dots, play, done/total (unchanged) |
+- **No number of its own:** it adds up its children.
+- **Children add up to less (`Marketing plan - 2` with one step of 1):** it still counts 2. The part not split into steps yet shows as a quiet **`1 unplanned`** next to it. Click it to open a line for the next step at the end of the branch.
+- **Children add up to more (`functionality - 1` with steps of 1, 2, 2):** it counts 5, and **`4 over`** shows in gold. Gold, never red: information, not failure.
+- **The same:** it counts its number and nothing extra shows.
 
-Why budgets instead of "explicit wins": the most common way a branch is born is writing `Write proposal - 60`, then indenting the pieces under it. The 60 was your first guess. Keeping it visible next to the real sum is the honest estimate-vs-actual signal, at the moment you're planning, without overriding what you wrote. The steps are always what runs.
+In the text, a parent's own number is drawn as an **estimate**: muted with a dotted underline, or gold with a dotted underline when the steps add up to more. It never looks like the total. The total is always in the answer column, so the column and the text can't seem to disagree.
 
-**Pomodoros logged before a split are kept.** If `Research - 3` had 2 logged and you indent steps under it, those 2 still count toward the branch's done and total.
+Totals are recursive: each parent counts `max(own, children)` of its direct children's sizes, so a middle level's unplanned time is counted once, at that level. The page total (dock, sidebar, `? left`, `? done`) is exactly what the top-level lines show in the column.
 
-**Progress keys.** Logged pomodoros are keyed by the step's name, prefixed by its parents' names (`build › auth`). Top-level keys are unchanged, so existing progress carries over with no migration. Renaming or restructuring by typing carries progress along by matching lines; nothing is ever deleted from `progress`.
+**Projects and plans differ in one place: what happens to unplanned time.**
+- **Project** (a backlog): unplanned pomodoros count in the totals and in `? left`, but there's nothing to start for them. Pomodoros attach to specific work. A branch with unplanned pomodoros isn't done until you add the steps or check it off.
+- **Plan** (a schedule): time you set aside happens whether or not you've broken it down. So a plan **runs** a branch's unplanned time as one block, after the branch's last step, named after the branch ("Deep work", with the note *The rest of the 3h you set aside. Not split into steps yet.*). Later blocks keep their start times when you start splitting. Finish Block ends it early as usual. If you write a step into the branch while its unplanned time is running, the timer moves onto that step and the minutes so far count toward it.
+
+**Pomodoros logged before a split are kept.** If `Research - 3` had 2 logged and you indent steps under it, those 2 count toward the branch's done and toward what its children add up to. Indent `summarize - 1` under it and it adds up to exactly 3; indent two steps of 1 and it's `1 over`.
+
+**Progress keys.** Logged pomodoros are keyed by the step's name, prefixed by its parents' names (`build › auth`). Top-level keys are unchanged, so existing progress carries over with no migration. Renaming or restructuring by typing carries progress along by matching lines; moving a line with ⌥⇧↑/↓ carries it along exactly. Nothing is ever deleted from `progress`.
+
+### Why this model
+
+The old rule ("a parent's number is a budget, never an override") produced two visible bugs on the owner's own page:
+- `Development - 2` showed `of 2` and `1/5` next to it. The text said 2, the column said 5, and "of 2" was too small to explain the gap.
+- `Marketing plan - 2` with one step of 1 showed `0/1`. The 2 the owner wrote **vanished**, and the page total (7) didn't match the top-level numbers in the text (5).
+
+`max(own, children)` fixes both, and fits how people actually plan:
+1. **Starting to split never shrinks the plan.** You write `Marketing plan - 2`, then the first piece you can see, `pricing strategy - 1`. Under the old rule the project lost a pomodoro the moment you started being specific, which punishes exactly the behaviour we want. Now the total stays honest and the rest is visibly "not planned yet".
+2. **The unplanned part is a nudge, not a nag.** It's quiet, in the parent's own row, and one click opens a line for the next step. It is the "smallest next step?" question from `first step?`, asked at the moment it matters: when a branch still has room but nothing runnable.
+3. **Going over is still the estimate-vs-actual moment.** Gold `4 over`, with the original guess still visible (and gold) in the text, so you learn how you estimate without being told off.
+4. **Nothing celebrates early.** A branch with unplanned pomodoros isn't done when its last written step is. The page doesn't say "Marketing plan is done. All of it." while half of it was never written down. Check it off when you decide it's finished; that records the honest `1/2`.
+5. **One number per line, and they add up.** The column for each top-level line adds up to the dock and the sidebar. A reader never has to reconcile two totals.
+
+## Roll-up, case by case
+
+"Counts" is what the line contributes to its parent and to the page totals (dock, sidebar, `? left` / `? done`). Project numbers are pomodoros; plan numbers are minutes. Each case is checked in `tests/outline.html`.
+
+### Projects
+
+| Case | Text | Answer column | Counts | Done means | Timer runs | Fold / zoom |
+|---|---|---|---|---|---|---|
+| Parent without a number | `Launch` / `  Copy - 2` / `  Build - 3` | bar, `0/5` | 5 | every step done | its steps, in order | folded: same row. Zoomed: heading `0 / 5 pomodoros` |
+| Parent number = steps | `Launch - 5` + steps of 2, 3 | bar, `0/5`; `5` drawn as an estimate | 5 | every step done | its steps | same |
+| Parent number > steps | `Marketing plan - 2` / `  pricing - 1` | `1 unplanned` (click: new step line), bar, `0/2` | 2 | its steps done **and** nothing unplanned, or checked off | its steps; nothing for the unplanned part. When they're done the dock says *Add a step to start*, and the ready screen says the rest isn't split yet | heading `0 / 2 pomodoros · 1 unplanned` |
+| Parent number < steps | `functionality - 1` + steps of 1, 2, 2 | gold `4 over`, bar, `1/5`; `1` in gold | 5 | every step done | its steps | heading `1 / 5 pomodoros · 4 over` |
+| Number and only notes under it | `ui/ux polish - 2` / `  cmd + / - for zoom` | dots, `1/2` (it's a step; its notes follow it into the timer) | 2 | dots full or checked | itself | it has a bullet because it has children. Zoomed: heading `1 / 2 pomodoros`, the notes are the page |
+| Numbered and un-numbered children | `Launch - 6` / `  Copy - 2` / `  Build` / `    api - 2` / `  ideas for later` | Launch: `2 unplanned`, `0/6`. Build: `0/2` | Launch 6; Build 2; the note nothing | as above | Copy, then api | — |
+| Deep nesting, numbers on some levels | `A - 10` / `  B` / `    C - 6` / `      D` / `        e - 1` / `        f - 2` | D `0/3`; C `3 unplanned` `0/6`; B `0/6`; A `4 unplanned` `0/10` | page 10 (7 unplanned in all) | as above, at each level | e, f | each level's heading uses its own numbers |
+| Pomodoros logged before it got children | `Research - 3` (2 logged) then `  read - 1`, `  summarize - 1` | `1 over`, `2/4` | 4 (the 2 logged + 2) | steps done | read, summarize | — |
+| Progress on a child of a checked parent | `✓ A` / `  b - 2` (1 logged) / `  c - 2` | A `✓ 1/4`; b `1/2 ✓` | 4, all counted | it's checked | nothing in it | — |
+| Checking a parent | ⌘⇧↵ on `A - 3` | `✓ 0/3` (logged / size) | 3, all counted (`? left` drops it) | checked | skips it | — |
+| Unchecking one child of a checked parent | ⌘⇧↵ on `d` in `✓ A` / `  b` / `  c` / `    d` / `    e` | — | — | the check moves down: `A`, `✓ b`, `c`, `d`, `✓ e`. Only d and the branches around it reopen | d | — |
+| All steps done, parent not checked | `A` + two full steps | `✓ 2/2`, line dims and glows once | 2 | yes | — | — |
+| ... but the parent's number is bigger | `A - 3` + two full steps | `1 unplanned`, bar, `2/3` | 3 | **not yet**: add a step or check it off | nothing left to start in it | `? next` under it: *no step planned yet* |
+| Comments, questions, blank lines in a branch | `A - 4` / `  b - 1` / blank / `  # later` / `  ? left` / `  c - 1` | A `2 unplanned`, `0/4`; `? left` → `4 pomodoros (2 unplanned) · …` | 4 | as above | b, c | blank lines and comments never count; a question answers for the branch it's in |
+| Folded parent | any of the above, folded | the same row as unfolded (filled ring bullet) | the same | the same | the same | — |
+| Zoomed into a parent with no steps yet | `Ideas` / `  # something` | — | nothing | — | Start is disabled | heading *no steps yet*; the empty page asks for the smallest next step |
+
+### Plans
+
+| Case | Text | Answer column | Counts | Done means | Timer runs | Fold / zoom |
+|---|---|---|---|---|---|---|
+| Parent without a number | `Copy` / `  Hero - 45` / `  About - 30` | start time, `1h 15m` | 1h 15m | every step passed or checked | Hero, About | zoomed: heading `1h 15m · 2 steps`, Start runs just them |
+| Parent number = steps | `Copy - 75` + the same | start, `1h 15m` | 1h 15m | same | same | same |
+| Parent number > steps | `Deep work - 3h` / `  Draft intro - 45` | start, `2h 15m unplanned`, `3h` | 3h; the next block starts 3h later | its steps **and** its unplanned block passed, or checked | Draft intro, then **Deep work** (2h 15m, unplanned) | heading `3h · 1 step · 2h 15m unplanned`; zoomed Start runs both |
+| Parent number < steps | `Copy - 1h` + 45, 30 | start, gold `15m over`, `1h 15m` | 1h 15m | same | its steps | heading `… · 15m over` |
+| Running inside a branch | any branch with a step on now | `until 4:20`, minutes left in it | — | — | — | the unplanned block, when on, puts the clock and the band on the branch's own line |
+| Checked steps inside a budget | `Deep - 60` / `  ✓ a - 20` / `  b - 20` | `20m unplanned`, `40m` (what's left to run) | 1h | — | b, then Deep (20m) | — |
+| Checked parent | `✓ Deep - 60` / `  a - 20` | `✓ 1h` | — (not run) | checked | nothing | — |
+| Breaks nested in a plan | `Afternoon - 1h` / `  Hero - 30` / `  coffee break - 10` / `  About - 30` | gold `10m over`, `1h 10m` | 1h 10m (breaks count toward a time box) | — | all three | `? breaks` under it: `10m of breaks`; `? focus`: `1h of focus` |
+| A branch with only breaks | `Recharge` / `  walk - 20` / `  coffee - 10` | `30m` | 30m, none of it focus | — | both, as breaks | — |
+| Nested unplanned time | `A - 2h` / `  B - 1h` / `    c - 30` / `  d - 20` | B `30m unplanned`; A `40m unplanned` | 2h | — | c, B (30m), d, A (40m): inner branches first | the notification after B's block says *B is done* |
+| Writing a step during unplanned time | `  Outline - 15` typed into Deep work while its unplanned block runs | — | the unplanned part shrinks by 15m | — | moves onto Outline; the minutes so far count | — |
+
+### Page totals
+
+The dock (`1 / 8 pomodoros`, `3h 20m · 3 blocks`), the sidebar subtitle (`1 of 8 pomodoros`, `3h 20m · 3 blocks`), `? left` / `? done` / `? finish`, and the zoom heading all come from the same roll-up (`rollup()` node −1, or the zoomed branch's node; a plan's from `planSnapshot()`, unplanned blocks included). On the owner's page that's 5 + 1 + 2 = **8**, the same as the three top-level rows.
 
 ## What "done" means
 
 - **Step, project:** its dots are full, or it's checked off with `✓`.
 - **Step, plan:** the timer has passed it (as before), or it's checked off.
-- **Branch:** every step under it is done. It dims and shows ✓ with the honest total (`✓ 7 for 6`).
-- **`✓` in the text** marks anything done by hand: `✓ Research - 3`. ⌘⇧↵ toggles it on the lines under the caret. Checking a branch checks the whole branch (the timer skips it). In a project, checking a step that's 2 of 3 shows `2/3 ✓`: finished under estimate, recorded honestly. `[x]` also works if that's what your fingers type.
+- **Branch:** nothing in it is open: every step done **and** no unplanned part left (a plan's unplanned block counts as a step), or it's checked off. It dims and shows ✓ with logged / size (`✓ 7/6`).
+- **`✓` in the text** marks anything done by hand: `✓ Research - 3`. ⌘⇧↵ toggles it on the lines under the caret. Checking a branch checks the whole branch (the timer skips it). Unchecking a line that's only done because its parent is checked moves the check down: the parent loses its ✓ and every other line under it gets its own, so just that line reopens. In a project, checking a step that's 2 of 3 shows `2/3 ✓`: finished under estimate, recorded honestly. `[x]` also works if that's what your fingers type.
 
 ## How the timer walks a nested plan
 
-- **Steps in reading order, depth first.** Branches are only context. Breaks are steps too. Checked steps are skipped.
+- **Steps in reading order, depth first.** Branches are only context. Breaks are steps too. Checked steps are skipped. A branch's unplanned time runs as one block after its last step (see above).
 - **Zoom scopes the run.** Zoomed into a branch, Start runs only that branch: "only this exists" applies to the timer too. Zoomed into a single step, Start runs that step. The run remembers its branch (`run.scope`), so zooming out while it runs doesn't change what runs.
 - **The timer shows where you are:** a quiet breadcrumb (`Launch › Write the copy`) above the step's title, and the step's notes as before.
 - **Projects** pick the next open step in reading order (within the zoomed branch if zoomed), and stay on the same step until it's full, as before.
@@ -62,7 +125,7 @@ Why budgets instead of "explicit wins": the most common way a branch is born is 
 |---|---|
 | **Enter** | New line at the same depth (a sibling). On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. |
 | **Tab / ⇧Tab** | Indent / outdent the line *and everything under it*. Works on a selection. Tab at the end of a name with no number still types ` - ` (decided earlier; the fastest way to write `Task - 20`). Press Tab again straight away and the ` - ` turns into an indent instead. ⌥Tab always indents. (⌘] is taken by Finish Block in the Mac menu.) |
-| **⌥⇧↑ / ⌥⇧↓** | Move the line with its children past the sibling above or below. |
+| **⌥⇧↑ / ⌥⇧↓** | Move the line with its children past the sibling above or below. At the first (or last) child it leaves its parent: into the end of the branch above (or the start of the branch below) when that one has children, otherwise out, next to its parent. It never turns a plain step into a branch (Tab does that), and it never leaves a zoomed branch. Logged pomodoros move with it. |
 | **Click a bullet** | Fold or unfold. Bullets appear only on parents, in the left margin, so a flat page looks exactly as it did. A folded parent shows a filled ring and still shows its total. |
 | **⌘-click a bullet, or ⌘.** | Zoom in: only that branch is on the page. The branch's name and total sit above as a heading, with breadcrumbs back up. **⌘⇧.** or the breadcrumbs or Esc (when not typing) zoom out. |
 | **⌘⇧↵** | Check off / uncheck. |
@@ -75,15 +138,14 @@ The point of depth isn't tidiness. It's to get from "I should launch the website
 
 1. **A vague goal is allowed, but it asks for a step.** Write a goal as a line with no number. If a parent has nothing runnable under it yet, its answer column says *first step?* quietly (when the caret or pointer is on it, so a list of plain notes isn't nagged). Zoom into it and the empty page asks: *What's the smallest next step? Give it a number.* Turning fog into a concrete, timed action is the single biggest lever on procrastination.
 2. **Zoom in = only this exists.** Zooming hides the rest of the plan and scopes the timer to the branch. Big plans cause dread because you see all of them at once. A zoomed branch is a small, finishable world.
-3. **Big leaves get a nudge, not a lecture.** A step bigger than 4 pomodoros (or 4 pomodoros' worth of minutes in a plan) shows a small *split* in its answer. Clicking it opens a line under it, already indented, with the caret there. The guide already said "5+ is probably several tasks"; now the page helps you do it at the moment it matters. Splitting doesn't throw away the estimate; it becomes the budget.
+3. **Big leaves get a nudge, not a lecture.** A step bigger than 4 pomodoros (or 4 pomodoros' worth of minutes in a plan) shows a small *split* in its answer. Clicking it opens a line under it, already indented, with the caret there. The guide already said "5+ is probably several tasks"; now the page helps you do it at the moment it matters. Splitting doesn't throw away the estimate: it stays the parent's size, and whatever you haven't split yet shows as *unplanned* (one click opens the next line).
 4. **The next action is always obvious.** In a project, the next open step shows its play button all the time (others show it on hover), and the dock says *Start · Hero and pricing*. In the timer, the breadcrumb tells you why this step matters.
 5. **Progress rolls up.** Every pomodoro on a step fills the bar of every branch above it. Small wins become visible as movement on the big thing, which is what keeps people going on long projects.
 6. **Finishing a branch is a moment.** When the last step in a branch completes, the notification and the timer say so (*Write the copy is done. All of it.*), the branch's line glows once on the page, and finishing a whole project or plan still gets confetti. Celebrate the branch, not every pomodoro: rarer rewards feel earned.
-7. **Estimate vs actual, honestly and without judgement.** Budgets sit next to sums. Projects show `2/3 ✓` and `4/3` (gold, over). Plans now log how long each block really took (+5 min, early finishes), show it on done lines, and the done screen says *Planned 2h · took 2h 10m*. Gold, not red: information, not failure.
+7. **Estimate vs actual, honestly and without judgement.** A parent's own number stays in the text as the estimate; the column shows the real size and, in gold, how far over it went. Projects show `2/3 ✓` and `4/3` (gold, over). Plans now log how long each block really took (+5 min, early finishes), show it on done lines, and the done screen says *Planned 2h · took 2h 10m*. Gold, not red: information, not failure.
 8. **Questions answer for their branch.** `? left` indented under a branch answers for that branch. A top-level question answers for the page.
 
 ## Not doing (yet)
 
-- Moving a line across parents with ⌥⇧↑/↓ (it stops at the first or last sibling). Tab/⇧Tab does the rest.
 - Mirrors/links between pages, tags, search. Dynalist has them; Tempo's job is the next 25 minutes.
 - Writing ✓ into the text automatically when a plan's timer passes a block. Plans are re-run daily; run state stays separate.
