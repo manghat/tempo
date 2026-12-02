@@ -69,6 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var latestState: String?
     var pipOn = false
     var savedFrame: NSRect?
+    // The main window's zoom (View menu). The page keeps it in settings and sends it here; the mini timer stays at 100%.
+    var zoomLevel: CGFloat = 1
 
     // Audio
     var players: [AVAudioPlayer] = []
@@ -228,6 +230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Paste", #selector(NSText.paste(_:)), "v"),
             mi("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
+        // ⌘+ / ⌘- / ⌘0. The page sees these keys first and handles them itself; the items are here to be found and clicked.
+        sub("View", [
+            mi("Zoom In", #selector(menuZoomIn), "="),
+            mi("Zoom Out", #selector(menuZoomOut), "-"),
+            mi("Actual Size", #selector(menuZoomReset), "0"),
+        ])
         sub("Timer", [
             mi("Pause / Resume", #selector(menuToggle), "p"),
             mi("Finish Block", #selector(menuSkip), "]"),
@@ -296,6 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuSkip() { send("skip") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
+    @objc func menuZoomIn() { send("zoomIn") }
+    @objc func menuZoomOut() { send("zoomOut") }
+    @objc func menuZoomReset() { send("zoomReset") }
+    func applyZoom() { webView.pageZoom = pipOn ? 1 : zoomLevel }
     @objc func menuNewPlan() { showWindow(); send("newPlan") }
     @objc func menuNewProject() { showWindow(); send("newProject") }
     @objc func openSettings() { showWindow(); send("settings") }
@@ -323,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             window.level = .normal
             if let f = savedFrame { window.setFrame(f, display: true, animate: true) }
         }
+        applyZoom()
         webView.evaluateJavaScript("window.Tempo && window.Tempo.pip(\(on))", completionHandler: nil)
     }
 
@@ -377,6 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 let H = CGFloat(min(max(h, 160), 700))
                 if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
             }
+        case "zoom":
+            if message.webView !== popWeb, let z = body["level"] as? Double { zoomLevel = CGFloat(min(max(z, 0.5), 2)); applyZoom() }
         case "openURL":
             if let u = body["url"] as? String, let url = URL(string: u), ["http", "https"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
         case "quit":

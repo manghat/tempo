@@ -38,7 +38,8 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 - The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
 - Parents add up their children unless they have their own number. (Replaced in Dec 2026; see "Roll-up" below.)
 - The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
-- Bullets appear only on parents (in the margin), so a flat page looks exactly as before. Click folds, ⌘-click / ⌘. zooms, ⌘⇧. / Esc / breadcrumbs zoom out.
+- Bullets: every nested line gets a bullet where its text starts, and so does every parent (clicking it opens the parent). Top-level lines with nothing under them stay bare, so a flat page looks as before. (Dec 2026, owner's choice: replaced "bullets only on parents"; owner also confirmed Mono as the default font and the indent width.)
+- **Clicking a bullet opens that line as its own page** (zoom), like a link in Dynalist: breadcrumbs above, the line itself as an editable heading with its total. ⌘. does the same from the keyboard. ⌘[, ⌘⇧., Esc (when not typing), the back arrow or the breadcrumbs go back up. Zooming slides in from the right, going back from the left (0.24s). Folding moved to a small chevron that appears to the left of a parent's bullet on hover (⌥-click on a bullet also folds).
 - Tab still types ` - ` after a bare name (decided earlier); Tab again turns it into an indent; ⌥Tab always indents. ⌘] stays Finish Block.
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
 - Plans log how long each block really took; done lines and the done screen show it (gold when over). Questions indented under a branch answer for that branch.
@@ -69,12 +70,18 @@ The owner asked: "We should be able to export and import as markdown files (and 
 - Deleting a page moves its file to the Trash. Before Tempo first rewrites a Markdown file it didn't write, it keeps the original in `~/Library/Application Support/Tempo/originals/`.
 - File menu: Import Markdown… (⌘O, or drop files on the window), Export Page as Markdown… (⇧⌘E), Export All Pages…, Show Pages in Finder.
 
+## Editor feel (built, Dec 2026)
+- **Type is a setting** (Settings → Type): Mono (JetBrains Mono, the font Rex draws with; the default), Allo (allo.joshpuckett.me, with weight and roundness sliders) and System (SF). Plus text size (Small / Default / Large / Larger) and weight. All fonts are bundled in `web/fonts/` with their OFL licences; nothing is fetched.
+- **The caret is drawn**, Rex-style: a 2px bar about as tall as the letters, not the full 36px line, solid while typing and blinking calmly once you pause. The native caret returns only while composing (IME, dictation).
+- **Indentation has a fixed width**: one level is about 1.6× the text size in every font (the editor shows leading spaces as tabs; the page still stores two spaces per level).
+- **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it.
+
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
-- Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit).
+- Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit; still true after the Dec 2026 editor pass).
 - Sounds were designed in code; the owner hasn't given feedback on them yet.
 - Not yet verified in the native app: waiting for a block to end naturally, the floating mini timer, ⌃⌥Space, ambience, and the save-on-quit flush (added in the Nov 2026 review; compiled, not exercised).
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
-- A step with indented notes gets a fold bullet too (it's a parent of its notes), so a "flat" page with notes isn't bullet-free.
+- In Safari/WKWebView, ⌘Z after Tab then ⇧Tab undoes both (WebKit groups back-to-back edits into one undo step). One structural edit at a time undoes on its own.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).

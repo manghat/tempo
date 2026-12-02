@@ -35,6 +35,8 @@ Marketing and planning - 3
     pomo: 25, short: 5, long: 15, longEvery: 4, autoBreak: true,
     sound: 'bowl', ambience: 'off', volume: 70, warn: true,
     barStyle: 'clock', barTitle: false, guide: false, autoUpdate: true,
+    // Type (Settings → Type) and the main window's zoom (View → Zoom, ⌘+ / ⌘- / ⌘0).
+    font: 'mono', textSize: 100, edWeight: 400, alloRound: 50, zoom: 1,
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
@@ -300,6 +302,25 @@ Marketing and planning - 3
     return out;
   }
 
+  // The editor shows leading whitespace as one tab per column, and CSS gives a tab a fixed width (`tab-size`),
+  // so a level of indentation is equally wide in any font. Only leading whitespace differs between a view line
+  // and its page line: view → page turns each leading character back into a space (one column each).
+  const LEAD_RE = /^[ \t]*/;
+  const toView = (s) => { const w = s.match(LEAD_RE)[0]; return w ? '\t'.repeat(indentOf(w)) + s.slice(w.length) : s; };
+  const fromView = (s) => { const w = s.match(LEAD_RE)[0]; return w ? ' '.repeat(w.length) + s.slice(w.length) : s; };
+  // Offset c on page line r ↔ offset on its view line (dedented by `base` columns).
+  function p2v(r, base, c) {
+    const w = r.match(LEAD_RE)[0];
+    if (c >= w.length) return Math.max(0, indentOf(w) - base) + (c - w.length);
+    return Math.max(0, indentOf(r.slice(0, c)) - base);
+  }
+  function v2p(r, base, o) {
+    const w = r.match(LEAD_RE)[0], vl = Math.max(0, indentOf(w) - base);
+    if (o >= vl) return w.length + (o - vl);
+    let i = 0, c = 0; while (i < w.length && c < o + base) { c += w[i] === '\t' ? 2 : 1; i++; }
+    return i;
+  }
+
   // What an editor shows of a page: the zoomed branch (dedented to the left edge) with folded children hidden.
   // `vis[k]` is the page line shown on view line k; hidden lines ride along with the visible line above them.
   function projectView(doc) {
@@ -315,7 +336,7 @@ Marketing and planning - 3
     }
     const vis = [];
     for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
-    return { root, base, from, to, vis, empty: !vis.length, lines: vis.length ? vis.map((i) => dedent(raws[i], base)) : [''], full: doc.text };
+    return { root, base, from, to, vis, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
   }
   // Map an edit of the view back onto the full page. Unchanged lines keep their hidden children;
   // lines that were replaced hand theirs to the last new line, so typing never deletes what's folded away.
@@ -328,10 +349,10 @@ Marketing and planning - 3
     const push = (lines) => { vis.push(out.length); out.push(...lines); };
     for (let k = 0; k < p; k++) push(chunk(k));
     const om = old.length - p - s, nm = newLines.length - p - s;
-    if (om === nm) for (let j = 0; j < nm; j++) push([reindent(newLines[p + j], view.base), ...chunk(p + j).slice(1)]);
+    if (om === nm) for (let j = 0; j < nm; j++) push([reindent(fromView(newLines[p + j]), view.base), ...chunk(p + j).slice(1)]);
     else {
       const tails = []; for (let j = 0; j < om; j++) tails.push(...chunk(p + j).slice(1));
-      for (let j = 0; j < nm; j++) push([reindent(newLines[p + j], view.base)]);
+      for (let j = 0; j < nm; j++) push([reindent(fromView(newLines[p + j]), view.base)]);
       out.push(...tails);
     }
     for (let k = old.length - s; k < old.length; k++) push(chunk(k));
@@ -1335,6 +1356,7 @@ Marketing and planning - 3
       if (c === 'exportPage') return exportPage(curDoc());
       if (c === 'exportAll') return exportAll();
       if (c === 'reveal') return revealPage();
+      if (c === 'zoomIn' || c === 'zoomOut' || c === 'zoomReset') { if (!IS_POP) pageZoom(c === 'zoomIn' ? 1 : c === 'zoomOut' ? -1 : 0); return; }
       if (c === 'toggle' && S.run && S.run.phase === 'ready') return readyPrimary();
       cmd(c);
     },
@@ -1491,9 +1513,36 @@ Marketing and planning - 3
     viewChanged(doc);
   }
   function setZoom(doc, key) {
+    const was = doc.zoom || null;
     doc.zoom = key || null;
     if (key) delete (doc.folded || {})[key];
     viewChanged(doc);
+    // Going deeper slides in from the right, going back up from the left: it should feel like opening a page.
+    if (was !== doc.zoom) {
+      const dir = doc.zoom && (!was || doc.zoom.startsWith(was + KEY_SEP)) ? 'in' : 'out';
+      editors.forEach((e) => { if (e.docId === doc.id) e.animate(dir); });
+    }
+  }
+
+  // Where a character of a mirror line is drawn: { x, y, h } relative to the text column, or null.
+  // At the end of a line (off = length) it's the right edge of the last character. The mirror's text is
+  // the textarea's text character for character (an empty line holds one zero-width space).
+  function charBox(el, off, origin) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n, seen = 0, last = null, node = null, at = 0, end = false;
+    while ((n = w.nextNode())) {
+      if (!n.data.length) continue;
+      if (off < seen + n.data.length) { node = n; at = off - seen; break; }
+      seen += n.data.length; last = n;
+    }
+    if (!node) { if (!last) return null; node = last; at = last.data.length - 1; end = true; }
+    const code = node.data.charCodeAt(at);
+    if (end && at > 0 && code >= 0xdc00 && code <= 0xdfff) at--; // keep surrogate pairs whole
+    let to = at + 1; if (!end && code >= 0xd800 && code <= 0xdbff && to < node.data.length) to++;
+    const r = document.createRange(); r.setStart(node, at); r.setEnd(node, Math.min(to, node.data.length));
+    const rs = r.getClientRects(), b = end ? rs[rs.length - 1] : rs[0];
+    if (!b) return null;
+    return { x: (end ? b.right : b.left) - origin.left, y: b.top - origin.top, h: b.height };
   }
 
   function makeLedger(host, getDoc, opts = {}) {
@@ -1501,15 +1550,21 @@ Marketing and planning - 3
     host.classList.add('ledger');
     if (opts.compact) host.classList.add('compact');
     host.innerHTML = `<div class="lg-bands" aria-hidden="true"></div>
-      <div class="lg-text"><div class="lg-mirror" aria-hidden="true"></div><div class="lg-gut"></div><span class="lg-meas" aria-hidden="true">0000000000</span><textarea spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Plan text"></textarea></div>
+      <div class="lg-text"><div class="lg-mirror" aria-hidden="true"></div><div class="lg-gut"></div><textarea spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Plan text"></textarea><div class="lg-caret" aria-hidden="true"></div></div>
       <div class="lg-ans"></div>`;
+    // Above the page when zoomed: breadcrumbs, then the zoomed line as an editable heading with its total.
     const crumbs = document.createElement('div'); crumbs.className = 'lg-zoom';
+    crumbs.innerHTML = `<div class="zc-path"></div><div class="zc-head"><button class="zc-out" data-zoom="" title="Back a level  ⌘[" aria-label="Back a level"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title" role="textbox" aria-label="Name of this part" spellcheck="false"></span><span class="zc-ans"></span></div>`;
     host.parentNode.insertBefore(crumbs, host);
+    const zPath = crumbs.querySelector('.zc-path'), zOut = crumbs.querySelector('.zc-out'), zTitle = crumbs.querySelector('.zc-title'), zAns = crumbs.querySelector('.zc-ans');
+    zTitle.setAttribute('contenteditable', 'plaintext-only');
+    if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
     const ta = host.querySelector('textarea'), mirror = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
-    const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), meas = host.querySelector('.lg-meas');
-    let lastMirror = '', lastAns = '', lastBands = '', lastGut = '', lastCrumbs = '', caret = -1, sig = '', pending = null;
+    const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
+    let lastMirror = '', lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', caret = -1, sig = '', pending = null, hov = -1;
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
+    const rawLine = (view, f) => view.full.split('\n')[f] || '';
     const ed = {
       ta, docId: null, view: null, lastFull: null,
       refresh() {
@@ -1528,7 +1583,7 @@ Marketing and planning - 3
         let at = null;
         if (keepCaret && ed.view && !ed.view.empty) {
           const k = lineOf(ta.selectionStart), f = ed.view.vis[k];
-          at = { f, col: ta.selectionStart - lineStart(k) + ed.view.base };
+          at = { f, col: v2p(rawLine(ed.view, f), ed.view.base, ta.selectionStart - lineStart(k)) };
         }
         ed.view = projectView(d); ed.lastFull = d.text;
         const v = ed.view.lines.join('\n');
@@ -1538,8 +1593,13 @@ Marketing and planning - 3
       },
       focusEnd() { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); },
       focusLine(f, col) { ta.focus(); placeCaret(f, col == null ? Infinity : col); },
-      layout() { paint(); },
+      layout() { if (ed.view) paint(); },
+      animate(dir) {
+        if (host.offsetParent === null) return; // hidden (e.g. the drawer while closed)
+        [host, crumbs].forEach((el) => { el.classList.remove('z-in', 'z-out'); void el.offsetWidth; el.classList.add('z-' + dir); });
+      },
     };
+    [host, crumbs].forEach((el) => el.addEventListener('animationend', (e) => { if (e.target === el) el.classList.remove('z-in', 'z-out'); }));
     const lineOf = (pos) => ta.value.slice(0, pos).split('\n').length - 1;
     const lineStart = (k) => { let i = 0; for (let n = 0; n < k; n++) i = ta.value.indexOf('\n', i) + 1; return i; };
     // Put the caret on page line f (or the nearest visible line above it), at a page column.
@@ -1547,7 +1607,7 @@ Marketing and planning - 3
       const v = ed.view; if (v.empty) return ta.setSelectionRange(0, 0);
       let k = 0; v.vis.forEach((x, i) => { if (x <= f) k = i; });
       const s = lineStart(k), len = v.lines[k].length;
-      const c = v.vis[k] === f ? Math.max(0, Math.min(len, col - v.base)) : len;
+      const c = v.vis[k] === f ? Math.max(0, Math.min(len, p2v(rawLine(v, f), v.base, col))) : len;
       ta.setSelectionRange(s + c, s + c);
     }
 
@@ -1565,28 +1625,36 @@ Marketing and planning - 3
       }).join('');
       if (html !== lastMirror) { mirror.innerHTML = html; lastMirror = html; }
       host.classList.toggle('empty', !ta.value);
+      // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
+      host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
       const y = window.scrollY;
       ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, mirror.scrollHeight) + 'px';
       if (window.scrollY !== y) window.scrollTo(0, y);
       layoutAnswers(d, L);
       renderCrumbs(d, L);
+      drawCaret();
     }
     function layoutAnswers(d, L) {
       const v = ed.view, rows = ledgerRows(d), lines = mirror.children, folded = d.folded || {};
-      const cw = meas.getBoundingClientRect().width / 10 || 8;
+      const outlined = host.classList.contains('outlined'), origin = textEl.getBoundingClientRect();
       let a = '', b = '', g = '';
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
         if (r && r.html) a += `<div class="ans-row ${r.cls || ''} ${k === caret ? 'caret' : ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
         if (r && r.band) b += `<div class="band ${r.band}" data-live="band" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
-        if (l && l.kids) {
-          const x = Math.round(indentOf(v.lines[k]) * cw), shut = !!folded[l.key];
-          g += `<button class="lg-bul ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'} · ⌘-click to zoom in" aria-label="${shut ? 'Unfold' : 'Fold'} ${esc(l.title || '')}"><i></i></button>`;
-          if (!shut) {
-            let m = k; while (m + 1 < v.vis.length && v.vis[m + 1] <= l.end) m++;
-            if (m > k) { const y0 = top + el.offsetHeight, y1 = lines[m].offsetTop + lines[m].offsetHeight; g += `<span class="lg-guide" style="top:${y0}px;height:${y1 - y0}px;left:${x}px"></span>`; }
-          }
+        // Nested lines get a bullet, placed where their text starts (measured, so any font works). Parents get one
+        // too, even at the top, since clicking it opens them; top-level lines with nothing under them stay bare.
+        const atTop = l && (l.parent < 0 || l.parent === v.root);
+        if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
+        const box = charBox(el, v.lines[k].match(LEAD_RE)[0].length, origin); if (!box) continue;
+        const x = Math.round(box.x), shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
+        g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
+        if (!l.kids) continue;
+        g += `<button class="lg-fold ${shut ? 'shut' : ''} ${k === hov ? 'hov' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
+        if (!shut) {
+          let m = k; while (m + 1 < v.vis.length && v.vis[m + 1] <= l.end) m++;
+          if (m > k) { const y0 = top + el.offsetHeight, y1 = lines[m].offsetTop + lines[m].offsetHeight; g += `<span class="lg-guide" style="top:${y0}px;height:${y1 - y0}px;left:${x}px"></span>`; }
         }
       }
       if (a !== lastAns) { ans.innerHTML = a; lastAns = a; }
@@ -1594,18 +1662,22 @@ Marketing and planning - 3
       if (g !== lastGut) { gut.innerHTML = g; lastGut = g; }
       renderTick();
     }
-    // Breadcrumbs and the zoomed branch's name, above the page.
+    // Breadcrumbs and the zoomed branch's name, above the page. The name is left alone while you edit it.
     function renderCrumbs(d, L) {
-      const v = ed.view; let h = '';
-      if (v.root >= 0) {
-        const root = L[v.root], chain = [];
-        for (let a = root.parent; a >= 0; a = L[a].parent) chain.unshift(L[a]);
-        const raw = d.text.split('\n')[v.root].trim();
-        h = `<div class="zc-path"><button class="zc" data-zoom="" title="Whole page">${esc(docName(d))}</button>${chain.map((x) => `<span class="zc-sep">›</span><button class="zc" data-zoom="${esc(x.key)}">${esc(x.title)}</button>`).join('')}</div>
-          <div class="zc-head"><button class="zc-out" data-zoom="${root.parent >= 0 ? esc(L[root.parent].key) : ''}" title="Zoom out  ⌘⇧." aria-label="Zoom out"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title">${hlLine(raw, d.kind, budgetMarks(d, L)[v.root])}</span><span class="zc-ans">${zoomSummary(d, L, v.root)}</span></div>`;
+      const v = ed.view, on = v.root >= 0;
+      crumbs.classList.toggle('on', on);
+      if (!on) return;
+      const root = L[v.root], chain = [];
+      for (let a = root.parent; a >= 0; a = L[a].parent) chain.unshift(L[a]);
+      const path = `<button class="zc" data-zoom="" title="Whole page">${esc(docName(d))}</button>${chain.map((x) => `<span class="zc-sep">›</span><button class="zc" data-zoom="${esc(x.key)}">${esc(x.title)}</button>`).join('')}`;
+      if (path !== lastPath) { zPath.innerHTML = path; lastPath = path; }
+      zOut.dataset.zoom = root.parent >= 0 ? L[root.parent].key : '';
+      if (document.activeElement !== zTitle) {
+        const t = hlLine(d.text.split('\n')[v.root].trim(), d.kind, budgetMarks(d, L)[v.root]);
+        if (t !== lastTitle) { zTitle.innerHTML = t; lastTitle = t; }
       }
-      if (h !== lastCrumbs) { crumbs.innerHTML = h; lastCrumbs = h; }
-      crumbs.classList.toggle('on', !!h);
+      const s = zoomSummary(d, L, v.root);
+      if (zAns.innerHTML !== s) zAns.innerHTML = s;
     }
     function caretLine() { return lineOf(ta.selectionStart); }
     function markCaret() {
@@ -1614,6 +1686,34 @@ Marketing and planning - 3
       ans.querySelectorAll('.ans-row').forEach((el) => el.classList.toggle('caret', +el.dataset.i === caret));
       lastAns = ans.innerHTML;
     }
+
+    // ─── The caret: drawn from the mirror, as tall as the letters (not the 36px line), with a calm blink that waits while you type ───
+    let caretRaf = 0, blinkT = 0, caretAt = '', composing = false;
+    function drawCaret() {
+      caretRaf = 0;
+      const on = document.activeElement === ta && document.hasFocus() && ta.selectionStart === ta.selectionEnd && !composing && !!ed.view;
+      const pos = on ? ta.selectionStart : 0, k = on ? lineOf(pos) : -1, el = on ? mirror.children[k] : null;
+      const box = el && charBox(el, pos - lineStart(k), textEl.getBoundingClientRect());
+      host.classList.toggle('caret-on', !!box);
+      if (!box) { caretAt = ''; return; }
+      const dpr = window.devicePixelRatio || 1, snap = (n) => Math.round(n * dpr) / dpr;
+      // The character box spans ascender to descender; trim it a little so the bar reads as part of the word.
+      const h = snap(box.h * 0.84), x = snap(box.x - 1), y = snap(box.y + (box.h - h) / 2), at = `${x}|${y}|${h}`;
+      if (at === caretAt) return;
+      caretAt = at;
+      caretEl.style.transform = `translate(${x}px, ${y}px)`; caretEl.style.height = `${h}px`;
+      wake();
+    }
+    // Solid while you type or move, blinking once you pause.
+    function wake() { caretEl.classList.remove('blink'); clearTimeout(blinkT); blinkT = setTimeout(() => caretEl.classList.add('blink'), 550); }
+    const scheduleCaret = () => { if (!caretRaf) caretRaf = requestAnimationFrame(drawCaret); };
+    ['focus', 'blur', 'select', 'mouseup', 'keyup'].forEach((ev) => ta.addEventListener(ev, scheduleCaret));
+    ta.addEventListener('keydown', () => { wake(); scheduleCaret(); });
+    ta.addEventListener('mousedown', () => requestAnimationFrame(scheduleCaret));
+    document.addEventListener('selectionchange', () => { if (document.activeElement === ta) scheduleCaret(); });
+    window.addEventListener('focus', scheduleCaret); window.addEventListener('blur', scheduleCaret);
+    ta.addEventListener('compositionstart', () => { composing = true; host.classList.add('composing'); drawCaret(); });
+    ta.addEventListener('compositionend', () => { composing = false; host.classList.remove('composing'); scheduleCaret(); });
 
     // Typing: map the visible text back onto the full page.
     ta.addEventListener('input', () => {
@@ -1624,13 +1724,30 @@ Marketing and planning - 3
       ed.lastFull = full;
       onDocText(d, full);
       ed.lastFull = d.text;
-      markCaret();
+      markCaret(); drawCaret();
     });
     ['keyup', 'click', 'focus', 'blur'].forEach((ev) => ta.addEventListener(ev, markCaret));
     ta.addEventListener('blur', () => {
       if (S.run && S.run.docId === ed.docId) flushRunSync();
       // Once you stop typing, the view settles (e.g. a line typed under a folded parent folds away).
       setTimeout(() => { if (document.activeElement !== ta && doc()) { sig = ''; ed.refresh(); } }, 0);
+    });
+
+    // The textarea holds tabs for indentation; the clipboard gets the page's spaces, and pasted indentation becomes tabs.
+    const inLead = (s, i) => { for (let j = i - 1; j >= 0 && s[j] !== '\n'; j--) if (s[j] !== ' ' && s[j] !== '\t') return false; return true; };
+    function copySel(e) {
+      const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value; if (a === b || !e.clipboardData) return false;
+      let s = ''; for (let i = a; i < b; i++) s += v[i] === '\t' && inLead(v, i) ? ' ' : v[i];
+      e.preventDefault(); e.clipboardData.setData('text/plain', s); return true;
+    }
+    ta.addEventListener('copy', copySel);
+    ta.addEventListener('cut', (e) => { if (copySel(e)) insert(''); });
+    ta.addEventListener('paste', (e) => {
+      const t = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (!t || !/(^|\n)[ \t]/.test(t)) return;
+      e.preventDefault();
+      const first = inLead(ta.value, ta.selectionStart);
+      insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'));
     });
 
     // ─── Structural edits: computed on the full page, applied through the textarea so ⌘Z still works ───
@@ -1652,7 +1769,7 @@ Marketing and planning - 3
       carryKeys(d, d.text, full, sel.pairs);
       d.text = full;
       if (sel.unfold) sel.unfold(d);
-      const nv = projectView(d), nt = nv.lines.join('\n'), old = ta.value;
+      const nv = projectView(d), nt = nv.lines.join('\n'), old = ta.value, raws = full.split('\n');
       let a = 0; while (a < old.length && a < nt.length && old[a] === nt[a]) a++;
       let b = 0; while (b < old.length - a && b < nt.length - a && old[old.length - 1 - b] === nt[nt.length - 1 - b]) b++;
       pending = { full, view: nv };
@@ -1660,14 +1777,14 @@ Marketing and planning - 3
       const ins = nt.slice(a, nt.length - b);
       if (ins) insert(ins); else if (a < old.length - b) document.execCommand('delete');
       if (pending) { ta.value = nt; ta.dispatchEvent(new Event('input')); }
-      const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, col - nv.base)); };
+      const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, nv.vis[k] === f ? p2v(raws[f] || '', nv.base, col) : Infinity)); };
       const s0 = pos(sel.f0, sel.c0), s1 = sel.f1 == null ? s0 : pos(sel.f1, sel.c1);
       ta.setSelectionRange(s0, s1);
-      markCaret();
+      markCaret(); drawCaret();
     }
     const selFull = () => {
       const v = ed.view, a = lineOf(ta.selectionStart), b = lineOf(ta.selectionEnd);
-      return { fa: v.vis[a], ca: ta.selectionStart - lineStart(a) + v.base, fb: v.vis[b], cb: ta.selectionEnd - lineStart(b) + v.base };
+      return { fa: v.vis[a], ca: v2p(rawLine(v, v.vis[a]), v.base, ta.selectionStart - lineStart(a)), fb: v.vis[b], cb: v2p(rawLine(v, v.vis[b]), v.base, ta.selectionEnd - lineStart(b)) };
     };
     // Tab / ⇧Tab: the line and everything under it.
     function indentOp(dir, stripSep) {
@@ -1716,7 +1833,7 @@ Marketing and planning - 3
       const v = ta.value, st = ta.selectionStart, en = ta.selectionEnd;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), atEnd = st === en && !v.slice(st, le).trim();
-      if (!alt && st === en && !line.trim()) return insert('  ');
+      if (!alt && st === en && !line.trim()) return insert('\t\t'); // one level: two columns, shown as tabs
       if (!alt && atEnd && /\S\s+[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return indentOp(1, true);
       // Tab after a name inserts " - " (the fastest way to type "Task - 20").
       if (!alt && atEnd && !/[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return insert(line.endsWith(' ') ? '- ' : ' - ');
@@ -1727,7 +1844,7 @@ Marketing and planning - 3
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), lead = line.match(/^[ \t]*/)[0];
       // Enter on an empty indented line steps it out a level.
-      if (st === en && !line.trim() && lead) { ta.setSelectionRange(ls, ls + lead.length); return insert(dedent(lead, 2)); }
+      if (st === en && !line.trim() && lead) { ta.setSelectionRange(ls, ls + lead.length); return insert(lead.slice(2)); } // each leading character is one column
       // Caret before the text: open a sibling above.
       if (st === en && st <= ls + lead.length && line.trim()) { ta.setSelectionRange(ls, ls); insert(lead + '\n'); const c = ls + lead.length * 2 + 1; return ta.setSelectionRange(c, c); }
       let nl = lead;
@@ -1741,11 +1858,17 @@ Marketing and planning - 3
       if (bm && nl === lead) nl += bm[1] + ' ';
       insert('\n' + nl);
     }
+    // Zoom into a line: it becomes the page's heading and only what's under it is left. The caret goes to the top.
+    function openLine(l) {
+      const d = doc(); if (!d || !l || l.type === 'blank') return;
+      setZoom(d, l.key);
+      ta.focus({ preventScroll: true });
+      const e1 = ta.value.indexOf('\n'), c = e1 < 0 ? ta.value.length : e1; ta.setSelectionRange(c, c);
+      if (crumbs.getBoundingClientRect().top < 0) crumbs.scrollIntoView({ block: 'start' });
+    }
     function zoomIn() {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
-      const L = parseLines(d.text, d.kind), l = L[v.vis[lineOf(ta.selectionStart)]];
-      if (!l || l.type === 'blank') return;
-      setZoom(d, l.key); ed.focusEnd();
+      openLine(parseLines(d.text, d.kind)[v.vis[lineOf(ta.selectionStart)]]);
     }
     function zoomOut() {
       const d = doc(), v = ed.view; if (!d || v.root < 0) return;
@@ -1760,26 +1883,68 @@ Marketing and planning - 3
       if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
       if (mod && e.shiftKey && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); return checkOp(); }
       if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
+      // ⌘[ goes back up a level (⌘] is Finish Block in the Mac menu).
+      if (mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
       if (e.key === 'Enter' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); return enterKey(); }
     });
-    // Bullets fold; ⌘-click zooms in. Breadcrumbs zoom out.
-    gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul')) e.preventDefault(); });
+    // A bullet opens its line as a page (Dynalist); the chevron beside a parent's bullet folds it (so does ⌥-click).
+    gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul, .lg-fold')) e.preventDefault(); });
+    // Pressing a button in the answer column mustn't blur the page: the blur re-renders the column,
+    // which replaced the button under the pointer before mouseup, so split, dots and play missed the click.
+    ans.addEventListener('mousedown', (e) => { if (e.target.closest('button') && document.activeElement === ta) e.preventDefault(); });
     gut.addEventListener('click', (e) => {
-      const b = e.target.closest('.lg-bul'); if (!b) return;
+      const b = e.target.closest('.lg-bul, .lg-fold'); if (!b) return;
       const d = doc(), L = parseLines(d.text, d.kind), l = L[ed.view.vis[+b.dataset.k]]; if (!l) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) setZoom(d, l.key); else toggleFold(d, l.key);
+      if (b.classList.contains('lg-fold') || e.altKey) { if (l.kids) toggleFold(d, l.key); return; }
+      openLine(l);
     });
+    // The fold chevron shows while the pointer is on its line.
+    const lineAtY = (y) => {
+      const o = textEl.getBoundingClientRect(), ls = mirror.children;
+      for (let k = 0; k < ls.length; k++) { const t = o.top + ls[k].offsetTop; if (y >= t && y < t + ls[k].offsetHeight) return k; }
+      return -1;
+    };
+    const setHov = (k) => { if (k === hov) return; hov = k; gut.querySelectorAll('.lg-fold').forEach((b) => b.classList.toggle('hov', +b.dataset.k === k)); lastGut = gut.innerHTML; };
+    host.addEventListener('mousemove', (e) => setHov(lineAtY(e.clientY)));
+    host.addEventListener('mouseleave', () => setHov(-1));
     crumbs.addEventListener('click', (e) => {
       const z = e.target.closest('[data-zoom]'); if (!z) return;
       const d = doc(), from = ed.view.root;
       setZoom(d, z.dataset.zoom || null);
       if (from >= 0) ed.focusLine(from, Infinity);
     });
+    // The heading is the zoomed line itself: editing it edits the page. An empty name isn't written
+    // (the line would stop existing); Enter or ↓ goes to the first line under it, Esc back to the page.
+    zTitle.addEventListener('input', () => {
+      const d = doc(), r = ed.view && ed.view.root; if (!d || r == null || r < 0) return;
+      const t = zTitle.textContent.replace(/\s+/g, ' ').trim(); if (!t) return;
+      const raws = d.text.split('\n'), lead = raws[r].match(LEAD_RE)[0];
+      if (raws[r] === lead + t) return;
+      raws[r] = lead + t;
+      onDocText(d, raws.join('\n'));
+      // Keep the zoom on this line even if its new name matched another line for a moment.
+      const key = parseLines(d.text, d.kind)[r].key;
+      if (d.zoom !== key) { d.zoom = key; viewChanged(d); }
+    });
+    zTitle.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        ta.focus({ preventScroll: true }); ta.setSelectionRange(0, 0);
+      }
+    });
+    zTitle.addEventListener('paste', (e) => {
+      const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t == null) return;
+      e.preventDefault(); document.execCommand('insertText', false, t.replace(/\s+/g, ' '));
+    });
+    zTitle.addEventListener('blur', () => { lastTitle = ''; const d = doc(); if (d && ed.view) renderCrumbs(d, parseLines(d.text, d.kind)); });
     ta.addEventListener('click', (e) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const u = urlAt(ta.value, ta.selectionStart); if (u) { e.preventDefault(); openURL(u); }
     });
-    if (window.ResizeObserver) new ResizeObserver(() => { lastMirror = ''; paint(); }).observe(host);
+    // Re-measure after a resize, on the next frame (painting inside the callback can resize the ledger again).
+    let roRaf = 0;
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; lastMirror = ''; paint(); }); }).observe(host);
     editors.push(ed);
     return ed;
   }
@@ -1992,7 +2157,7 @@ Marketing and planning - 3
           ${row('✓ Outline - ' + (kind === 'plan' ? '20' : '1'), 'checked off (⌘⇧↵)')}
           ${row(qs, 'a question, answered on the right')}
           ${row('# later', 'a comment')}`;
-    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet to fold, <b>⌘.</b> to zoom in so only that part exists (Start then runs just that part), <b>⌘⇧.</b> to zoom out. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>unplanned</i>.</p>`;
+    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>unplanned</i>.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
       return `<p class="g-lead">Write your day like a list. A number after a <b>-</b> is <b>minutes</b>. Blocks run back to back, top to bottom.</p>
@@ -2369,9 +2534,54 @@ Marketing and planning - 3
     return '';
   }
 
+  // ───────────────────────── Type & zoom ─────────────────────────
+  // The page's font is a setting. Every position in a ledger is measured from the rendered text, so any font works.
+  const FONTS = [
+    { id: 'mono', name: 'Mono', sub: 'JetBrains Mono, as in Rex', stack: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace' },
+    { id: 'allo', name: 'Allo', sub: 'Warm, with adjustable roundness', stack: '"Allo", -apple-system, BlinkMacSystemFont, system-ui, sans-serif' },
+    { id: 'system', name: 'System', sub: 'San Francisco', stack: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif' },
+  ];
+  const TEXT_SIZES = [{ v: 90, name: 'Small' }, { v: 100, name: 'Default' }, { v: 112, name: 'Large' }, { v: 125, name: 'Larger' }];
+  const fontOf = (id) => FONTS.find((f) => f.id === id) || FONTS[0];
+  let typeKey = '';
+  function applyType() {
+    const s = S.settings, f = fontOf(s.font), k = [f.id, s.textSize, s.edWeight, s.alloRound].join('|');
+    if (k === typeKey) return; typeKey = k;
+    const st = document.documentElement.style;
+    st.setProperty('--ed-font', f.stack);
+    st.setProperty('--ts', String((+s.textSize || 100) / 100));
+    st.setProperty('--ed-wght', String(+s.edWeight || 400));
+    st.setProperty('--ed-rond', String(s.alloRound == null ? 50 : +s.alloRound));
+    document.body.classList.toggle('ed-mono', f.id === 'mono');
+    relayoutEditors();
+  }
+  function relayoutEditors() { editors.forEach((e) => e.layout()); }
+  // Fonts arrive a moment after they're asked for; re-measure once they do.
+  if (document.fonts) { if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', relayoutEditors); document.fonts.ready.then(relayoutEditors); }
+
+  // Zoom (the main window only): the Mac app applies it with WKWebView.pageZoom, so layout and measuring stay
+  // in ordinary CSS pixels. In a browser, the browser's own zoom does this.
+  const ZOOMS = [0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8];
+  function pageZoom(step) {
+    const z = +S.settings.zoom || 1;
+    let i = 0; ZOOMS.forEach((x, j) => { if (Math.abs(x - z) < Math.abs(ZOOMS[i] - z)) i = j; });
+    const nz = step === 0 ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + step))];
+    S.settings.zoom = nz; save();
+    native({ type: 'zoom', level: nz });
+    let p = $('#zoomPill'); if (!p) { p = document.createElement('div'); p.id = 'zoomPill'; p.className = 'zoom-pill'; document.body.appendChild(p); }
+    p.textContent = `${Math.round(nz * 100)}%`; p.classList.add('on');
+    clearTimeout(p._t); p._t = setTimeout(() => p.classList.remove('on'), 900);
+  }
+
   // ───────────────────────── Pickers & settings ─────────────────────────
   function renderPickers() {
     const s = S.settings;
+    // Type: each font shows itself, at the chosen weight and roundness.
+    setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
+    setHTML('#setSize', TEXT_SIZES.map((x) => `<button class="amb sm" data-tsize="${x.v}" aria-pressed="${(+s.textSize || 100) === x.v}" type="button">${x.name}</button>`).join(''));
+    const w = $('#sWght'); if (w && document.activeElement !== w) w.value = s.edWeight;
+    const rd = $('#sRond'); if (rd && document.activeElement !== rd) rd.value = s.alloRound;
+    const rr = $('#rowRond'); if (rr) rr.classList.toggle('hidden', fontOf(s.font).id !== 'allo');
     const bar = BAR_STYLES.map((b) => `<button class="bp" data-bar="${b.id}" aria-pressed="${s.barStyle === b.id}" type="button"><span class="bp-prev">${b.prev}</span><span class="bp-name">${b.name}</span></button>`).join('');
     const ambs = (sm) => AMBS.map((a) => `<button class="amb ${sm ? 'sm' : ''}" data-amb="${a.id}" aria-pressed="${s.ambience === a.id}" type="button">${a.name}</button>`).join('');
     ['#pBar', '#setBar'].forEach((sel) => setHTML(sel, bar));
@@ -2381,7 +2591,7 @@ Marketing and planning - 3
   }
   function setSetting(k, v) {
     S.settings[k] = v; save(); syncNative();
-    if (k === 'pomo' || k === 'short' || k === 'long' || k === 'longEvery') renderAll(); else renderPickers();
+    if (k === 'pomo' || k === 'short' || k === 'long' || k === 'longEvery') renderAll(); else { applyType(); renderPickers(); }
   }
   const NUM_FIELDS = { sPomo: 'pomo', sShort: 'short', sLong: 'long', sEvery: 'longEvery' };
   function openSettings() {
@@ -2410,6 +2620,8 @@ Marketing and planning - 3
   $('#sBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
   $('#pBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
   $('#sAutoUpd').addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
+  $('#sWght').addEventListener('input', (e) => setSetting('edWeight', +e.target.value));
+  $('#sRond').addEventListener('input', (e) => setSetting('alloRound', +e.target.value));
   $('#updBtn').addEventListener('click', updateAction);
   $('#updSub').addEventListener('click', (e) => { if (e.target.id === 'updNotes' && UPD) openURL(UPD.page); });
   $('#settings').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
@@ -2468,6 +2680,8 @@ Marketing and planning - 3
     if ((el = t.closest('[data-bar]'))) { setSetting('barStyle', el.dataset.bar); return; }
     if ((el = t.closest('[data-snd]'))) { setSetting('sound', el.dataset.snd); previewSound(el.dataset.snd); return; }
     if ((el = t.closest('[data-amb]'))) { setSetting('ambience', el.dataset.amb); previewAmb(el.dataset.amb); return; }
+    if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
+    if ((el = t.closest('[data-tsize]'))) { setSetting('textSize', +el.dataset.tsize); return; }
     if ((el = t.closest('[data-doc]'))) { if (focusOpen) closeFocus(); select(el.dataset.doc); return; }
     if ((el = t.closest('[data-act]'))) { const fn = ACTS[el.dataset.act]; if (fn) { e.preventDefault(); fn(el); } }
   });
@@ -2475,8 +2689,10 @@ Marketing and planning - 3
   // ───────────────────────── Keys ─────────────────────────
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
-    const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT';
+    const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
     if ($('#settings').open) return;
+    // ⌘[ goes back up a level, from anywhere (the editor handles it itself while you type).
+    if (mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     if (IS_POP) {
       if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
       else if (e.key === 'Escape') { e.preventDefault(); native({ type: 'closePop' }); }
@@ -2498,6 +2714,8 @@ Marketing and planning - 3
     if (mod && /^[1-9]$/.test(e.key)) { const d = sidebarOrder()[+e.key - 1]; if (d) { e.preventDefault(); if (focusOpen) closeFocus(); select(d.id); } return; }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); native({ type: 'pip' }); return; }
+    // Zoom: in the Mac app (View menu keys reach the page first); a browser zooms by itself.
+    if (isNative && mod && !e.altKey && /^[=+\-0]$/.test(e.key)) { e.preventDefault(); pageZoom(e.key === '0' ? 0 : e.key === '-' ? -1 : 1); return; }
     if (typing) { if (e.key === 'Escape') { t.blur(); if (drawerOpen) toggleDrawer(false); } return; }
     if (focusOpen) {
       if (e.key === ' ') { e.preventDefault(); window.Tempo.command('toggle'); }
@@ -2512,6 +2730,7 @@ Marketing and planning - 3
 
   // ───────────────────────── Render loop ─────────────────────────
   function renderAll() {
+    applyType();
     if (IS_POP) renderPop();
     else {
       if (!S.run && focusOpen) { focusOpen = false; toggleDrawer(false); focusEl.classList.remove('open'); }
@@ -2560,6 +2779,7 @@ Marketing and planning - 3
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
   renderAll();
   if (PRIMARY) { if (S.run && S.run.phase === 'running') advance(); syncNative(); }
+  if (!IS_POP) native({ type: 'zoom', level: +S.settings.zoom || 1 });
   if (!IS_POP && S.run && S.run.phase !== 'done') openFocus();
   if (!IS_POP && !S.run && !matchMedia('(max-width: 780px)').matches) setTimeout(() => homeEd.focusEnd(), 100);
   // The main window persists what loading changed (a migration, pages found on disk). In the Mac app the menu bar
