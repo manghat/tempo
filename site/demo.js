@@ -50,7 +50,8 @@
       if (isComment(t)) return Object.assign(l, { type: 'comment', name: t.toLowerCase() });
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase() });
       const own = DONE_RE.test(t), line = t.replace(DONE_RE, '').trim();
-      Object.assign(l, { own, done: own, type: 'note', name: line.toLowerCase(), title: cap(line) });
+      const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
+      Object.assign(l, { own, done: own, type: 'note', name: label.toLowerCase(), title: cap(label) });
       const m = taskMatch(line);
       if (!m) return l;
       let name = m[1].trim();

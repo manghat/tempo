@@ -108,8 +108,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         RunLoop.main.add(ticker!, forMode: .common)
         startUpdateChecks()
 
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // On screen but invisible until the page says its first frame is painted ("ready"), so it never flashes empty.
+        // WebKit doesn't render into a hidden window, hence alpha rather than ordering it in later. A slow load shows after 1.5s.
+        window.alphaValue = 0
+        showWindow()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finishLaunch() }
+    }
+
+    var launched = false
+    func finishLaunch() {
+        guard !launched else { return }
+        launched = true
+        window.alphaValue = 1
+        load(popWeb, pop: true) // the menu bar panel loads second, so it doesn't slow the main window
     }
 
     // Saves in the web views are debounced; write any pending one before quitting.
@@ -144,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if pipOn, let f = savedFrame { window.setFrame(f, display: false) }
     }
 
-    func makeWeb(pop: Bool) -> WKWebView {
+    func makeWeb(pop: Bool, load now: Bool = true) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "tempo")
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -153,9 +164,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         w.navigationDelegate = self
         w.setValue(false, forKey: "drawsBackground")
         if #available(macOS 13.3, *) { w.isInspectable = true }
+        if now { load(w, pop: pop) }
+        return w
+    }
+    func load(_ w: WKWebView, pop: Bool) {
         let url = URL(string: webDir.appendingPathComponent("index.html").absoluteString + (pop ? "?view=pop" : ""))!
         w.loadFileURL(url, allowingReadAccessTo: webDir)
-        return w
     }
 
     func injectState(_ w: WKWebView) {
@@ -259,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             b.action = #selector(togglePopover)
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-        popWeb = makeWeb(pop: true)
+        popWeb = makeWeb(pop: true, load: false)
         if #available(macOS 12.0, *) { popWeb.underPageBackgroundColor = .clear }
         popWeb.frame = NSRect(x: 0, y: 0, width: 360, height: 560)
         let vc = NSViewController()
@@ -342,7 +356,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Web view plumbing
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { injectState(w); w.reload() }
-    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { pushUpdate(to: w) }
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        pushUpdate(to: w)
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = action.request.url, url.scheme == "http" || url.scheme == "https" {
@@ -390,6 +406,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 let H = CGFloat(min(max(h, 160), 700))
                 if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
             }
+        case "ready":
+            if message.webView === webView { finishLaunch() }
         case "zoom":
             if message.webView !== popWeb, let z = body["level"] as? Double { zoomLevel = CGFloat(min(max(z, 0.5), 2)); applyZoom() }
         case "openURL":

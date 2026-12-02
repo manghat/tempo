@@ -189,7 +189,9 @@ Marketing and planning - 3
       if (isComment(t)) return Object.assign(l, { type: 'comment', name: t.toLowerCase(), title: t.replace(/^(#+|\/\/)\s*/, '') });
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
       const own = DONE_RE.test(t), line = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim();
-      Object.assign(l, { own, type: 'note', name: line.toLowerCase(), title: cap(line) });
+      // A separator still waiting for its number ("Development - ") isn't part of the name.
+      const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
+      Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(label) });
       const m = taskMatch(line);
       if (!m) return l;
       let name = m[1].trim(), note = '';
@@ -774,7 +776,21 @@ Marketing and planning - 3
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null };
   }
   // After the pages changed underneath: keep `current` and the timer pointing at pages that exist.
+  // Keys written before a dangling separator stopped counting as part of a name ("development - › auth")
+  // move to the name the line has now ("development › auth"). Idempotent; never drops a count.
+  const tidyKey = (k) => (typeof k === 'string' ? k.split(KEY_SEP).map((x) => x.replace(/\s+[-–—:|=@]+$/, '') || x).join(KEY_SEP) : k);
+  function tidyKeys(d) {
+    for (const map of [d.progress || {}, d.folded || {}]) for (const k of Object.keys(map)) {
+      const n = tidyKey(k); if (n === k) continue;
+      map[n] = typeof map[k] === 'number' ? Math.max(map[n] || 0, map[k]) : map[k]; delete map[k];
+    }
+    d.zoom = tidyKey(d.zoom);
+    const r = S.run; if (!r || r.docId !== d.id) return;
+    ['taskKey', 'lastKey', 'curKey', 'scope'].forEach((f) => { if (r[f]) r[f] = tidyKey(r[f]); });
+    (r.items || []).forEach((it) => { it.key = tidyKey(it.key); });
+  }
   function settleDocs() {
+    S.docs.forEach(tidyKeys);
     if (!S.docs.length) S.docs.push(blankDoc('plan', 'Today', ''));
     if (!S.docs.some((d) => d.id === S.current)) S.current = S.docs[0].id;
     if (S.run && !docById(S.run.docId)) { S.run = null; if (!IS_POP && focusOpen) closeFocus(); }
@@ -2776,6 +2792,7 @@ Marketing and planning - 3
   // ───────────────────────── Boot ─────────────────────────
   bootDisk(); // the Mac app: pages come from their Markdown files
   if (!IS_POP) bindDrop();
+  S.docs.forEach(tidyKeys);
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
   renderAll();
   if (PRIMARY) { if (S.run && S.run.phase === 'running') advance(); syncNative(); }
@@ -2785,6 +2802,8 @@ Marketing and planning - 3
   // The main window persists what loading changed (a migration, pages found on disk). In the Mac app the menu bar
   // panel doesn't: its copy would overwrite the main window's and race it for the files.
   if (PRIMARY) save();
+  // The Mac app shows the window once this first frame (in its font) is on screen, never an empty one.
+  if (!IS_POP) document.fonts.ready.then(() => requestAnimationFrame(() => native({ type: 'ready' })));
 
   setInterval(() => {
     const r = S.run;
