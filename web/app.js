@@ -36,7 +36,7 @@ Marketing and planning - 3
     sound: 'bowl', ambience: 'off', volume: 70, warn: true,
     barStyle: 'clock', barTitle: false, guide: false, autoUpdate: true,
     // Type (Settings → Type) and the main window's zoom (View → Zoom, ⌘+ / ⌘- / ⌘0).
-    font: 'mono', textSize: 100, edWeight: 400, alloRound: 50, zoom: 1,
+    font: 'mono', edWeight: 400, alloRound: 50, zoom: 1,
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
@@ -140,17 +140,23 @@ Marketing and planning - 3
     const p = (n) => String(n).padStart(2, '0');
     return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`;
   };
+  // A plan shows a clock time on every step, on every keystroke: format each minute once.
+  const CLOCK = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }), clocks = new Map();
   const timeParts = (t) => {
-    const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(t));
-    const clock = parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
-    const period = (parts.find((p) => p.type === 'dayPeriod') || {}).value || '';
-    return { clock, period };
+    const min = Math.floor(t / 60000);
+    if (!clocks.has(min)) {
+      const parts = CLOCK.formatToParts(new Date(min * 60000));
+      if (clocks.size > 1000) clocks.clear();
+      clocks.set(min, { clock: parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim(), period: (parts.find((p) => p.type === 'dayPeriod') || {}).value || '' });
+    }
+    return clocks.get(min);
   };
   const fmtTime = (t) => { const p = timeParts(t); return p.period ? `${p.clock} ${p.period}` : p.clock; };
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const setTextEl = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
   const setText = (sel, v) => setTextEl($(sel), v);
-  const setHTML = (sel, v) => { const el = $(sel); if (el && el.innerHTML !== v) el.innerHTML = v; };
+  // Remembers what it wrote: reading innerHTML back would serialise the DOM, and never quite match anyway.
+  const setHTML = (sel, v) => { const el = $(sel); if (el && el._html !== v) { el._html = v; el.innerHTML = v; } };
 
   // ───────────────────────── Parser ─────────────────────────
   const BREAK_RE = /\b(break|rest|lunch|dinner|breakfast|brunch|snack|coffee|tea|walk|nap|stretch|breather|meditat\w*|recharge)\b/i;
@@ -256,7 +262,11 @@ Marketing and planning - 3
   //   mins     minutes still to run (plan), including unplanned time, which a plan runs as a block
   //   open     open steps plus open gaps; 0 means done. steps / openSteps: steps under it (runnable ones)
   const REST = ' › …'; // key of a branch's unplanned time when a plan runs it
+  // Memoised like parseLines: one paint asks for it from half a dozen places. Read-only for callers.
+  const rollMemo = new WeakMap();
   function rollup(doc, L) {
+    const pk = JSON.stringify(doc.progress || {}), hit = rollMemo.get(L);
+    if (hit && hit.pk === pk) return hit.R;
     const R = new Map(), prog = doc.progress || {}, plan = doc.kind === 'plan';
     const node = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 });
     const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = node())); return g; };
@@ -288,6 +298,7 @@ Marketing and planning - 3
       if (g.first >= 0 && (p.first < 0 || g.first < p.first)) p.first = g.first;
     }
     const top = R.get(-1); top.size = top.kids;
+    rollMemo.set(L, { pk, R });
     return R;
   }
   // The roll-up node for a branch (or a step, or the whole page when key is null).
@@ -499,13 +510,13 @@ Marketing and planning - 3
 
   // ───────────────────────── Syntax colour ─────────────────────────
   const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
-  // `bud` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
+  // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column. Colour and underline only: widths must match the textarea.
-  function hlLine(raw, kind, bud) {
+  function hlLine(raw, kind, estimate) {
     const t = raw.trim();
     if (!t) return esc(raw);
     const dm = !isComment(t) && !isQuestion(t) && raw.match(/^([ \t]*)(✓|✔|\[x\])(\s*)/i);
-    if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind, bud)}</span>`;
+    if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind, estimate)}</span>`;
     if (isComment(t)) return `<span class="hl-comment">${linkify(esc(raw))}</span>`;
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
@@ -515,7 +526,7 @@ Marketing and planning - 3
     const pre = linkify(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
-    const est = bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : '';
+    const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
     return `<span class="${cls}">${pre}<span class="hl-num${est}">${esc(m[2])}</span></span>`;
   }
   // The URL under a text offset, for ⌘-click.
@@ -1032,11 +1043,11 @@ Marketing and planning - 3
   // the sidebar, the zoom heading and `? left` / `? done` always agree with the top-level lines.
   function projectStats(doc, scope) {
     const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null), n = nodeFor(doc, L, scope);
-    const tasks = L.filter((x) => x.type === 'task' && inRange(rg, x.line));
-    let over = 0; const overTasks = [];
-    tasks.forEach((x) => { const d = doc.progress[x.key] || 0; if (d > x.count) { over += d - x.count; overTasks.push(x.title); } });
-    // left counts unplanned pomodoros too; gap is how many of them aren't broken into steps yet.
-    return { tasks, planned: n.size, done: n.logged, counted: n.counted, over, overTasks, left: Math.max(0, n.size - n.counted), gap: n.gaps };
+    // over: pomodoros logged past a step's estimate. left counts unplanned pomodoros too; gap is how many of them
+    // aren't broken into steps yet.
+    let over = 0;
+    L.forEach((x) => { if (x.type === 'task' && inRange(rg, x.line)) over += Math.max(0, (doc.progress[x.key] || 0) - x.count); });
+    return { planned: n.size, done: n.logged, counted: n.counted, over, left: Math.max(0, n.size - n.counted), gap: n.gaps };
   }
   // Branches that are finished: every step done and nothing left unplanned, or checked off.
   function doneBranches(doc) {
@@ -1577,7 +1588,7 @@ Marketing and planning - 3
     if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
     const ta = host.querySelector('textarea'), mirror = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
     const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
-    let lastMirror = '', lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', caret = -1, sig = '', pending = null, hov = -1;
+    let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', caret = -1, sig = '', pending = null, hoverLine = -1;
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
     const rawLine = (view, f) => view.full.split('\n')[f] || '';
@@ -1629,26 +1640,38 @@ Marketing and planning - 3
 
     function paint() {
       const d = doc(); if (!d || !ed.view) return;
-      const v = ed.view, L = parseLines(d.text, d.kind), marks = lineMarks(d), bud = budgetMarks(d, L), now = Date.now();
+      const v = ed.view, L = parseLines(d.text, d.kind), marks = lineMarks(d), est = budgetMarks(d, L), now = Date.now();
       // A branch that just finished glows once.
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
-      const html = v.lines.map((raw, k) => {
+      patchMirror(v.lines.map((raw, k) => {
         const f = v.empty ? -1 : v.vis[k], l = L[f];
-        const g = l && glow.get(l.key) > now ? ' ln-glow' : '';
-        return `<div class="ln ${(f >= 0 && marks[f]) || ''}${g}">${hlLine(raw, d.kind, bud[f]) || '​'}</div>`;
-      }).join('');
-      if (html !== lastMirror) { mirror.innerHTML = html; lastMirror = html; }
+        return [`ln ${(f >= 0 && marks[f]) || ''}${l && glow.get(l.key) > now ? ' ln-glow' : ''}`, hlLine(raw, d.kind, est[f]) || '​'];
+      }));
       host.classList.toggle('empty', !ta.value);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
-      const y = window.scrollY;
-      ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, mirror.scrollHeight) + 'px';
-      if (window.scrollY !== y) window.scrollTo(0, y);
       layoutAnswers(d, L);
       renderCrumbs(d, L);
-      drawCaret();
+      scheduleCaret();
+    }
+    // Rewrites only the mirror lines that changed ([class, html] each), so a keystroke lays out one line, not the page.
+    function patchMirror(rows) {
+      const old = shown, els = mirror.children, div = ([c, h]) => `<div class="${c}">${h}</div>`;
+      shown = rows;
+      if (rows.length === old.length && els.length === rows.length) {
+        rows.forEach(([c, h], k) => { if (c !== old[k][0]) els[k].className = c; if (h !== old[k][1]) els[k].innerHTML = h; });
+        return;
+      }
+      // Lines added or removed: replace the middle, between what's unchanged above and below.
+      const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+      if (els.length !== old.length) { mirror.innerHTML = rows.map(div).join(''); return; }
+      let p = 0; while (p < old.length && p < rows.length && same(old[p], rows[p])) p++;
+      let q = 0; while (q < old.length - p && q < rows.length - p && same(old[old.length - 1 - q], rows[rows.length - 1 - q])) q++;
+      for (let k = old.length - q - 1; k >= p; k--) els[k].remove();
+      const html = rows.slice(p, rows.length - q).map(div).join('');
+      if (html) (els[p] ? els[p].insertAdjacentHTML('beforebegin', html) : mirror.insertAdjacentHTML('beforeend', html));
     }
     function layoutAnswers(d, L) {
       const v = ed.view, rows = ledgerRows(d), lines = mirror.children, folded = d.folded || {};
@@ -1656,7 +1679,7 @@ Marketing and planning - 3
       let a = '', b = '', g = '';
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
-        if (r && r.html) a += `<div class="ans-row ${r.cls || ''} ${k === caret ? 'caret' : ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
+        if (r && r.html) a += `<div class="ans-row ${r.cls || ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
         if (r && r.band) b += `<div class="band ${r.band}" data-live="band" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         // Nested lines get a bullet, placed where their text starts (measured, so any font works). Parents get one
@@ -1667,15 +1690,15 @@ Marketing and planning - 3
         const x = Math.round(box.x), shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
-        g += `<button class="lg-fold ${shut ? 'shut' : ''} ${k === hov ? 'hov' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
+        g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
         if (!shut) {
           let m = k; while (m + 1 < v.vis.length && v.vis[m + 1] <= l.end) m++;
           if (m > k) { const y0 = top + el.offsetHeight, y1 = lines[m].offsetTop + lines[m].offsetHeight; g += `<span class="lg-guide" style="top:${y0}px;height:${y1 - y0}px;left:${x}px"></span>`; }
         }
       }
-      if (a !== lastAns) { ans.innerHTML = a; lastAns = a; }
+      if (a !== lastAns) { ans.innerHTML = a; lastAns = a; mark(ans, 'caret', caretRow()); }
       if (b !== lastBands) { bands.innerHTML = b; lastBands = b; }
-      if (g !== lastGut) { gut.innerHTML = g; lastGut = g; }
+      if (g !== lastGut) { gut.innerHTML = g; lastGut = g; mark(gut, 'hov', hoverFold()); }
       renderTick();
     }
     // Breadcrumbs and the zoomed branch's name, above the page. The name is left alone while you edit it.
@@ -1696,11 +1719,15 @@ Marketing and planning - 3
       if (zAns.innerHTML !== s) zAns.innerHTML = s;
     }
     function caretLine() { return lineOf(ta.selectionStart); }
+    // The answer on the caret's line stands out; so does the fold chevron on the line under the pointer.
+    function mark(box, cls, sel) {
+      const was = box.querySelector('.' + cls); if (was) was.classList.remove(cls);
+      const el = sel && box.querySelector(sel); if (el) el.classList.add(cls);
+    }
+    const caretRow = () => caret >= 0 && `.ans-row[data-i="${caret}"]`, hoverFold = () => hoverLine >= 0 && `.lg-fold[data-k="${hoverLine}"]`;
     function markCaret() {
       const c = document.activeElement === ta ? caretLine() : -1;
-      if (c === caret) return; caret = c;
-      ans.querySelectorAll('.ans-row').forEach((el) => el.classList.toggle('caret', +el.dataset.i === caret));
-      lastAns = ans.innerHTML;
+      if (c !== caret) { caret = c; mark(ans, 'caret', caretRow()); }
     }
 
     // ─── The caret: drawn from the mirror, as tall as the letters (not the 36px line), with a calm blink that waits while you type ───
@@ -1740,7 +1767,7 @@ Marketing and planning - 3
       ed.lastFull = full;
       onDocText(d, full);
       ed.lastFull = d.text;
-      markCaret(); drawCaret();
+      markCaret();
     });
     ['keyup', 'click', 'focus', 'blur'].forEach((ev) => ta.addEventListener(ev, markCaret));
     ta.addEventListener('blur', () => {
@@ -1796,7 +1823,7 @@ Marketing and planning - 3
       const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, nv.vis[k] === f ? p2v(raws[f] || '', nv.base, col) : Infinity)); };
       const s0 = pos(sel.f0, sel.c0), s1 = sel.f1 == null ? s0 : pos(sel.f1, sel.c1);
       ta.setSelectionRange(s0, s1);
-      markCaret(); drawCaret();
+      markCaret(); scheduleCaret();
     }
     const selFull = () => {
       const v = ed.view, a = lineOf(ta.selectionStart), b = lineOf(ta.selectionEnd);
@@ -1920,7 +1947,7 @@ Marketing and planning - 3
       for (let k = 0; k < ls.length; k++) { const t = o.top + ls[k].offsetTop; if (y >= t && y < t + ls[k].offsetHeight) return k; }
       return -1;
     };
-    const setHov = (k) => { if (k === hov) return; hov = k; gut.querySelectorAll('.lg-fold').forEach((b) => b.classList.toggle('hov', +b.dataset.k === k)); lastGut = gut.innerHTML; };
+    const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); } };
     host.addEventListener('mousemove', (e) => setHov(lineAtY(e.clientY)));
     host.addEventListener('mouseleave', () => setHov(-1));
     crumbs.addEventListener('click', (e) => {
@@ -1960,7 +1987,7 @@ Marketing and planning - 3
     });
     // Re-measure after a resize, on the next frame (painting inside the callback can resize the ledger again).
     let roRaf = 0;
-    if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; lastMirror = ''; paint(); }); }).observe(host);
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }).observe(host);
     editors.push(ed);
     return ed;
   }
@@ -2000,11 +2027,13 @@ Marketing and planning - 3
   const stepEnd = (P, i) => (P.live && i === P.idx ? Date.now() + remainingMs() : P.at.get(P.tasks[i].line) + P.tasks[i].mins * 60000);
 
   // Questions answer for the branch they sit in (scope = parent line's key); top-level ones for the page.
-  function answerQ(q, doc, scope = null) {
+  // `P`: the plan's schedule, when the caller already has it (ledgerRows answers every ? line from one).
+  function answerQ(q, doc, scope = null, P = null) {
     const hint = doc.kind === 'plan' ? 'ask finish · left · focus · breaks · next' : 'ask left · days · done · next';
     if (!q) return { html: hint, cls: 'a-hint' };
     if (doc.kind === 'plan') {
-      const P = planSchedule(doc), L = parseLines(doc.text, 'plan'), rg = scope ? scopeRange(L, scope) : null;
+      P = P || planSchedule(doc);
+      const L = parseLines(doc.text, 'plan'), rg = scope ? scopeRange(L, scope) : null;
       const pick = P.tasks.map((x, i) => ({ x, i })).filter(({ x }) => !rg || inRange(rg, x.line));
       if (!pick.length) return { html: 'no blocks yet', cls: 'a-hint' };
       const left = pick.filter(({ i }) => !P.live || i >= P.idx);
@@ -2041,10 +2070,11 @@ Marketing and planning - 3
   // What each line "means" right now, as HTML for the answer column. Indexed by page line.
   function ledgerRows(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = [], r = S.run, big = 4 * S.settings.pomo;
-    const qRow = (l) => { const a = answerQ(l.q, doc, parentKey(L, l)); out[l.line] = { html: `<span class="a-q">${a.html}</span>`, cls: a.cls }; };
+    const P = doc.kind === 'plan' ? planSchedule(doc) : null;
+    const qRow = (l) => { const a = answerQ(l.q, doc, parentKey(L, l), P); out[l.line] = { html: `<span class="a-q">${a.html}</span>`, cls: a.cls }; };
     const stepHint = (l) => { out[l.line] = { html: '<span class="a-step">first step?</span>', cls: 'step-hint' }; };
     if (doc.kind === 'plan') {
-      const P = planSchedule(doc), pos = new Map(P.tasks.map((x, i) => [x.line, i]));
+      const pos = new Map(P.tasks.map((x, i) => [x.line, i]));
       const log = r && r.docId === doc.id && r.kind === 'plan' && r.log ? r.log : [];
       const took = (x, i) => { const e = log[i] && log[i].key === x.key ? log[i] : log.find((y) => y.key === x.key); return e ? e.mins : null; };
       L.forEach((l) => {
@@ -2280,12 +2310,12 @@ Marketing and planning - 3
         <span class="side-meta">${live && isActive(r) ? `<span data-live="clock">${fmtClock(remainingMs())}</span>` : ''}</span></button>`;
     };
     const plans = S.docs.filter((d) => d.kind === 'plan'), projects = S.docs.filter((d) => d.kind === 'project');
-    $('#side').innerHTML =
+    setHTML('#side',
       `<div class="side-label"><span>Plans</span><button class="side-add" data-act="newPlan" title="New plan  ⌘N" aria-label="New plan">+<span class="lbl">Plan</span></button></div>
       ${plans.map(item).join('') || '<button class="side-empty" data-act="newPlan">+ New plan</button>'}
       <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
       ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}
-      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Tempo ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`;
+      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Tempo ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`);
   }
 
   // Two-step confirm for destructive actions, no modal needed.
@@ -2502,7 +2532,8 @@ Marketing and planning - 3
   // ───────────────────────── Window title ─────────────────────────
   function renderTitle() {
     const r = S.run;
-    document.title = isActive(r) ? `${r.phase === 'paused' ? '❙❙ ' : ''}${fmtClock(remainingMs())} · ${segInfo().title}` : 'Tempo';
+    const t = isActive(r) ? `${r.phase === 'paused' ? '❙❙ ' : ''}${fmtClock(remainingMs())} · ${segInfo().title}` : 'Tempo';
+    if (document.title !== t) document.title = t;
   }
 
   // ───────────────────────── Menu bar popover ─────────────────────────
@@ -2557,15 +2588,13 @@ Marketing and planning - 3
     { id: 'allo', name: 'Allo', sub: 'Warm, with adjustable roundness', stack: '"Allo", -apple-system, BlinkMacSystemFont, system-ui, sans-serif' },
     { id: 'system', name: 'System', sub: 'San Francisco', stack: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif' },
   ];
-  const TEXT_SIZES = [{ v: 90, name: 'Small' }, { v: 100, name: 'Default' }, { v: 112, name: 'Large' }, { v: 125, name: 'Larger' }];
   const fontOf = (id) => FONTS.find((f) => f.id === id) || FONTS[0];
   let typeKey = '';
   function applyType() {
-    const s = S.settings, f = fontOf(s.font), k = [f.id, s.textSize, s.edWeight, s.alloRound].join('|');
+    const s = S.settings, f = fontOf(s.font), k = [f.id, s.edWeight, s.alloRound].join('|');
     if (k === typeKey) return; typeKey = k;
     const st = document.documentElement.style;
     st.setProperty('--ed-font', f.stack);
-    st.setProperty('--ts', String((+s.textSize || 100) / 100));
     st.setProperty('--ed-wght', String(+s.edWeight || 400));
     st.setProperty('--ed-rond', String(s.alloRound == null ? 50 : +s.alloRound));
     document.body.classList.toggle('ed-mono', f.id === 'mono');
@@ -2590,20 +2619,21 @@ Marketing and planning - 3
   }
 
   // ───────────────────────── Pickers & settings ─────────────────────────
+  // The menu bar panel's own two rows, and Settings' pickers while Settings is open (nowhere else: they're
+  // rebuilt on every change, and the font samples would load every font).
   function renderPickers() {
     const s = S.settings;
-    // Type: each font shows itself, at the chosen weight and roundness.
-    setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
-    setHTML('#setSize', TEXT_SIZES.map((x) => `<button class="amb sm" data-tsize="${x.v}" aria-pressed="${(+s.textSize || 100) === x.v}" type="button">${x.name}</button>`).join(''));
-    const w = $('#sWght'); if (w && document.activeElement !== w) w.value = s.edWeight;
-    const rd = $('#sRond'); if (rd && document.activeElement !== rd) rd.value = s.alloRound;
-    const rr = $('#rowRond'); if (rr) rr.classList.toggle('hidden', fontOf(s.font).id !== 'allo');
     const bar = BAR_STYLES.map((b) => `<button class="bp" data-bar="${b.id}" aria-pressed="${s.barStyle === b.id}" type="button"><span class="bp-prev">${b.prev}</span><span class="bp-name">${b.name}</span></button>`).join('');
     const ambs = (sm) => AMBS.map((a) => `<button class="amb ${sm ? 'sm' : ''}" data-amb="${a.id}" aria-pressed="${s.ambience === a.id}" type="button">${a.name}</button>`).join('');
-    ['#pBar', '#setBar'].forEach((sel) => setHTML(sel, bar));
-    setHTML('#pAmb', ambs(true)); setHTML('#setAmb', ambs(false));
+    if (IS_POP) { setHTML('#pBar', bar); setHTML('#pAmb', ambs(true)); $('#pBarTitle').checked = !!s.barTitle; }
+    if (!$('#settings').open) return;
+    // Type: each font shows itself, at the chosen weight and roundness.
+    setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
+    const w = $('#sWght'); if (document.activeElement !== w) w.value = s.edWeight;
+    const rd = $('#sRond'); if (document.activeElement !== rd) rd.value = s.alloRound;
+    $('#rowRond').classList.toggle('hidden', fontOf(s.font).id !== 'allo');
+    setHTML('#setBar', bar); setHTML('#setAmb', ambs(false));
     setHTML('#setSound', SOUNDS.map((x) => `<button class="snd" data-snd="${x.id}" aria-pressed="${s.sound === x.id}" type="button"><b>${x.name}</b><span>${x.desc}</span><i><em></em><em></em><em></em></i></button>`).join(''));
-    const pt = $('#pBarTitle'); if (pt) pt.checked = !!s.barTitle;
   }
   function setSetting(k, v) {
     S.settings[k] = v; save(); syncNative();
@@ -2618,8 +2648,8 @@ Marketing and planning - 3
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
-    renderPickers(); renderUpdate(); renderPages();
     const dlg = $('#settings'); if (!dlg.open) dlg.showModal();
+    renderPickers(); renderUpdate(); renderPages();
   }
   $('#pgReveal').addEventListener('click', revealPage);
   $('#pgChange').addEventListener('click', () => native({ type: 'chooseFolder' }));
@@ -2697,7 +2727,6 @@ Marketing and planning - 3
     if ((el = t.closest('[data-snd]'))) { setSetting('sound', el.dataset.snd); previewSound(el.dataset.snd); return; }
     if ((el = t.closest('[data-amb]'))) { setSetting('ambience', el.dataset.amb); previewAmb(el.dataset.amb); return; }
     if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
-    if ((el = t.closest('[data-tsize]'))) { setSetting('textSize', +el.dataset.tsize); return; }
     if ((el = t.closest('[data-doc]'))) { if (focusOpen) closeFocus(); select(el.dataset.doc); return; }
     if ((el = t.closest('[data-act]'))) { const fn = ACTS[el.dataset.act]; if (fn) { e.preventDefault(); fn(el); } }
   });
