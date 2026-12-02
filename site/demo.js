@@ -114,7 +114,13 @@
   const sizeNote = (g, f) => (g.over ? `<span class="a-over">${f(g.over)} over</span>` : g.gap ? `<span class="a-gap">${f(g.gap)} spare</span>` : '');
 
   // Syntax colouring, as hlLine() in the app.
-  const linkify = (h) => h.replace(URL_RE, '<span class="hl-link">$&</span>');
+  // Links, [[wiki links]], [label](url) and #tags, as decorate() in the app.
+  const TAG_RE = /(^|[\s(])#(\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu;
+  const linkify = (h) => h
+    .replace(/\[\[([^[\]\n]+?)\]\]/g, '<span class="hl-wiki">$&</span>')
+    .replace(/\[([^[\]\n]+)\]\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi, '<span class="hl-mdl">[<span class="hl-link">$1</span>](<span class="hl-url">$2</span>)</span>')
+    .replace(URL_RE, (u, i, s) => (s.slice(Math.max(0, i - 19), i).endsWith('class="hl-url">') ? u : `<span class="hl-link">${u}</span>`))
+    .replace(TAG_RE, '$1<span class="hl-tag">#$2</span>');
   // `bud` marks a parent's own number as an estimate ('est', or 'over' in gold), never the total.
   function hl(raw, kind, bud) {
     const t = raw.trim();
@@ -529,6 +535,15 @@ MVP scoping - 4
     progress: { 'launch the website › write the copy': 3, 'launch the website › build': 2, 'market research': 4 },
   });
   makeLedger($('#outlineLedger'), { text: OUTLINE, label: 'Outline example: indent a line to make it a step of the line above' });
+  const NOTES = `Pricing #work/clients - 45
+  tiers from [[Research]]
+Call Priya #work - 30
+Read [brief](https://a.co) - 20
+Newsletter #writing - 1h
+  see [[Launch › Ideas]]
+
+# comments: # then a space`;
+  makeLedger($('#notesLedger'), { text: NOTES, label: 'Tags and links example' });
 
   const autoStart = (interrupted) => { if (!interrupted) setTimeout(() => { if (!hero.run && document.activeElement !== hero.ta) act(hero, 'start'); }, 700); };
   if (REDUCE) autoStart(false);

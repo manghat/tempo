@@ -134,6 +134,9 @@ h1 {
 .hl-note { color: var(--text-2); }
 .hl-q { color: var(--muted); }
 .hl-link { color: #9cc8ff; text-decoration: underline; text-decoration-color: rgba(156, 200, 255, .35); text-underline-offset: 3px; }
+.hl-tag { color: #d4b8ff; background: rgba(212, 184, 255, .11); border-radius: 4px; }
+.hl-wiki { color: #9cc8ff; text-decoration: underline; text-decoration-color: rgba(156, 200, 255, .4); text-underline-offset: 3px; }
+.hl-url, .hl-url .hl-link { color: var(--faint); text-decoration: none; }
 .hl-check { color: var(--break-a); }
 .hl-done { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 240, 220, .28); }
 .hl-done .hl-num, .hl-done .hl-note, .hl-done .hl-task, .hl-done .hl-break { color: inherit; }

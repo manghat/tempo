@@ -49,6 +49,9 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
 - **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
 - **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`. Projects: `? left`, `? days`, `? done`, `? next`. Indented under a branch, a question answers for that branch.
+- **Tags that nest.** Type `#work/clients` and the tag sits under `#work`. The sidebar lists every tag with counts; click one for every line that has it, on every page. ⌘-click a tag in the text to show only those lines (Esc shows everything). Typing `#` suggests tags you use. `# later`, with a space, is still a comment.
+- **Wiki links.** `[[Launch]]` links to a page, `[[Launch › Pricing]]` to a line in it (it opens zoomed into that line), and `[[Pricing]]` to a line on the same page. Type `[[` for suggestions. A link to a page that doesn't exist yet is dashed and makes the page when you open it. `[label](https://…)` links to the web. Under each page, *Linked from* lists the lines elsewhere that point to it.
+- **Light or dark, and type you tune.** Settings → Theme: System, Light (warm paper) or Dark. Settings → Type: Mono, Allo or System, weight, cursor style, line spacing and letter spacing.
 - **Plans and projects, as many as you like.** The sidebar keeps each one with its progress. Switch any time; a running timer keeps going.
 - **Edit while it runs.** Press E in the timer (or edit from the page). Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
 - **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
@@ -66,7 +69,9 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 | `1.5h`, `90m`, `2p` | Hours, minutes, pomodoros. In a project, minutes and hours are converted to pomodoros and rounded. |
 | `break (call mom) - 5` | Break, lunch, walk, coffee, nap and similar words make a rest block. |
 | `(note)` | Detail that rides along with the task into the timer. |
-| `# comment` | A comment. Any other line without a number is a note. |
+| `# comment` | A comment (`#` then a space). Any other line without a number is a note. |
+| `#work/clients` | A tag, anywhere in a line. `/` nests it under `#work`. |
+| `[[Page]]`, `[[Page › Line]]` | A link to a page, or to a line in it. `[label](https://…)` links to the web. |
 | indented line | A step inside the line above. Indented notes under a task are its notes. |
 | `✓ Task - 20` or `[x] Task - 20` | Checked off. |
 | `? finish` | A question, answered on the right. |
