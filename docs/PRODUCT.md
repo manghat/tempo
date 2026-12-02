@@ -71,10 +71,10 @@ The owner asked: "We should be able to export and import as markdown files (and 
 - File menu: Import Markdown… (⌘O, or drop files on the window), Export Page as Markdown… (⇧⌘E), Export All Pages…, Show Pages in Finder.
 
 ## Editor feel (built, Dec 2026)
-- **Type is a setting** (Settings → Type): Mono (JetBrains Mono, the font Rex draws with; the default), Allo (allo.joshpuckett.me, with weight and roundness sliders) and System (SF). Plus text size (Small / Default / Large / Larger) and weight. All fonts are bundled in `web/fonts/` with their OFL licences; nothing is fetched.
+- **Type is a setting** (Settings → Type): Mono (JetBrains Mono, the font Rex draws with; the default), Allo (allo.joshpuckett.me, with weight and roundness sliders) and System (SF), plus weight. All fonts are bundled in `web/fonts/` with their OFL licences; nothing is fetched.
 - **The caret is drawn**, Rex-style: a 2px bar about as tall as the letters, not the full 36px line, solid while typing and blinking calmly once you pause. The native caret returns only while composing (IME, dictation).
 - **Indentation has a fixed width**: one level is about 1.6× the text size in every font (the editor shows leading spaces as tabs; the page still stores two spaces per level).
-- **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it.
+- **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it. (A separate text-size setting was cut in the Dec 2026 review: it was a second knob for the same thing.)
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
