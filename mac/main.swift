@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var pagesDir: URL!
     var known: [String: String] = [:]      // file name → the bytes Tempo last wrote or read there
     var missing = Set<String>()            // files gone in the last scan (dropped only if still gone in the next)
+    var pendingFiles: [String] = []        // iCloud files not downloaded yet (their pages are kept from the copy)
     var diskOK = false
     var diskError = ""
     var fsStream: FSEventStreamRef?
@@ -160,14 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         config.userContentController.add(self, name: "tempo")
         config.mediaTypesRequiringUserActionForPlayback = []
         let w = WKWebView(frame: .zero, configuration: config)
-        injectState(w)
         w.navigationDelegate = self
         w.setValue(false, forKey: "drawsBackground")
         if #available(macOS 13.3, *) { w.isInspectable = true }
         if now { load(w, pop: pop) }
         return w
     }
+    // The state and pages are injected as the view loads, not when it's made: the menu bar panel loads after
+    // the main window has settled (a migration, files merged), and must start from that, not from launch.
     func load(_ w: WKWebView, pop: Bool) {
+        injectState(w)
         let url = URL(string: webDir.appendingPathComponent("index.html").absoluteString + (pop ? "?view=pop" : ""))!
         w.loadFileURL(url, allowingReadAccessTo: webDir)
     }
@@ -948,13 +951,13 @@ extension AppDelegate {
         return Listing(ok: true, error: "", files: files, pending: pending)
     }
 
-    // What the web side needs to know about the folder. `full` adds every file's contents.
+    // What the web side needs to know about the folder. `full` adds every file's contents, as last read or written
+    // (`known` is kept current by every scan and write, so this never reads the folder again).
     func diskInfo(full: Bool) -> [String: Any] {
         var d: [String: Any] = ["ok": diskOK, "error": diskError, "folder": pagesDir.path, "display": folderDisplay]
         if full {
-            let l = listPages()
-            d["files"] = l.files.keys.sorted().map { ["file": $0, "md": l.files[$0]!] } + l.pending.map { ["file": $0, "pending": true] }
-            d["names"] = Array(l.files.keys) + l.pending
+            d["files"] = known.keys.sorted().map { ["file": $0, "md": known[$0]!] } + pendingFiles.map { ["file": $0, "pending": true] }
+            d["names"] = Array(known.keys) + pendingFiles
         }
         return d
     }
@@ -971,7 +974,7 @@ extension AppDelegate {
     func rescanAll() {
         let l = listPages()
         diskOK = l.ok; diskError = l.error
-        known = l.files; missing = []
+        known = l.files; pendingFiles = l.pending; missing = []
     }
 
     func watchPages() {
@@ -1005,6 +1008,7 @@ extension AppDelegate {
         }
         let cameBack = !diskOK
         diskOK = true; diskError = ""
+        pendingFiles = l.pending
         if cameBack { known = l.files; missing = []; var d = diskInfo(full: true); d["full"] = true; pushDisk(d); return }
         var changed: [[String: String]] = [], removed: [String] = []
         for (f, md) in l.files where known[f] != md { changed.append(["file": f, "md": md]); known[f] = md }
