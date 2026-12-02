@@ -322,12 +322,12 @@ Marketing and planning - 3
   const toView = (s) => { const w = s.match(LEAD_RE)[0]; return w ? '\t'.repeat(indentOf(w)) + s.slice(w.length) : s; };
   const fromView = (s) => { const w = s.match(LEAD_RE)[0]; return w ? ' '.repeat(w.length) + s.slice(w.length) : s; };
   // Offset c on page line r ↔ offset on its view line (dedented by `base` columns).
-  function p2v(r, base, c) {
+  function toViewCol(r, base, c) {
     const w = r.match(LEAD_RE)[0];
     if (c >= w.length) return Math.max(0, indentOf(w) - base) + (c - w.length);
     return Math.max(0, indentOf(r.slice(0, c)) - base);
   }
-  function v2p(r, base, o) {
+  function toPageCol(r, base, o) {
     const w = r.match(LEAD_RE)[0], vl = Math.max(0, indentOf(w) - base);
     if (o >= vl) return w.length + (o - vl);
     let i = 0, c = 0; while (i < w.length && c < o + base) { c += w[i] === '\t' ? 2 : 1; i++; }
@@ -637,7 +637,7 @@ Marketing and planning - 3
 
   // Front matter: a small YAML subset, written plainly and read forgivingly.
   const YAML_WORD = /^(?:true|false|yes|no|on|off|null|y|n)$/i;
-  const yq = (s) => (s = String(s), /^[A-Za-z_\u00C0-\uFFFF][^:#"'\\{}[\],&*!|>%@`\t\u0000-\u001f]*$/.test(s) && s === s.trim() && !YAML_WORD.test(s) ? s : JSON.stringify(s));
+  const yamlStr = (s) => (s = String(s), /^[A-Za-z_\u00C0-\uFFFF][^:#"'\\{}[\],&*!|>%@`\t\u0000-\u001f]*$/.test(s) && s === s.trim() && !YAML_WORD.test(s) ? s : JSON.stringify(s));
   function yScalar(v) {
     v = (v || '').trim();
     let m;
@@ -690,14 +690,14 @@ Marketing and planning - 3
 
   function toMarkdown(doc, file) {
     file = file || stemFor(doc) + '.md';
-    const fm = ['---', `tempo: ${MD_FORMAT}`, `id: ${yq(doc.id)}`, `kind: ${doc.kind}`];
-    if (stemOf(file) !== doc.name) fm.push(`name: ${yq(doc.name || '')}`);
+    const fm = ['---', `tempo: ${MD_FORMAT}`, `id: ${yamlStr(doc.id)}`, `kind: ${doc.kind}`];
+    if (stemOf(file) !== doc.name) fm.push(`name: ${yamlStr(doc.name || '')}`);
     if (isFinite(doc.created) && doc.created !== null) fm.push(`created: ${new Date(doc.created).toISOString()}`);
     const prog = Object.entries(doc.progress || {}).filter(([, n]) => typeof n === 'number' && isFinite(n));
-    if (prog.length) fm.push('progress:', ...prog.map(([k, n]) => `  ${yq(k)}: ${n}`));
+    if (prog.length) fm.push('progress:', ...prog.map(([k, n]) => `  ${yamlStr(k)}: ${n}`));
     const folds = Object.keys(doc.folded || {}).filter((k) => doc.folded[k]);
-    if (folds.length) fm.push('folded:', ...folds.map((k) => `  - ${yq(k)}`));
-    if (doc.zoom) fm.push(`zoom: ${yq(doc.zoom)}`);
+    if (folds.length) fm.push('folded:', ...folds.map((k) => `  - ${yamlStr(k)}`));
+    if (doc.zoom) fm.push(`zoom: ${yamlStr(doc.zoom)}`);
     fm.push(...(doc.meta || []), '---');
     return fm.join('\n') + '\n' + textToBody(doc.text || '');
   }
@@ -730,16 +730,13 @@ Marketing and planning - 3
     Object.keys(d.folded || {}).filter((k) => d.folded[k]), d.zoom || null]);
   const samePage = (a, b) => pageKey(a) === pageKey(b);
 
-  // A stable id for a file that has none yet, so both views (and a relaunch) agree on it until it's written.
-  const fileId = (file) => { let h = 2166136261; for (const ch of String(file).toLowerCase()) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return 'f' + h.toString(36); };
-
   // ───────────────────────── Pages on disk ─────────────────────────
   // Native owns the folder and the bytes; this side owns the format, names and merging (docs/ARCHITECTURE.md).
-  const sent = new Map();      // page id → file + Markdown last handed to native (what's on disk, as far as we know)
+  const written = new Map();   // page id → its file name + Markdown as last written or read: what's on disk, as far as we know
   const typedAt = new Map();   // page id → last keystroke
   let removedFiles = [];       // files of deleted pages, to move to the Trash on the next save
   const onDiskNow = () => isNative && S.onDisk;
-  const eqFile = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+  const sameFile = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
   // File names for every page: a page keeps its file while the name still fits it, others get the next free name.
   function planFiles() {
@@ -753,11 +750,12 @@ Marketing and planning - 3
     });
     return plan;
   }
-  const sigOf = (d, file) => file + '\n' + toMarkdown(d, file);
-  // What's on disk now matches these pages: don't write them until they change.
-  function primeSent(ids) {
+  const fileText = (d, file) => file + '\n' + toMarkdown(d, file);
+  // These pages match their files: nothing to write until they change. A page whose name no longer fits its file
+  // isn't marked, so the next save renames it.
+  function markWritten(docs) {
     const plan = planFiles();
-    S.docs.forEach((d) => { if ((!ids || ids.has(d.id)) && plan.get(d.id) === d.file) sent.set(d.id, sigOf(d, d.file)); });
+    docs.forEach((d) => { if (d.file && plan.get(d.id) === d.file) written.set(d.id, fileText(d, d.file)); });
   }
   // The pages that changed since they were last written, and files to trash. Marks the written ones unsynced
   // until native confirms (Tempo.disk → wrote), so a failed write is never lost on the next launch.
@@ -765,10 +763,10 @@ Marketing and planning - 3
     if (!onDiskNow()) return {};
     const plan = planFiles(), pages = [];
     S.docs.forEach((d) => {
-      const file = plan.get(d.id), sig = sigOf(d, file);
-      if (sent.get(d.id) === sig) return;
-      sent.set(d.id, sig);
-      pages.push({ id: d.id, file, prev: d.file, md: sig.slice(file.length + 1) });
+      const file = plan.get(d.id), now = fileText(d, file);
+      if (written.get(d.id) === now) return;
+      written.set(d.id, now);
+      pages.push({ id: d.id, file, prev: d.file, md: now.slice(file.length + 1) });
       if (!S.unsynced.includes(d.id)) S.unsynced.push(d.id);
     });
     const removed = removedFiles; removedFiles = [];
@@ -776,14 +774,15 @@ Marketing and planning - 3
   }
   function forgetFile(d, trash) {
     if (!d) return;
-    sent.delete(d.id);
+    written.delete(d.id);
     S.unsynced = S.unsynced.filter((x) => x !== d.id);
     if (trash && onDiskNow() && d.file) removedFiles.push({ id: d.id, file: d.file });
   }
   const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
   function newDocFrom(p, file) {
     const taken = (id) => !id || S.docs.some((d) => d.id === id);
-    const id = !taken(p.id) ? p.id : file && !taken(fileId(file)) ? fileId(file) : uid();
+    // A file with no id yet is matched by its name until the main window writes one into it.
+    const id = taken(p.id) ? uid() : p.id;
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null };
   }
   // After the pages changed underneath: keep `current` and the timer pointing at pages that exist.
@@ -812,10 +811,10 @@ Marketing and planning - 3
     const unsynced = new Set(S.unsynced), seen = new Set(), clean = new Set(), fresh = [];
     const parsed = files.map((f) => ({ f, p: f.pending ? null : fromMarkdown(f.md, f.file) }));
     // A page's own file claims its id first, so a Finder copy ("Name copy.md") becomes a page of its own.
-    const owns = ({ f, p }) => p && p.id && eqFile((docById(p.id) || {}).file, f.file);
+    const owns = ({ f, p }) => p && p.id && sameFile((docById(p.id) || {}).file, f.file);
     [...parsed.filter(owns), ...parsed.filter((x) => !owns(x))].forEach(({ f, p }) => {
-      if (!p) { const d = S.docs.find((x) => eqFile(x.file, f.file)); if (d) { seen.add(d.id); clean.add(d.id); } return; }
-      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && eqFile(x.file, f.file)) || null;
+      if (!p) { const d = S.docs.find((x) => sameFile(x.file, f.file)); if (d) { seen.add(d.id); clean.add(d.id); } return; }
+      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && sameFile(x.file, f.file)) || null;
       if (d) {
         seen.add(d.id);
         if (unsynced.has(d.id)) return; // written here last, never confirmed: this copy is newer
@@ -833,9 +832,9 @@ Marketing and planning - 3
     else S.docs = S.docs.filter(keep);
     S.docs.push(...fresh);
     settleDocs();
-    sent.clear();
+    written.clear();
     // The menu bar panel never writes what it found on disk; the main window does (one writer, no races).
-    primeSent(PRIMARY ? clean : null);
+    markWritten(PRIMARY ? S.docs.filter((d) => clean.has(d.id)) : S.docs);
   }
 
   // Files changed or removed outside Tempo, while it runs.
@@ -847,18 +846,18 @@ Marketing and planning - 3
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
     (changed || []).forEach((f) => {
       const p = fromMarkdown(f.md, f.file);
-      let d = p.id ? docById(p.id) : S.docs.find((x) => eqFile(x.file, f.file)) || null;
-      if (d && p.id && d.file && !eqFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
+      let d = p.id ? docById(p.id) : S.docs.find((x) => sameFile(x.file, f.file)) || null;
+      if (d && p.id && d.file && !sameFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
       touched = true;
       // Changed elsewhere while you're typing in it: both versions are new. Yours stays (and is written back);
       // theirs becomes a page of its own, so nothing is lost and nothing moves under your caret.
       if (d && Date.now() - (typedAt.get(d.id) || 0) < 2000) {
         if (d.text === p.text) return;
-        sent.delete(d.id);
+        written.delete(d.id);
         S.docs.push({ ...newDocFrom(p, null), id: uid(), name: `${docName(d)} (edited elsewhere)` });
         return;
       }
-      if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) primeOne(nd); return; }
+      if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) markWritten([nd]); return; }
       const before = d.text;
       // Only the text changed (the usual outside edit): carry pomodoros and folds along with renamed lines.
       const sameMeta = JSON.stringify([d.progress, d.folded, d.zoom || null]) === JSON.stringify([p.progress, p.folded, p.zoom]);
@@ -867,11 +866,11 @@ Marketing and planning - 3
       d.file = f.file;
       S.unsynced = S.unsynced.filter((x) => x !== d.id);
       // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
-      if (p.tempo && samePage(d, { ...p, id: d.id })) primeOne(d); else sent.delete(d.id);
+      if (p.tempo && samePage(d, { ...p, id: d.id })) markWritten([d]); else written.delete(d.id);
       if (S.run && S.run.docId === d.id && before !== d.text) scheduleRunSync();
     });
     (removed || []).forEach((file) => {
-      const i = S.docs.findIndex((d) => eqFile(d.file, file));
+      const i = S.docs.findIndex((d) => sameFile(d.file, file));
       if (i < 0 || S.unsynced.includes(S.docs[i].id)) return;
       touched = true; forgetFile(S.docs[i], false);
       S.docs.splice(i, 1);
@@ -880,8 +879,6 @@ Marketing and planning - 3
     settleDocs();
     save(); syncNative(); renderAll();
   }
-  // Mark one page as matching its file (only if its name still fits it, else it needs a rename write).
-  function primeOne(d) { const f = planFiles().get(d.id); if (f === d.file) sent.set(d.id, sigOf(d, f)); }
 
   // Before the switch: write every page, check each reads back identically, and only then let the files lead.
   let diskNote = '';
@@ -915,7 +912,7 @@ Marketing and planning - 3
       if (d.file !== file) { d.file = file; dirtyNow = true; }
       if (S.unsynced.includes(id)) { S.unsynced = S.unsynced.filter((x) => x !== id); dirtyNow = true; }
     });
-    (m.failed || []).forEach((id) => sent.delete(id)); // tried again on the next save; still unsynced meanwhile
+    (m.failed || []).forEach((id) => written.delete(id)); // tried again on the next save; still unsynced meanwhile
     if (m.switched) { S.folder = m.folder || null; S.docs.forEach((d) => { d.file = null; }); S.unsynced = []; dirtyNow = true; }
     if (m.files && (m.switched || m.migrated === true || m.full)) { mergeDisk(m.files); dirtyNow = true; }
     if (m.changed || m.removed) applyDisk(m.changed, m.removed);
@@ -941,39 +938,17 @@ Marketing and planning - 3
   function exportPage(d) {
     if (!d) return;
     const name = exportName(d), md = toMarkdown(d, name);
-    if (isNative) native({ type: 'export', name, md }); else download(name, new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+    if (isNative) native({ type: 'export', name, md }); else download(name, mdBlob(md));
   }
   function exportAll() {
     const plan = planFiles(), files = S.docs.map((d) => ({ name: plan.get(d.id), md: toMarkdown(d, plan.get(d.id)) }));
     if (isNative) native({ type: 'exportAll', files });
-    else download(`Tempo pages ${new Date().toISOString().slice(0, 10)}.zip`, zipFiles(files));
+    else files.forEach((f, i) => setTimeout(() => download(f.name, mdBlob(f.md)), i * 250)); // a browser saves them one by one
   }
+  const mdBlob = (md) => new Blob([md], { type: 'text/markdown;charset=utf-8' });
   function download(name, blob) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }
-  // A plain (stored, uncompressed) zip, so Export all works in a browser without a library.
-  function zipFiles(files) {
-    const enc = new TextEncoder(), parts = [], central = [];
-    const crcT = zipFiles.t || (zipFiles.t = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }));
-    const crc = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-    const now = new Date(), dt = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(), tm = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
-    let off = 0;
-    files.forEach(({ name, md }) => {
-      const nm = enc.encode(name), data = enc.encode(md), c = crc(data);
-      const h = new DataView(new ArrayBuffer(30));
-      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]]
-        .forEach(([o, v, n]) => (n === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true)));
-      const ce = new DataView(new ArrayBuffer(46));
-      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]
-        .forEach(([o, v, n]) => (n === 4 ? ce.setUint32(o, v, true) : ce.setUint16(o, v, true)));
-      parts.push(h, nm, data); central.push(ce, nm);
-      off += 30 + nm.length + data.length;
-    });
-    const size = central.reduce((s, x) => s + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
-    [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, off, 4], [20, 0, 2]]
-      .forEach(([o, v, n]) => (n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true)));
-    return new Blob([...parts, ...central, end], { type: 'application/zip' });
   }
   // Browser import: a file picker; the Mac app uses its own open panel (File → Import Markdown…).
   function pickImport() {
@@ -1364,7 +1339,7 @@ Marketing and planning - 3
     const wasRun = !!S.run;
     S = migrate(s);
     // The other view wrote these pages (or will); only what changes here from now on is ours to write.
-    sent.clear(); primeSent(null);
+    written.clear(); markWritten(S.docs);
     // The editor you're typing in wins (its full page text, not just the visible part).
     if (focusedEd && focusedEd.lastFull != null) { const d = docById(focusedEd.docId); if (d && d.text !== focusedEd.lastFull) { d.text = focusedEd.lastFull; save(); } }
     if (S.run && S.run.kind === 'plan' && !S.run.items.length) syncRunFromDoc();
@@ -1610,7 +1585,7 @@ Marketing and planning - 3
         let at = null;
         if (keepCaret && ed.view && !ed.view.empty) {
           const k = lineOf(ta.selectionStart), f = ed.view.vis[k];
-          at = { f, col: v2p(rawLine(ed.view, f), ed.view.base, ta.selectionStart - lineStart(k)) };
+          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, ta.selectionStart - lineStart(k)) };
         }
         ed.view = projectView(d); ed.lastFull = d.text;
         const v = ed.view.lines.join('\n');
@@ -1634,7 +1609,7 @@ Marketing and planning - 3
       const v = ed.view; if (v.empty) return ta.setSelectionRange(0, 0);
       let k = 0; v.vis.forEach((x, i) => { if (x <= f) k = i; });
       const s = lineStart(k), len = v.lines[k].length;
-      const c = v.vis[k] === f ? Math.max(0, Math.min(len, p2v(rawLine(v, f), v.base, col))) : len;
+      const c = v.vis[k] === f ? Math.max(0, Math.min(len, toViewCol(rawLine(v, f), v.base, col))) : len;
       ta.setSelectionRange(s + c, s + c);
     }
 
@@ -1820,14 +1795,14 @@ Marketing and planning - 3
       const ins = nt.slice(a, nt.length - b);
       if (ins) insert(ins); else if (a < old.length - b) document.execCommand('delete');
       if (pending) { ta.value = nt; ta.dispatchEvent(new Event('input')); }
-      const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, nv.vis[k] === f ? p2v(raws[f] || '', nv.base, col) : Infinity)); };
+      const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, nv.vis[k] === f ? toViewCol(raws[f] || '', nv.base, col) : Infinity)); };
       const s0 = pos(sel.f0, sel.c0), s1 = sel.f1 == null ? s0 : pos(sel.f1, sel.c1);
       ta.setSelectionRange(s0, s1);
       markCaret(); scheduleCaret();
     }
     const selFull = () => {
       const v = ed.view, a = lineOf(ta.selectionStart), b = lineOf(ta.selectionEnd);
-      return { fa: v.vis[a], ca: v2p(rawLine(v, v.vis[a]), v.base, ta.selectionStart - lineStart(a)), fb: v.vis[b], cb: v2p(rawLine(v, v.vis[b]), v.base, ta.selectionEnd - lineStart(b)) };
+      return { fa: v.vis[a], ca: toPageCol(rawLine(v, v.vis[a]), v.base, ta.selectionStart - lineStart(a)), fb: v.vis[b], cb: toPageCol(rawLine(v, v.vis[b]), v.base, ta.selectionEnd - lineStart(b)) };
     };
     // Tab / ⇧Tab: the line and everything under it.
     function indentOp(dir, stripSep) {
