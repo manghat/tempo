@@ -150,6 +150,12 @@
         <label class="set-row"><span>Volume</span><input type="range" class="range" id="sVol" min="0" max="100" step="1"></label>
         <label class="set-row"><span><span>Gentle heads-up</span><div class="set-sub">A soft tone one minute before a block ends</div></span><input type="checkbox" class="switch" id="sWarn"></label>
       </div>
+      <div class="set-group">
+        <div class="set-label">Pages</div>
+        <div class="set-row native-only"><span class="set-grow"><span>Saved as Markdown files in</span><div class="set-sub set-path" id="pgFolder"></div></span><span class="set-btns"><button type="button" class="secondary small" id="pgReveal">Show in Finder</button><button type="button" class="secondary small" id="pgChange">Change…</button></span></div>
+        <div class="set-row browser-only"><span><span>Saved in this browser</span><div class="set-sub">Export them as Markdown to keep a copy.</div></span></div>
+        <div class="set-row"><span><span>Markdown files</span><div class="set-sub">Each imported file becomes a page.</div></span><span class="set-btns"><button type="button" class="secondary small" id="pgImport">Import…</button><button type="button" class="secondary small" id="pgExport">Export all…</button></span></div>
+      </div>
       <div class="set-group native-only">
         <div class="set-label">Updates</div>
         <div class="set-row"><span><span id="updTitle">Tempo</span><div class="set-sub" id="updSub"></div></span><button type="button" class="secondary small" id="updBtn">Check now</button></div>

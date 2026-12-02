@@ -41,7 +41,7 @@ Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
 
 Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
 
-**Your data** is one file: `~/Library/Application Support/Tempo/state.json`. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+**Your pages** are Markdown files, one per page, in `~/Documents/Tempo/` (Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Tempo straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
 ## What's in it
 
@@ -53,6 +53,7 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 - **Edit while it runs.** Press E in the timer (or edit from the page). Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
 - **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
 - **Menu bar.** The countdown sits in the menu bar in one of eight styles: Clock, Minutes, Pie, Bar, Dots, Moon, Words ("half left"), or Hidden. Click it or press ⌃⌥Space for a panel with the running block, pause and skip, and the same page to type on.
+- **Pages are Markdown files.** Each page is a `.md` file: tasks become checkboxes (`- [ ] Write - 20`), notes become list items, and logged pomodoros and folds sit in a small front matter block at the top. Check a box in another app and it's checked in Tempo. File → Import Markdown… (⌘O) or dropping files on the window adds them as pages; File → Export Page as Markdown… (⇧⌘E) and Export All Pages… share them. In a browser, pages stay in the browser and export downloads them.
 - **Mini timer.** ⇧⌘M shrinks the timer into a small window that floats above everything.
 - **Sound.** Four packs (Singing bowl, Kalimba, Glass, Tide) designed as gestures: entering focus falls and settles, leaving it rises and opens. Optional focus ambience (brown noise, rain, waves) fades in as a focus block starts and thins out over its last seconds. A soft heads-up one minute before a block ends.
 
