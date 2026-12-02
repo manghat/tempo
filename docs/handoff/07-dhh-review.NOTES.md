@@ -73,3 +73,11 @@ Left alone on purpose:
 - `rawLine` splitting the page per call (structural keys only, a few times per key press, not per keystroke);
 - `writePages` reading a file twice (a safety check before overwriting, on files of a few hundred bytes);
 - the O(branches × blocks) loops in `ledgerRows`/`lineMarks` (~0.1ms on the long page).
+
+## Round 3 (fresh read of the CSS, the Swift side, and the ledger again)
+
+1. **`.seg` in `styles.css`** only styled Settings → Size, which round 1 deleted. Dead. Delete it.
+2. **`ln-glow` is added to mirror lines and styled nowhere.** The glow you see is `.band.glow` in the bands layer. Delete the class (and the variable that fed it).
+3. **`webView(_:didFinish:)` was reformatted into three lines around one call.** Back to one.
+
+Nothing else. The Swift additions (`Pages on disk`, View menu, launch fade) read straight, and each guard protects a real case: another page's file, a non-Tempo file, a translocated app.

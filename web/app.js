@@ -1617,8 +1617,8 @@ Marketing and planning - 3
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
       patchMirror(v.lines.map((raw, k) => {
-        const f = v.empty ? -1 : v.vis[k], l = L[f];
-        return [`ln ${(f >= 0 && marks[f]) || ''}${l && glow.get(l.key) > now ? ' ln-glow' : ''}`, hlLine(raw, d.kind, est[f]) || '​'];
+        const f = v.empty ? -1 : v.vis[k];
+        return [`ln ${(f >= 0 && marks[f]) || ''}`, hlLine(raw, d.kind, est[f]) || '​'];
       }));
       host.classList.toggle('empty', !ta.value);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.

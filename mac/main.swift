@@ -359,9 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Web view plumbing
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { injectState(w); w.reload() }
-    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
-        pushUpdate(to: w)
-    }
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { pushUpdate(to: w) }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = action.request.url, url.scheme == "http" || url.scheme == "https" {
