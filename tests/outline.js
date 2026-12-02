@@ -255,6 +255,43 @@
       eq('progress into Q', d2.progress, { 'q › x': 2 });
     });
 
+    // Tags and links (docs/PRODUCT.md "Tags and links").
+    check('tags · #word is a tag, # word is a comment, tags nest with /', ({ eq }) => {
+      const d = doc('plan', 'Call Priya #work/clients - 30\n# later\n#idea one\n## heading\nIssue #12 - 5');
+      eq('types', L(d).map((l) => l.type), ['task', 'comment', 'note', 'comment', 'task']);
+      eq('tags', L(d).map((l) => l.tags), [['work/clients'], [], ['idea'], [], []]);
+      eq('task title drops the tag', L(d)[0].title, 'Call Priya');
+      eq('key keeps the whole name', L(d)[0].key, 'call priya #work/clients');
+    });
+    check('tags · filtering keeps a tagged line, what it sits under and what sits under it', ({ eq }) => {
+      const d = doc('project', 'A\n  b #x - 1\n    c - 1\n  d - 1\nE - 1');
+      eq('lit', [...T.litLines(L(d), 'x')].sort(), [0, 1, 2]);
+      eq('parent tag covers children', [...T.litLines(L(doc('plan', 'a #w/c - 5\nb #w - 5\nc - 5')), 'w')].sort(), [0, 1]);
+    });
+    check('links · [[Page]], [[Page › Line]], [[Line]] and a missing page', ({ eq }) => {
+      const S = T.state(), keep = S.docs;
+      const a = doc('plan', 'Work - 20\n  see [[Launch › Pricing]]'), b = doc('project', 'Pricing #work - 2\n  tiers\nSee [[Today]] and [[Nope]]');
+      a.name = 'Today'; b.name = 'Launch';
+      S.docs = [a, b];
+      try {
+        const r = (t, from) => { const x = T.resolveLink(t, from); return x && [x.doc.name, x.line ? x.line.title : null]; };
+        eq('page', r('launch'), ['Launch', null]);
+        eq('line in page', r('Launch › Pricing'), ['Launch', 'Pricing']);
+        eq('line on the same page', r('tiers', b), ['Launch', 'Tiers']);
+        eq('missing', r('Nope'), null);
+        eq('backlinks', T.backlinks(b).map((x) => [x.doc.name, x.target && x.target.title]), [['Today', 'Pricing']]);
+        eq('link text', T.linkTextFor(b, L(b)[0], a), 'Launch › Pricing');
+        eq('title shows the link text', L(a)[1].title, 'See Pricing');
+      } finally { S.docs = keep; }
+    });
+    check('links · ⌘-click finds the link, address or tag under the caret', ({ eq }) => {
+      const t = 'See [[Launch]] or [doc](https://x.co) #work';
+      eq('wiki', T.tokenAt(t, 7).value, 'Launch');
+      eq('markdown link', T.tokenAt(t, 21).value, 'https://x.co');
+      eq('tag', T.tokenAt(t, 40).value, 'work');
+      eq('plain text', T.tokenAt(t, 1), null);
+    });
+
     done(results);
   });
 

@@ -33,7 +33,8 @@
   const TAIL_RE = new RegExp(`^(.*?)(\\d+(?:\\.\\d+)?\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu');
   const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"')]+[^\s<>"').,;:!?]/gi;
   const DONE_RE = /^(?:✓|✔|\[x\])\s*/i;
-  const isComment = (t) => /^(#|\/\/)/.test(t);
+  // `#` then a letter is a tag, not a comment (same rule as web/app.js).
+  const isComment = (t) => /^(#(?!\p{L})|\/\/)/u.test(t);
   const isQuestion = (t) => /^\?/.test(t);
   const indentOf = (raw) => { let c = 0; for (const ch of raw) { if (ch === ' ') c++; else if (ch === '\t') c += 2; else break; } return c; };
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);

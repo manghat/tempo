@@ -147,5 +147,5 @@ The point of depth isn't tidiness. It's to get from "I should launch the website
 
 ## Not doing (yet)
 
-- Mirrors/links between pages, tags, search. Dynalist has them; Tempo's job is the next 25 minutes.
+- Mirrors and search. (Links and tags were built in Dec 2026 at the owner's request: see `docs/PRODUCT.md`, "Tags and links".)
 - Writing ✓ into the text automatically when a plan's timer passes a block. Plans are re-run daily; run state stays separate.

@@ -81,7 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var ambStopWork: DispatchWorkItem?
     var ambPreviewUntil = Date.distantPast
 
-    let bg = NSColor(srgbRed: 14/255, green: 13/255, blue: 12/255, alpha: 1)
+    // The page's --bg in each theme (web/styles.css), so the window never shows a different colour behind the page.
+    let bg = NSColor(name: "TempoBackground") { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(srgbRed: 250/255, green: 247/255, blue: 242/255, alpha: 1)
+            : NSColor(srgbRed: 14/255, green: 13/255, blue: 12/255, alpha: 1)
+    }
+    var theme = "dark" // "system" | "light" | "dark" (Settings → Theme); dark until the page says otherwise
+    var appearanceObs: NSKeyValueObservation?
     lazy var webDir: URL = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
     lazy var stateURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -93,8 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.appearance = NSAppearance(named: .darkAqua)
         latestState = try? String(contentsOf: stateURL, encoding: .utf8)
+        // Start in the saved theme, so the page's "system" check (prefers-color-scheme) is right on first paint.
+        if let s = latestState?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: s) as? [String: Any],
+           let t = (o["settings"] as? [String: Any])?["theme"] as? String { theme = t }
+        NSApp.appearance = appearance(for: theme)
         setupPages()
         buildMainMenu()
         buildWindow()
@@ -204,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window.contentView = webView
         window.center()
         window.setFrameAutosaveName("TempoMainWindow")
+        refreshBackground()
     }
 
     func buildMainMenu() {
@@ -285,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         popover.contentViewController = vc
         popover.behavior = .transient
         popover.animates = true
-        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.appearance = appearance(for: theme)
         popover.contentSize = NSSize(width: 360, height: 560)
         refreshStatus()
     }
@@ -329,6 +340,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuNewProject() { showWindow(); send("newProject") }
     @objc func openSettings() { showWindow(); send("settings") }
     func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+
+    // MARK: Theme
+
+    // nil follows macOS; the web views' prefers-color-scheme follows this, which the page uses for "system".
+    func appearance(for t: String) -> NSAppearance? {
+        switch t {
+        case "system": return nil
+        case "light": return NSAppearance(named: .aqua)
+        default: return NSAppearance(named: .darkAqua)
+        }
+    }
+
+    func applyTheme(_ t: String) {
+        theme = t
+        let a = appearance(for: t)
+        if NSApp.appearance != a { NSApp.appearance = a }
+        popover?.appearance = a
+        refreshBackground()
+        // In "system", macOS can switch under us; the window's colour is dynamic, the web view's backdrop isn't.
+        if appearanceObs == nil {
+            appearanceObs = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.refreshBackground() }
+            }
+        }
+    }
+
+    func refreshBackground() {
+        guard window != nil else { return }
+        window.backgroundColor = bg
+        if #available(macOS 12.0, *) {
+            var c = bg
+            window.effectiveAppearance.performAsCurrentDrawingAppearance { c = bg.usingColorSpace(.sRGB) ?? bg }
+            webView.underPageBackgroundColor = c
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -413,6 +459,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if message.webView !== popWeb, let z = body["level"] as? Double { zoomLevel = CGFloat(min(max(z, 0.5), 2)); applyZoom() }
         case "openURL":
             if let u = body["url"] as? String, let url = URL(string: u), ["http", "https"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+        case "theme":
+            if let t = body["theme"] as? String { applyTheme(t) }
         case "quit":
             NSApp.terminate(nil)
         case "update":

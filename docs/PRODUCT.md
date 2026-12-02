@@ -20,7 +20,7 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - A task needs a separator (`Task - 20`, `Task: 20`) **or** an explicit unit (`Task 20m`). So "read chapter 5" stays a note.
 - Plan: number = minutes; `h` hours, `p` pomodoros. Words like break/lunch/walk/coffee make a rest block.
 - Project: number = pomodoros, not minutes; `90m`/`2h` get converted and rounded.
-- `(note)` in brackets adds detail to a task; `#` starts a comment.
+- `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `#` straight before a letter is a tag (see "Tags and links").
 - **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it counts the larger of its own number and what its steps add up to (see Roll-up below). Steps run; branches don't.
 - `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
 - The two modes intentionally differ in what the number means; the UI says so under the title ("numbers are minutes" / "numbers are pomodoros") and in the `?` guide.
@@ -74,7 +74,22 @@ The owner asked: "We should be able to export and import as markdown files (and 
 - **Type is a setting** (Settings → Type): Mono (JetBrains Mono, the font Rex draws with; the default), Allo (allo.joshpuckett.me, with weight and roundness sliders) and System (SF), plus weight. All fonts are bundled in `web/fonts/` with their OFL licences; nothing is fetched.
 - **The caret is drawn**, Rex-style: a block over the character by default (Ghostty's default, which Rex uses), with the letter shown in the background colour; Settings → Type → Cursor also offers hollow, bar and underline (owner's call). Solid while typing, blinking calmly once you pause. The native caret returns only while composing (IME, dictation).
 - **Indentation has a fixed width**: one level is about 1.6× the text size in every font (the editor shows leading spaces as tabs; the page still stores two spaces per level).
-- **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it. (A separate text-size setting was cut in the Dec 2026 review: it was a second knob for the same thing.)
+- **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it. (A separate text-size setting was cut in the Dec 2026 review: it was a second knob for the same thing; the owner confirmed again in Dec 2026 not to bring it back.)
+- **Theme** (Settings → Theme, Dec 2026): System, Light, Dark. Dark stays the default. Light is warm paper (`#faf7f2`), not stark white; accent fills stay bright and accent *text* uses darker inks so it reads on paper. System follows macOS live.
+- **Line spacing** (Compact / Regular / Airy: 0.86×, 1×, 1.18× the line height) and **letter spacing** (−0.04em to +0.10em) under Settings → Type, so the page can be tuned "until it feels like yours" (owner's words).
+
+## Tags and links (built, Dec 2026)
+The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready to browse) and "wiki links … exactly like Dynalist, so notes become a web you can walk through". This reverses the earlier "Not doing: links, tags" line in `docs/OUTLINE.md`. Decisions (owner's picks where noted):
+- **`#word` is a tag anywhere in a line** (owner's pick); the line stays a task or note. A `#` before a space, digit or another `#` is still a comment, which matches Markdown headings. `Issue #12` isn't a tag. A task's name in the timer and dock drops its tags; the text and the line's key keep them.
+- **Browse both ways** (owner: "both"): the sidebar lists every tag, nested by `/` with counts; clicking one shows every tagged line across pages (sub-tags as chips), and clicking a line opens its page filtered to that tag with the line glowing. In the text, ⌘-click a tag (or the chip under the caret) filters the page: tagged lines, what they sit under and what's under them stay lit, the rest dims. A bar above the page offers *Every page* and *Show everything*; Esc clears it. Filtering is view state for the session, never saved. A parent tag covers its children.
+- **`[[Page]]` links a page, `[[Page › Line]]` a line in it, `[[Line]]` a line on the same page** (owner's pick: pages and lines). Names match ignoring case, tags and spacing. Opening a line link zooms into it, like following a Dynalist item link. A link to a page that doesn't exist is drawn dashed and makes the page when opened (as a project, or a plan if the link is in a plan).
+- **Web links**: bare addresses and `[label](https://…)`; ⌘-click opens them in the browser.
+- **Opening**: ⌘-click, or the small chip that appears under the caret when it's inside a link or tag (the textarea can't take plain clicks on links without breaking editing).
+- **Typing `[[`** suggests pages and lines (Enter/Tab picks, Esc closes) and offers *New page "…"*; it inserts the shortest text that still finds the line. **Typing `#`** suggests tags in use.
+- **Backlinks**: under each page, *Linked from N places* lists lines on other pages that link to it or into it.
+- Files stay plain Markdown: `[[…]]` and `#tags` are what Obsidian and others use too.
+
+Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); no search; tags in the menu bar panel only filter (the tag list is in the main window).
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
