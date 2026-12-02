@@ -81,3 +81,7 @@ Left alone on purpose:
 3. **`webView(_:didFinish:)` was reformatted into three lines around one call.** Back to one.
 
 Nothing else. The Swift additions (`Pages on disk`, View menu, launch fade) read straight, and each guard protects a real case: another page's file, a non-Tempo file, a translocated app.
+
+## Round 4 (fresh read of everything again)
+
+Nothing worth changing. Every function and constant is used, there are no debug leftovers, and no comment contradicts its code. The remaining long functions (`ledgerRows`, `paint`, `applyDisk`) are long because they do one real job, not because they're wrapped in extra machinery. The review stops here: four rounds.
