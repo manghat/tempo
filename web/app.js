@@ -36,7 +36,7 @@ Marketing and planning - 3
     sound: 'bowl', ambience: 'off', volume: 70, warn: true,
     barStyle: 'clock', barTitle: false, guide: false, autoUpdate: true,
     // Type (Settings → Type) and the main window's zoom (View → Zoom, ⌘+ / ⌘- / ⌘0).
-    font: 'mono', edWeight: 400, alloRound: 50, zoom: 1,
+    font: 'mono', edWeight: 400, alloRound: 50, zoom: 1, caret: 'block',
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
@@ -168,7 +168,18 @@ Marketing and planning - 3
   const TAIL_RE = new RegExp(`^(.*?)(\\d+(?:\\.\\d+)?\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu');
   const BULLET_RE = /^\s*(?:[-*•]|\d+[.)])\s+/;
   const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"')]+[^\s<>"').,;:!?]/gi;
-  const isComment = (t) => /^(#|\/\/)/.test(t);
+  // `#` then a letter is a tag (#work/clients nests under #work); `#` then anything else (`# later`, `##`) is a comment.
+  const isComment = (t) => /^(#(?!\p{L})|\/\/)/u.test(t);
+  const TAG_RE = /(^|[\s(])#(\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu;
+  // [[Page]] or [[Page › Line]] links one page to another (docs/PRODUCT.md, "Tags and links"); [label](https://…) links to the web.
+  const WIKI_RE = /\[\[([^[\]\n]+?)\]\]/g;
+  const MDLINK_RE = /\[([^[\]\n]+)\]\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi;
+  const LINK_SEP_RE = /\s*›\s*/;
+  const tagsOf = (t) => { const out = []; let m; TAG_RE.lastIndex = 0; while ((m = TAG_RE.exec(t))) out.push(m[2].toLowerCase()); return out; };
+  // A tag covers itself and everything nested under it: #work matches #work/clients.
+  const tagHas = (tags, tag) => !!tags && tags.some((x) => x === tag || x.startsWith(tag + '/'));
+  // How a line reads outside the editor (timer, breadcrumbs): links show their text, not their brackets.
+  const plainText = (s) => s.replace(WIKI_RE, (_, t) => t.split(LINK_SEP_RE).pop()).replace(MDLINK_RE, '$1');
   const isQuestion = (t) => /^\?/.test(t);
   function taskMatch(line) {
     const m = line.match(SEP_RE) || line.match(UNIT_RE);
@@ -192,18 +203,20 @@ Marketing and planning - 3
       const t = raw.trim();
       const l = { line: i, ind: t ? indentOf(raw) : -1, parent: -1, end: i, depth: 0, kids: false, own: false, done: false };
       if (!t) return Object.assign(l, { type: 'blank' });
-      if (isComment(t)) return Object.assign(l, { type: 'comment', name: t.toLowerCase(), title: t.replace(/^(#+|\/\/)\s*/, '') });
+      l.tags = tagsOf(t);
+      if (isComment(t)) return Object.assign(l, { type: 'comment', name: t.toLowerCase(), title: plainText(t.replace(/^(#+|\/\/)\s*/, '')) });
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
       const own = DONE_RE.test(t), line = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim();
       // A separator still waiting for its number ("Development - ") isn't part of the name.
       const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
-      Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(label) });
+      Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(plainText(label)) });
       const m = taskMatch(line);
       if (!m) return l;
       let name = m[1].trim(), note = '';
-      const pm = name.match(/^(.*?)\s*\((.*)\)\s*$/);
+      // "(note)" at the end is a detail, but not the address of a [label](link).
+      const pm = !/\]\([^)]*\)\s*$/.test(name) && name.match(/^(.*?)\s*\((.*)\)\s*$/);
       if (pm) { if (pm[1].trim()) { name = pm[1].trim(); note = pm[2].trim(); } else { name = pm[2].trim(); } }
-      const item = { type: 'task', title: cap(name), note, name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line), error: false };
+      const item = { type: 'task', title: cap(plainText(name)), note: plainText(note), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line), error: false };
       const n = parseFloat(m[2]); const u = (m[3] || '').toLowerCase();
       const isH = /^h/.test(u), isM = /^m/.test(u), isP = /^(p|🍅|x)/u.test(u);
       if (kind === 'plan') item.mins = Math.round((isH ? n * 60 : isP ? n * pomo : n) * 100) / 100;
@@ -239,12 +252,11 @@ Marketing and planning - 3
   const parse = (text, kind) => parseLines(text, kind).filter((x) => x.type === 'task');
 
   // The lines a branch covers: [from, to, root]. The whole page when key is null; null when the branch is gone.
-  // A branch starts half a line after its root, so a plan's unplanned time (at root + 0.5) is inside it.
   function scopeRange(L, key) {
     if (!key) return [0, L.length - 1];
     const r = L.findIndex((l) => l.type !== 'blank' && l.key === key);
     // Zoomed into a single step, that step is the whole branch.
-    return r < 0 ? null : [L[r].type === 'task' ? r : r + 0.5, L[r].end, r];
+    return r < 0 ? null : [L[r].type === 'task' ? r : r + 1, L[r].end, r];
   }
   const inRange = (rg, i) => !!rg && i >= rg[0] && i <= rg[1];
   // The branch a line sits in (its parent), for questions and nudges.
@@ -252,16 +264,16 @@ Marketing and planning - 3
 
   // ─── Roll-up (docs/OUTLINE.md, "Roll-up, case by case") ───
   // A parent's own number is its size until it's broken down: it counts the larger of its own number and its children.
-  // The part not broken down yet is its `gap` (shown as "unplanned"); children adding up to more is `over` (gold).
+  // The part not broken down yet is its `gap` (shown as "spare"); children adding up to more is `over` (gold).
+  // In a plan the spare time is only shown: the steps are what run, so a plan parent's size is its steps.
   // Every task and parent gets a node; the page itself is node -1, so the page total is what the top-level lines show.
   //   size     what it counts for: steps' estimate, or max(own number, children) for a parent
   //   kids     what its children add up to (plus pomodoros logged on it before it was split)
   //   gap/over own number minus kids / kids minus own number (0 when it has no number of its own)
-  //   gaps     unplanned amount still open anywhere in it (its own gap and its children's)
+  //   gaps     spare amount still open anywhere in it (its own gap and its children's)
   //   counted  progress (project): full steps, capped dots, everything when checked off. logged: dots, uncapped
-  //   mins     minutes still to run (plan), including unplanned time, which a plan runs as a block
-  //   open     open steps plus open gaps; 0 means done. steps / openSteps: steps under it (runnable ones)
-  const REST = ' › …'; // key of a branch's unplanned time when a plan runs it
+  //   mins     minutes still to run (plan)
+  //   open     open steps, plus open gaps in a project; 0 means done. steps / openSteps: steps under it (runnable ones)
   // Memoised like parseLines: one paint asks for it from half a dozen places. Read-only for callers.
   const rollMemo = new WeakMap();
   const blankNode = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1 });
@@ -286,11 +298,11 @@ Marketing and planning - 3
         const pre = plan ? 0 : prog[l.key] || 0;
         g.kids += pre; g.logged += pre; g.counted += pre;
         g.budget = l.budget || 0;
-        g.size = Math.max(g.budget, g.kids);
+        g.size = plan ? g.kids : Math.max(g.budget, g.kids);
         g.gap = Math.max(0, g.budget - g.kids);
         g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
         if (l.done) { g.counted = plan ? 0 : g.size; g.open = g.openSteps = g.mins = g.gaps = 0; g.first = -1; }
-        else if (g.gap) { g.open++; g.gaps += g.gap; if (plan) g.mins += g.gap; }
+        else if (g.gap) { g.gaps += g.gap; if (!plan) g.open++; }
       }
       const p = get(l.parent);
       p.kids += g.size; p.counted += g.counted; p.logged += g.logged; p.mins += g.mins; p.gaps += g.gaps;
@@ -400,37 +412,20 @@ Marketing and planning - 3
         if (r.taskKey === o.key) { r.taskKey = n.key; r.title = n.title; r.note = n.note || ''; }
         if (r.lastKey === o.key) r.lastKey = n.key;
         if (r.curKey === o.key) r.curKey = n.key;
-        if (r.curKey === o.key + REST) r.curKey = n.key + REST;
         if (r.scope === o.key) r.scope = n.key;
-        if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; else if (it.key === o.key + REST) it.key = n.key + REST; });
+        if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });
       }
     });
     if (doc.zoom && !newKeys.has(doc.zoom)) doc.zoom = null;
   }
 
   // Runnable steps of a plan (in reading order, depth first), as the timer will walk them.
-  // A branch whose own number is more than its steps add up to keeps that time: the rest runs as one block
-  // named after the branch, after its last step (`rest: true`, `line` = the branch's line + 0.5).
+  // A parent's spare time (its own number past its steps) is shown, never run.
   function planSnapshot(doc, scope) {
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
-    const R = rollup(doc, L), ending = new Map(), items = [];
-    L.forEach((l) => {
-      if (l.type !== 'group' || l.done || !R.get(l.line).gap || !inRange(rg, l.line + 0.5)) return;
-      if (!ending.has(l.end)) ending.set(l.end, []);
-      ending.get(l.end).push(l);
-    });
     const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0; // the path keeps the zoomed branch's own name
-    L.forEach((l) => {
-      if (l.type === 'task' && !l.done && inRange(rg, l.line)) {
-        const { key, title, note, mins, isBreak, line, path, parent } = l;
-        items.push({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent });
-      }
-      // Inner branches end before the ones around them.
-      (ending.get(l.line) || []).sort((a, b) => b.depth - a.depth).forEach((g) => {
-        const gap = R.get(g.line).gap;
-        items.push({ key: g.key + REST, title: g.title, note: `The rest of the ${fmtDur(g.budget)} you set aside. Not split into steps yet.`, mins: gap, isBreak: !!g.isBreak, line: g.line + 0.5, path: g.path.slice(cut), rest: true, up: g.line });
-      });
-    });
+    const items = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line))
+      .map(({ key, title, note, mins, isBreak, line, path, parent }) => ({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent }));
     // `ends`: the branches inside the run that this block finishes, outermost first.
     const last = new Map(), mine = (a) => a >= 0 && (rg[2] == null || a > rg[2]);
     items.forEach((x, i) => { for (let a = x.up; mine(a); a = L[a].parent) last.set(a, i); });
@@ -510,6 +505,13 @@ Marketing and planning - 3
 
   // ───────────────────────── Syntax colour ─────────────────────────
   const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
+  const unesc = (h) => h.replace(/&(amp|lt|gt|quot|#39);/g, (_, c) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[c]));
+  // Links, web addresses and tags in escaped text. Colour and underline only, so the mirror keeps the textarea's widths.
+  // A link to a page that doesn't exist yet is drawn dashed: opening it makes the page.
+  const decorate = (html) => linkify(html
+    .replace(WIKI_RE, (m, t) => `<span class="hl-wiki${resolveLink(unesc(t)) ? '' : ' missing'}">${m}</span>`)
+    .replace(MDLINK_RE, (m, a, u) => `<span class="hl-mdl">[<span class="hl-link">${a}</span>](<span class="hl-url">${u}</span>)</span>`))
+    .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag">#${t}</span>`);
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column. Colour and underline only: widths must match the textarea.
   function hlLine(raw, kind, estimate) {
@@ -517,24 +519,27 @@ Marketing and planning - 3
     if (!t) return esc(raw);
     const dm = !isComment(t) && !isQuestion(t) && raw.match(/^([ \t]*)(✓|✔|\[x\])(\s*)/i);
     if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind, estimate)}</span>`;
-    if (isComment(t)) return `<span class="hl-comment">${linkify(esc(raw))}</span>`;
+    if (isComment(t)) return `<span class="hl-comment">${decorate(esc(raw))}</span>`;
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
-    if (!m || !m[1].trim()) return `<span class="hl-note">${linkify(esc(raw))}</span>`;
+    if (!m || !m[1].trim()) return `<span class="hl-note">${decorate(esc(raw))}</span>`;
     const cls = kind === 'plan' && BREAK_RE.test(raw) ? 'hl-break' : 'hl-task';
-    const pre = linkify(esc(m[1]))
+    const pre = decorate(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
     return `<span class="${cls}">${pre}<span class="hl-num${est}">${esc(m[2])}</span></span>`;
   }
-  // The URL under a text offset, for ⌘-click.
-  function urlAt(text, pos) {
-    const ls = text.lastIndexOf('\n', pos - 1) + 1, le = text.indexOf('\n', pos), line = text.slice(ls, le < 0 ? undefined : le);
-    let m; URL_RE.lastIndex = 0;
-    while ((m = URL_RE.exec(line))) { if (pos - ls >= m.index && pos - ls <= m.index + m[0].length) return /^www\./i.test(m[0]) ? 'https://' + m[0] : m[0]; }
-    return null;
+  // The link or tag under a text offset (for ⌘-click and the "open" chip): { kind: wiki|url|tag, value, start, end }.
+  function tokenAt(text, pos) {
+    const ls = text.lastIndexOf('\n', pos - 1) + 1, le = text.indexOf('\n', pos), line = text.slice(ls, le < 0 ? undefined : le), c = pos - ls;
+    const scan = (re, fn) => { let m; re.lastIndex = 0; while ((m = re.exec(line))) { const t = fn(m); if (c >= t.start && c <= t.end) return { ...t, start: ls + t.start, end: ls + t.end }; } return null; };
+    const web = (u) => (/^www\./i.test(u) ? 'https://' + u : u);
+    return scan(WIKI_RE, (m) => ({ kind: 'wiki', value: m[1].trim(), start: m.index, end: m.index + m[0].length }))
+      || scan(MDLINK_RE, (m) => ({ kind: 'url', value: web(m[2]), start: m.index, end: m.index + m[0].length }))
+      || scan(URL_RE, (m) => ({ kind: 'url', value: web(m[0]), start: m.index, end: m.index + m[0].length }))
+      || scan(TAG_RE, (m) => ({ kind: 'tag', value: m[2].toLowerCase(), start: m.index + m[1].length, end: m.index + m[0].length }));
   }
   function openURL(u) { if (isNative) native({ type: 'openURL', url: u }); else window.open(u, '_blank', 'noopener'); }
 
@@ -546,6 +551,7 @@ Marketing and planning - 3
 
   function select(id) {
     if (!docById(id)) return;
+    tagView = null; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
     S.current = id; save(); renderAll();
   }
   function newDoc(kind) {
@@ -574,6 +580,105 @@ Marketing and planning - 3
     renderAll();
   }
 
+  // ───────────────────────── Links and tags ─────────────────────────
+  // [[Page]] opens a page, [[Page › Line]] opens that line (zoomed, like a Dynalist link), [[Line]] a line on the same
+  // page. Names match ignoring case, tags and spacing. A link to nothing makes the page when you open it.
+  const norm = (s) => plainText(String(s || '')).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim();
+  const linkable = (l) => l && l.type !== 'blank' && l.type !== 'q' && !!l.title;
+  function findLine(d, segs) {
+    const L = parseLines(d.text, d.kind);
+    let p = -1, hit = null;
+    for (const s of segs) { hit = L.find((l) => l.parent === p && linkable(l) && norm(l.title) === norm(s)); if (!hit) break; p = hit.line; }
+    return hit || L.find((l) => linkable(l) && norm(l.title) === norm(segs[segs.length - 1])) || null;
+  }
+  const pageNamed = (name) => S.docs.find((d) => norm(docName(d)) === norm(name));
+  function resolveLink(text, from) {
+    const segs = String(text).split(LINK_SEP_RE).map((s) => s.trim()).filter(Boolean);
+    if (!segs.length) return null;
+    if (/^(?:https?:\/\/|www\.)\S+$/i.test(segs.join(''))) return { url: /^www\./i.test(text) ? 'https://' + text : text };
+    const page = pageNamed(segs[0]);
+    if (page) { const l = segs.length > 1 ? findLine(page, segs.slice(1)) : null; return { doc: page, line: l }; }
+    for (const d of from ? [from, ...S.docs.filter((x) => x !== from)] : S.docs) { const l = findLine(d, segs); if (l) return { doc: d, line: l }; }
+    return null;
+  }
+  // The shortest link text that still finds this line: "Line" on the same page, "Page › Line" elsewhere.
+  function linkTextFor(d, l, from) {
+    const L = parseLines(d.text, d.kind), label = plainText(l.title).replace(TAG_RE, '$1').trim();
+    const unique = L.filter((x) => linkable(x) && norm(x.title) === norm(label)).length === 1;
+    const path = unique ? [label] : [...l.path.map((p) => plainText(p).replace(TAG_RE, '$1').trim()), label];
+    return d === from && !pageNamed(path[0]) ? path.join(' › ') : [docName(d), ...path].join(' › ');
+  }
+  function openPage(d) {
+    if (focusOpen) closeFocus();
+    if (S.current !== d.id) select(d.id);
+    if (d.zoom) setZoom(d, null);
+  }
+  function openLink(text, from) {
+    const r = resolveLink(text, from);
+    if (r && r.url) return openURL(r.url);
+    if (r && r.line) { openPage(r.doc); setZoom(r.doc, r.line.key); return focusEditor(r.doc); }
+    if (r) { openPage(r.doc); return focusEditor(r.doc); }
+    // Nothing by that name yet: make the page, as a project unless the link came from a plan.
+    const name = String(text).split(LINK_SEP_RE)[0].trim().slice(0, 60);
+    const d = blankDoc(from ? from.kind : 'project', name);
+    S.docs.push(d); save();
+    openPage(d); focusEditor(d);
+  }
+  const editorFor = (d) => editors.find((e) => e.docId === d.id && e.ta.offsetParent !== null) || (IS_POP ? popEd : homeEd);
+  function focusEditor(d, f) { const e = editorFor(d); if (!e) return; e.refresh(); if (f == null) e.focusEnd(); else { e.focusLine(f); e.flash(f); } }
+  // Show a line in its context (tag lists, backlinks): zoom out until it's visible, open its folded parents.
+  function jumpTo(d, f) {
+    openPage(d);
+    const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return;
+    const rg = scopeRange(L, d.zoom);
+    if (d.zoom && !(rg && f > rg[2] && f <= rg[1])) setZoom(d, null);
+    let open = false;
+    for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
+    if (open) viewChanged(d);
+    focusEditor(d, f);
+  }
+  // Every tag in use, with how many lines carry it or something nested under it.
+  function tagIndex() {
+    const n = new Map();
+    S.docs.forEach((d) => parseLines(d.text, d.kind).forEach((l) => {
+      const seen = new Set();
+      (l.tags || []).forEach((t) => { const parts = t.split('/'); parts.forEach((_, i) => seen.add(parts.slice(0, i + 1).join('/'))); });
+      seen.forEach((t) => n.set(t, (n.get(t) || 0) + 1));
+    }));
+    return [...n.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }
+  // The lines carrying a tag, page by page.
+  function tagged(tag) {
+    return S.docs.map((d) => ({ doc: d, lines: parseLines(d.text, d.kind).filter((l) => tagHas(l.tags, tag)) })).filter((x) => x.lines.length);
+  }
+  // Filtering a page by a tag: the lines that carry it stay lit, with the lines they sit under and the lines under them.
+  function litLines(L, tag) {
+    const lit = new Set();
+    L.forEach((l) => {
+      if (!tagHas(l.tags, tag)) return;
+      for (let i = l.line; i <= l.end; i++) lit.add(i);
+      for (let a = l.parent; a >= 0; a = L[a].parent) lit.add(a);
+    });
+    return lit;
+  }
+  let tagFilter = null; // { docId, tag }: view state for this session, like a search
+  let tagView = null; // the tag open in the main window's tag list
+  function filterPage(d, tag) { tagFilter = tag ? { docId: d.id, tag } : null; editors.forEach((e) => { if (e.docId === d.id) e.layout(); }); renderAll(); }
+  function openTag(tag) { if (focusOpen) closeFocus(); if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; renderAll(); $('#doc').scrollTop = 0; }
+  // The lines elsewhere that link to this page (or into it).
+  function backlinks(d) {
+    const out = [];
+    S.docs.forEach((o) => {
+      if (o === d || !o.text.includes('[[')) return;
+      parseLines(o.text, o.kind).forEach((l) => {
+        const raw = o.text.split('\n')[l.line] || '';
+        let m; WIKI_RE.lastIndex = 0;
+        while ((m = WIKI_RE.exec(raw))) { const r = resolveLink(m[1], o); if (r && r.doc === d) { out.push({ doc: o, line: l, target: r.line }); break; } }
+      });
+    });
+    return out;
+  }
+
   // ───────────────────────── Markdown ─────────────────────────
   // A page as a Markdown file (docs/ARCHITECTURE.md "Pages on disk"): YAML front matter for what isn't text,
   // then the text written as a list. Reading strips exactly what writing added, so the round trip is exact.
@@ -593,7 +698,7 @@ Marketing and planning - 3
     const ws = raw.match(/^[ \t]*/)[0], c = raw.slice(ws.length);
     if (!c.trim()) return raw;
     let out;
-    if (!ws && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
+    if (!ws && isComment(c) && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
     else if (c.startsWith('✓ ')) out = `${ws}- [x] ${c.slice(2)}`;
     else if (MD_KEEP.test(c)) out = raw;
     else if (isOpenTask(c)) out = `${ws}- [ ] ${c}`;
@@ -1014,13 +1119,13 @@ Marketing and planning - 3
   // the sidebar, the zoom heading and `? left` / `? done` always agree with the top-level lines.
   function projectStats(doc, scope) {
     const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null), n = nodeFor(doc, L, scope);
-    // over: pomodoros logged past a step's estimate. left counts unplanned pomodoros too; gap is how many of them
+    // over: pomodoros logged past a step's estimate. left counts spare pomodoros too; gap is how many of them
     // aren't broken into steps yet.
     let over = 0;
     L.forEach((x) => { if (x.type === 'task' && inRange(rg, x.line)) over += Math.max(0, (doc.progress[x.key] || 0) - x.count); });
     return { planned: n.size, done: n.logged, counted: n.counted, over, left: Math.max(0, n.size - n.counted), gap: n.gaps };
   }
-  // Branches that are finished: every step done and nothing left unplanned, or checked off.
+  // Branches that are finished: every step done and (in a project) nothing spare left, or checked off.
   function doneBranches(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = new Set();
     L.forEach((l) => { if (l.type === 'group' && !R.get(l.line).open) out.add(l.key); });
@@ -1161,7 +1266,7 @@ Marketing and planning - 3
         r.branchDone = doc ? finishedBranch(doc, before, r.scope) : null;
         r.lastKey = r.taskKey; r.taskKey = null;
         r.isBreak = true; r.long = S.pomoStreak % S.settings.longEvery === 0;
-        // The done cue means something real finished: a branch, or everything (nothing runnable and nothing unplanned).
+        // The done cue means something real finished: a branch, or everything (nothing runnable and nothing spare).
         cue = doc && ((!nextTask(doc, null, r.scope) && !projectStats(doc, r.scope).left) || r.branchDone) ? 'done' : 'break';
         if (S.settings.autoBreak) r.segStart = end; else { r.phase = 'ready'; r.pending = true; }
       } else {
@@ -1215,15 +1320,7 @@ Marketing and planning - 3
         return items[idx].isBreak ? 'break' : 'focus';
       }
       if (!items.length) return false;
-      let idx = locate(items, r.curKey, r.index);
-      // A branch's unplanned time is running and you write a step into that branch: the timer moves onto
-      // the new step (the minutes so far count toward it) instead of treating it as already passed.
-      const now = old[r.index];
-      if (now && now.rest && isActive(r) && items[idx] && items[idx].key === now.key) {
-        const g = Math.floor(items[idx].line), end = parseLines(doc.text, 'plan')[g].end;
-        const fresh = items.findIndex((x, i) => i < idx && !x.rest && x.line > g && x.line <= end && !old.some((y) => y.key === x.key));
-        if (fresh >= 0) idx = fresh;
-      }
+      const idx = locate(items, r.curKey, r.index);
       r.items = items; r.index = idx; r.curKey = items[idx].key;
       return true;
     }
@@ -1474,10 +1571,9 @@ Marketing and planning - 3
       if (!r || r.docId !== doc.id || r.kind !== 'plan' || !r.items) return marks;
       const items = planSnapshot(doc, r.scope);
       const idx = r.phase === 'done' ? items.length : locate(items, r.curKey, r.index);
-      // A branch's unplanned time (line + 0.5) marks the branch's own line while it runs.
       items.forEach((x, i) => {
-        if (i < idx) marks[Math.floor(x.line)] = 'ln-done';
-        else if (i === idx && isActive(r)) marks[Math.floor(x.line)] = 'ln-now' + (x.isBreak ? ' b' : '');
+        if (i < idx) marks[x.line] = 'ln-done';
+        else if (i === idx && isActive(r)) marks[x.line] = 'ln-now' + (x.isBreak ? ' b' : '');
       });
       // A branch is done once the timer has passed every step in it.
       L.forEach((l) => {
@@ -1540,7 +1636,7 @@ Marketing and planning - 3
     const r = document.createRange(); r.setStart(node, at); r.setEnd(node, Math.min(to, node.data.length));
     const rs = r.getClientRects(), b = end ? rs[rs.length - 1] : rs[0];
     if (!b) return null;
-    return { x: (end ? b.right : b.left) - origin.left, y: b.top - origin.top, h: b.height };
+    return { x: (end ? b.right : b.left) - origin.left, y: b.top - origin.top, h: b.height, w: b.width, end };
   }
 
   function makeLedger(host, getDoc, opts = {}) {
@@ -1554,6 +1650,13 @@ Marketing and planning - 3
     const crumbs = document.createElement('div'); crumbs.className = 'lg-zoom';
     crumbs.innerHTML = `<div class="zc-path"></div><div class="zc-head"><button class="zc-out" data-zoom="" title="Back a level  ⌘[" aria-label="Back a level"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title" role="textbox" aria-label="Name of this part" spellcheck="false"></span><span class="zc-ans"></span></div>`;
     host.parentNode.insertBefore(crumbs, host);
+    // Above the page while it's filtered by a tag.
+    const filt = document.createElement('div'); filt.className = 'lg-filter';
+    host.parentNode.insertBefore(filt, host);
+    // Under the caret: a chip to open the link or tag it sits in, and the [[ / # suggestions.
+    const chip = document.createElement('button'); chip.className = 'lg-chip'; chip.type = 'button'; chip.tabIndex = -1;
+    const acEl = document.createElement('div'); acEl.className = 'lg-ac'; acEl.setAttribute('role', 'listbox');
+    host.querySelector('.lg-text').append(chip, acEl);
     const zPath = crumbs.querySelector('.zc-path'), zOut = crumbs.querySelector('.zc-out'), zTitle = crumbs.querySelector('.zc-title'), zAns = crumbs.querySelector('.zc-ans');
     zTitle.setAttribute('contenteditable', 'plaintext-only');
     if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
@@ -1592,6 +1695,11 @@ Marketing and planning - 3
       focusEnd() { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); },
       focusLine(f, col) { ta.focus(); placeCaret(f, col == null ? Infinity : col); },
       layout() { if (ed.view) paint(); },
+      // A line you arrived at (from a link, a tag or a backlink) glows once.
+      flash(f) {
+        const d = doc(), l = d && parseLines(d.text, d.kind)[f]; if (!l) return;
+        glow.set(l.key, Date.now() + 1700); paint(); setTimeout(paint, 1750);
+      },
       animate(dir) {
         if (host.offsetParent === null) return; // hidden (e.g. the drawer while closed)
         [host, crumbs].forEach((el) => { el.classList.remove('z-in', 'z-out'); void el.offsetWidth; el.classList.add('z-' + dir); });
@@ -1616,10 +1724,12 @@ Marketing and planning - 3
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
+      const lit = tagFilter && tagFilter.docId === d.id ? litLines(L, tagFilter.tag) : null;
       patchMirror(v.lines.map((raw, k) => {
         const f = v.empty ? -1 : v.vis[k];
-        return [`ln ${(f >= 0 && marks[f]) || ''}`, hlLine(raw, d.kind, est[f]) || '​'];
+        return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}`, hlLine(raw, d.kind, est[f]) || '​'];
       }));
+      renderFilter(d, L, lit);
       host.classList.toggle('empty', !ta.value);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
@@ -1712,12 +1822,25 @@ Marketing and planning - 3
       host.classList.toggle('caret-on', !!box);
       if (!box) { caretAt = ''; return; }
       const dpr = window.devicePixelRatio || 1, snap = (n) => Math.round(n * dpr) / dpr;
-      // The character box spans ascender to descender; trim it a little so the bar reads as part of the word.
-      const h = snap(box.h * 0.84), x = snap(box.x - 1), y = snap(box.y + (box.h - h) / 2), at = `${x}|${y}|${h}`;
+      // Block, hollow and underline cover the character after the caret (Rex/Ghostty's default is a block);
+      // the block shows that character in the background colour. The bar sits before it, trimmed to the letters.
+      const style = CARETS.includes(S.settings.caret) ? S.settings.caret : 'block', bar = style === 'bar';
+      const ch = box.end ? '' : ta.value[pos] || '', glyph = style === 'block' && ch !== '\t' ? ch : '';
+      const h = snap(bar ? box.h * 0.84 : box.h), x = snap(bar ? box.x - 1 : box.x), y = snap(box.y + (box.h - h) / 2);
+      const w = bar ? 2 : snap(box.end || ch === '\t' || !box.w ? emW() : box.w), at = `${style}|${x}|${y}|${h}|${w}|${glyph}`;
       if (at === caretAt) return;
       caretAt = at;
-      caretEl.style.transform = `translate(${x}px, ${y}px)`; caretEl.style.height = `${h}px`;
+      caretEl.className = `lg-caret c-${style}${caretEl.classList.contains('blink') ? ' blink' : ''}`;
+      caretEl.textContent = glyph;
+      Object.assign(caretEl.style, { transform: `translate(${x}px, ${y}px)`, height: `${h}px`, width: `${w}px`, lineHeight: `${h}px` });
       wake();
+    }
+    // The width of one character where there's none to measure (line ends, tabs): a space in the page's font.
+    let emCache = '';
+    function emW() {
+      const k = getComputedStyle(textEl).font; if (emCache.startsWith(k + '|')) return +emCache.slice(k.length + 1);
+      const c = document.createElement('canvas').getContext('2d'); c.font = k; const w = c.measureText('0').width || 9;
+      emCache = k + '|' + w; return w;
     }
     // Solid while you type or move, blinking once you pause.
     function wake() { caretEl.classList.remove('blink'); clearTimeout(blinkT); blinkT = setTimeout(() => caretEl.classList.add('blink'), 550); }
@@ -1893,6 +2016,7 @@ Marketing and planning - 3
     }
     ta.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
+      if (acOpen() && !e.altKey && /^(Enter|Tab|Escape|ArrowUp|ArrowDown)$/.test(e.key)) return; // the suggestions take these
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Tab' && !mod) { e.preventDefault(); return e.shiftKey ? indentOp(-1) : tabKey(e.altKey); }
       if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
@@ -1953,10 +2077,117 @@ Marketing and planning - 3
       e.preventDefault(); document.execCommand('insertText', false, t.replace(/\s+/g, ' '));
     });
     zTitle.addEventListener('blur', () => { lastTitle = ''; const d = doc(); if (d && ed.view) renderCrumbs(d, parseLines(d.text, d.kind)); });
+    // ─── Links and tags: ⌘-click opens, a chip under the caret opens too, [[ and # suggest ───
+    function openToken(t) {
+      const d = doc(); if (!t || !d) return;
+      if (t.kind === 'url') openURL(t.value);
+      else if (t.kind === 'wiki') openLink(t.value, d);
+      else if (t.kind === 'tag') filterPage(d, tagFilter && tagFilter.docId === d.id && tagFilter.tag === t.value ? null : t.value);
+    }
     ta.addEventListener('click', (e) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      const u = urlAt(ta.value, ta.selectionStart); if (u) { e.preventDefault(); openURL(u); }
+      const t = tokenAt(ta.value, ta.selectionStart); if (t) { e.preventDefault(); openToken(t); }
     });
+    function renderFilter(d, L, lit) {
+      filt.classList.toggle('on', !!lit);
+      if (!lit) { if (filt._k) { filt.innerHTML = ''; filt._k = ''; } return; }
+      const n = L.filter((l) => tagHas(l.tags, tagFilter.tag)).length, k = `${tagFilter.tag}|${n}`;
+      if (filt._k === k) return; filt._k = k;
+      filt.innerHTML = `<span class="lf-tag">#${esc(tagFilter.tag)}</span><span class="lf-n">${n ? plural(n, 'line') : 'Nothing here yet'}</span>
+        ${IS_POP ? '' : `<button class="link-btn" data-lf="all">Every page</button>`}<button class="link-btn" data-lf="clear" title="Show everything (Esc)">Show everything</button>`;
+    }
+    filt.addEventListener('mousedown', (e) => { if (e.target.closest('button') && document.activeElement === ta) e.preventDefault(); });
+    filt.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lf]'); if (!b || !tagFilter) return;
+      const tag = tagFilter.tag, d = doc();
+      if (b.dataset.lf === 'all') openTag(tag); else if (d) filterPage(d, null);
+    });
+
+    let chipTok = null;
+    const below = (pos) => { const k = lineOf(pos), el = mirror.children[k]; return el && charBox(el, pos - lineStart(k), textEl.getBoundingClientRect()); };
+    function placeUnder(el, pos) {
+      const b = below(pos); if (!b) return false;
+      el.style.left = `${Math.max(0, Math.min(b.x, textEl.clientWidth - el.offsetWidth))}px`; el.style.top = `${b.y + b.h + 4}px`;
+      return true;
+    }
+    function updateChip() {
+      const on = document.activeElement === ta && ta.selectionStart === ta.selectionEnd && !acOpen();
+      const t = on ? tokenAt(ta.value, ta.selectionStart) : null;
+      // Only once the caret is inside the token (not just touching its end while you type it).
+      chipTok = t && ta.selectionStart > t.start && ta.selectionStart < t.end ? t : null;
+      chip.classList.toggle('on', !!chipTok);
+      if (!chipTok) return;
+      const d = doc(), r = chipTok.kind === 'wiki' ? resolveLink(chipTok.value, d) : null;
+      const what = chipTok.kind === 'url' ? 'Open link'
+        : chipTok.kind === 'tag' ? (tagFilter && tagFilter.tag === chipTok.value ? 'Show everything' : `Show only #${chipTok.value}`)
+        : r && r.url ? 'Open link' : !r ? `New page “${String(chipTok.value).split(LINK_SEP_RE)[0]}”`
+        : r.line ? `Open “${plainText(r.line.title)}”` : `Open “${docName(r.doc)}”`;
+      chip.innerHTML = `<span>${esc(what)}</span><kbd>⌘-click</kbd>`;
+      placeUnder(chip, chipTok.start);
+    }
+    chip.addEventListener('mousedown', (e) => e.preventDefault());
+    chip.addEventListener('click', () => { const t = chipTok; chip.classList.remove('on'); openToken(t); });
+
+    // Suggestions: [[ lists pages and lines, # lists tags in use.
+    let ac = null; // { kind, start, items, i }
+    const acOpen = () => !!ac && acEl.classList.contains('on');
+    function acItems(kind, q) {
+      const d = doc(), nq = norm(q), words = nq.split(' ').filter(Boolean);
+      const fits = (s) => words.every((w) => s.includes(w));
+      if (kind === 'tag') {
+        return tagIndex().filter(([t]) => t !== q.toLowerCase() && t.includes(q.toLowerCase())).slice(0, 8)
+          .map(([t, n]) => ({ insert: '#' + t, label: '#' + t, sub: plural(n, 'line') }));
+      }
+      const pages = S.docs.filter((x) => fits(norm(docName(x)))).map((x) => ({ insert: docName(x), label: docName(x), sub: x.kind === 'plan' ? 'Plan' : 'Project', page: true, rank: norm(docName(x)).startsWith(nq) ? 0 : 1 }));
+      const lines = [];
+      if (words.length) {
+        [d, ...S.docs.filter((x) => x !== d)].forEach((x) => parseLines(x.text, x.kind).forEach((l) => {
+          if (!linkable(l) || l.type === 'comment' || lines.length > 60) return;
+          const label = plainText(l.title).replace(TAG_RE, '$1').trim(); if (!label || !fits(norm(label))) return;
+          lines.push({ insert: linkTextFor(x, l, d), label, sub: [docName(x), ...l.path.map(plainText)].join(' › '), rank: (norm(label).startsWith(nq) ? 2 : 3) + (x === d ? 0 : 0.5) });
+        }));
+      }
+      const out = [...pages, ...lines].sort((a, b) => a.rank - b.rank).slice(0, 8);
+      if (nq && !pageNamed(q) && !out.some((x) => norm(x.label) === nq)) out.push({ insert: q.trim(), label: `New page “${q.trim()}”`, sub: 'Made when you open the link', make: true });
+      return out;
+    }
+    function updateAc() {
+      const st = ta.selectionStart;
+      if (document.activeElement !== ta || st !== ta.selectionEnd || composing) return closeAc();
+      const before = ta.value.slice(ta.value.lastIndexOf('\n', st - 1) + 1, st);
+      let m = before.match(/\[\[([^[\]\n]*)$/), kind = 'wiki', start;
+      if (m) start = st - m[0].length;
+      else if ((m = before.match(/(?:^|[\s(])#(\p{L}[\p{L}\p{N}_/-]*)$/u))) { kind = 'tag'; start = st - m[1].length - 1; }
+      if (!m) return closeAc();
+      const items = acItems(kind, m[1]);
+      if (!items.length) return closeAc();
+      const keep = ac && ac.start === start && ac.kind === kind ? Math.min(ac.i, items.length - 1) : 0;
+      ac = { kind, start, items, i: keep };
+      acEl.innerHTML = items.map((x, i) => `<div class="ac-it${i === ac.i ? ' on' : ''}${x.make ? ' make' : ''}" role="option" data-i="${i}"><b>${esc(x.label)}</b><span>${esc(x.sub)}</span></div>`).join('');
+      acEl.classList.add('on'); chip.classList.remove('on');
+      placeUnder(acEl, start);
+    }
+    function closeAc() { ac = null; acEl.classList.remove('on'); }
+    function acPick(i) {
+      const x = ac && ac.items[i]; if (!x) return;
+      const st = ta.selectionStart, after = ta.value.slice(st, st + 2);
+      if (ac.kind === 'wiki') { ta.setSelectionRange(ac.start, after === ']]' ? st + 2 : st); insert(`[[${x.insert}]]`); }
+      else { ta.setSelectionRange(ac.start, st); insert(x.insert + (/^\s/.test(ta.value.slice(st)) || st === ta.value.length ? '' : ' ')); }
+      closeAc();
+    }
+    acEl.addEventListener('mousedown', (e) => { e.preventDefault(); const it = e.target.closest('.ac-it'); if (it) acPick(+it.dataset.i); });
+    ta.addEventListener('keydown', (e) => {
+      if (!acOpen() || e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopImmediatePropagation();
+        ac.i = (ac.i + (e.key === 'ArrowDown' ? 1 : -1) + ac.items.length) % ac.items.length;
+        [...acEl.children].forEach((c, i) => c.classList.toggle('on', i === ac.i));
+      } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); acPick(ac.i); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeAc(); }
+    });
+    const caretMoved = () => requestAnimationFrame(() => { updateAc(); updateChip(); });
+    ['input', 'keyup', 'mouseup', 'focus'].forEach((ev) => ta.addEventListener(ev, (e) => { if (ev === 'keyup' && /^Arrow(Up|Down)$/.test(e.key) && acOpen()) return; caretMoved(); }));
+    ta.addEventListener('blur', () => { closeAc(); chip.classList.remove('on'); });
     // Re-measure after a resize, on the next frame (painting inside the callback can resize the ledger again).
     let roRaf = 0;
     if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }).observe(host);
@@ -1965,7 +2196,7 @@ Marketing and planning - 3
   }
 
   // A step that's bigger than about 4 pomodoros gets a "split" that opens a line under it.
-  // A parent's "unplanned" opens one at the end of its branch instead (atEnd), indented like its children.
+  // A parent's "spare" opens one at the end of its branch instead (atEnd), indented like its children.
   function splitTask(docId, line, hostEl, atEnd) {
     const d = docById(docId); if (!d) return;
     const raws = d.text.split('\n'), L = parseLines(d.text, d.kind), l = L[line]; if (!l) return;
@@ -2023,7 +2254,7 @@ Marketing and planning - 3
     const st = projectStats(doc, scope), pomo = S.settings.pomo;
     if (!st.planned) return { html: 'no tasks yet', cls: 'a-hint' };
     if (/day/.test(q)) return { html: st.left ? `${plural(Math.ceil(st.left / 8), 'day')} at 8 a day` : 'all done' };
-    if (/left|remain/.test(q)) return { html: st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} unplanned)` : ''} · ${fmtDur(remainingWithBreaks(st.left))}` : 'all done' };
+    if (/left|remain/.test(q)) return { html: st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} spare)` : ''} · ${fmtDur(remainingWithBreaks(st.left))}` : 'all done' };
     if (/done|progress|complete/.test(q)) return { html: `${st.counted} of ${st.planned}${st.over ? ` · ${st.over} over` : ''}` };
     if (/total|plan|estimate/.test(q)) return { html: `${plural(st.planned, 'pomodoro')} · ${fmtDur(st.planned * pomo)} focus` };
     if (/focus|hour|time/.test(q)) return { html: `${fmtDur(st.left * pomo)} of focus left` };
@@ -2057,12 +2288,6 @@ Marketing and planning - 3
           const left = mine.filter((i) => !P.live || i >= P.idx), note = sizeNote(doc, l, g);
           if (!g.open || (mine.length && !left.length)) { out[l.line] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(g.size)}</span>`, cls: 'group done' }; return; }
           if (!mine.length) { out[l.line] = { html: `${note}<span class="a-d">${fmtDur(g.mins)}</span>`, cls: 'group' }; return; }
-          // Its unplanned time is running: the branch's own line is the one on now.
-          const cur = P.live ? P.tasks[P.idx] : null;
-          if (cur && cur.rest && Math.floor(cur.line) === l.line) {
-            out[l.line] = { html: `<span class="a-gapnow">unplanned</span><button class="a-live${cur.isBreak ? ' b' : ''}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'group now', band: 'now' + (cur.isBreak ? ' b' : '') };
-            return;
-          }
           const live = P.live && mine.includes(P.idx);
           const over = live ? '' : note;
           const start = live ? '' : timeParts(P.at.get(P.tasks[left[0]].line)).clock;
@@ -2119,7 +2344,7 @@ Marketing and planning - 3
     const g = rollup(doc, L).get(root), l = L[root], plan = doc.kind === 'plan', f = plan ? fmtDur : String;
     if (l.type === 'task') return plan ? fmtDur(l.mins) : `<b>${doc.progress[l.key] || 0} / ${l.count}</b> pomodoros`;
     if (!g) return 'no steps yet';
-    const extra = g.over ? ` · <span class="a-over">${f(g.over)} over</span>` : g.gaps ? ` · ${f(g.gaps)} unplanned` : '';
+    const extra = g.over ? ` · <span class="a-over">${f(g.over)} over</span>` : g.gaps ? ` · ${f(g.gaps)} spare` : '';
     if (plan) return g.open ? `<b>${fmtDur(g.mins)}</b> · ${plural(g.openSteps, 'step')}${extra}` : `<b>✓</b> ${fmtDur(g.size)}`;
     return `<b>${g.counted} / ${g.size}</b> pomodoros${g.open ? extra : ''}`;
   }
@@ -2129,7 +2354,7 @@ Marketing and planning - 3
     if (!l.budget || l.done) return '';
     const f = doc.kind === 'plan' ? fmtDur : String, unit = doc.kind === 'plan' ? '' : ' pomodoros';
     if (g.over) return `<span class="a-over a-est" title="You estimated ${f(l.budget)}${unit}. The steps add up to ${f(g.kids)}, ${f(g.over)} more."><span class="a-est-p">+</span>${f(g.over)}<span class="a-gap-w"> over</span></span>`;
-    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet. Click to add a step.">${f(g.gap)}<span class="a-gap-w"> unplanned</span></button>`;
+    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet${doc.kind === 'plan' ? ' (only steps run)' : ''}. Click to add a step.">${f(g.gap)}<span class="a-gap-w"> spare</span></button>`;
     return '';
   }
 
@@ -2175,7 +2400,7 @@ Marketing and planning - 3
           ${row('✓ Outline - ' + (kind === 'plan' ? '20' : '1'), 'checked off (⌘⇧↵)')}
           ${row(qs, 'a question, answered on the right')}
           ${row('# later', 'a comment')}`;
-    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>unplanned</i>.</p>`;
+    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
       return `<p class="g-lead">Write your day like a list. A number after a <b>-</b> is <b>minutes</b>. Blocks run back to back, top to bottom.</p>
@@ -2218,6 +2443,34 @@ Marketing and planning - 3
     $('#guideBtn').setAttribute('aria-pressed', String(!!S.settings.guide));
     homeEd.refresh();
     renderDock(d);
+    renderBacklinks(d);
+    renderTagView();
+  }
+
+  // Under the page: the lines elsewhere that link here. Notes become a web you can walk through.
+  function renderBacklinks(d) {
+    const bl = backlinks(d);
+    setHTML('#backlinks', bl.length ? `<div class="bl"><div class="bl-head">Linked from ${plural(bl.length, 'place')}</div>${bl.map((x) => {
+      const where = [docName(x.doc), ...x.line.path.map(plainText)].join(' › ');
+      const raw = x.doc.text.split('\n')[x.line.line] || '';
+      return `<button class="bl-row" data-goto="${x.doc.id}:${x.line.line}"><span class="bl-where">${esc(where)}${x.target ? ` <i>→ ${esc(plainText(x.target.title))}</i>` : ''}</span><span class="bl-text">${hlLine(raw.trim(), x.doc.kind)}</span></button>`;
+    }).join('')}</div>` : '');
+  }
+  // The main window's list of every line with a tag, page by page (from the sidebar, or "Every page" on a filtered page).
+  function renderTagView() {
+    $('#doc').classList.toggle('tagmode', !!tagView);
+    if (!tagView) { setHTML('#tagView', ''); return; }
+    const groups = tagged(tagView), n = groups.reduce((a, g) => a + g.lines.length, 0);
+    const kids = tagIndex().filter(([t]) => t.startsWith(tagView + '/') && !t.slice(tagView.length + 1).includes('/'));
+    const parent = tagView.includes('/') ? tagView.slice(0, tagView.lastIndexOf('/')) : null;
+    setHTML('#tagView', `<header class="tv-head">
+        <div class="tv-title">${parent ? `<button class="tv-up" data-tag="${esc(parent)}">#${esc(parent)}</button><span class="tv-sep">/</span><span>${esc(tagView.slice(parent.length + 1))}</span>` : `#${esc(tagView)}`}</div>
+        <span class="tv-n">${n ? `${plural(n, 'line')} on ${plural(groups.length, 'page')}` : 'No lines have this tag now'}</span>
+        <button class="icon-btn sm" data-act="closeTag" title="Back to the page (Esc)" aria-label="Back to the page"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      ${kids.length ? `<div class="tv-kids">${kids.map(([t, c]) => `<button class="tv-kid" data-tag="${esc(t)}">#${esc(t)} <span>${c}</span></button>`).join('')}</div>` : ''}
+      ${groups.map((g) => `<div class="tv-page"><button class="tv-pname" data-goto="${g.doc.id}:-1" data-tagfilter="${esc(tagView)}">${esc(docName(g.doc))}<span>${g.doc.kind === 'plan' ? 'Plan' : 'Project'}</span></button>
+        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind)}</span></button>`).join('')}</div>`).join('')}`);
   }
 
   // The bar along the bottom: what's running, a summary of this page, and the one action that matters.
@@ -2267,7 +2520,7 @@ Marketing and planning - 3
       const r = S.run, live = !!r && r.docId === d.id && r.phase !== 'done';
       let frac = 0, sub;
       if (d.kind === 'plan') {
-        // What Start would run, unplanned time included, so it matches the dock.
+        // What Start would run, so it matches the dock.
         const v = planSnapshot(d, null);
         if (live && r.kind === 'plan') { frac = r.index / Math.max(1, r.items.length); sub = `Block ${r.index + 1} of ${r.items.length}`; }
         else sub = v.length ? `${fmtDur(v.reduce((a, x) => a + x.mins, 0))} · ${plural(v.length, 'block')}` : 'Empty';
@@ -2391,8 +2644,7 @@ Marketing and planning - 3
   }
   function runTaskLine(r, doc) {
     if (!doc) return -1;
-    // A plan's unplanned time (a rest block) has no line of its own; its note says what it is.
-    if (r.kind === 'plan') { const it = r.items && r.items[r.index]; const t = it && !it.rest && parse(doc.text, 'plan').find((x) => x.key === it.key); return t ? t.line : -1; }
+    if (r.kind === 'plan') { const it = r.items && r.items[r.index]; const t = it && parse(doc.text, 'plan').find((x) => x.key === it.key); return t ? t.line : -1; }
     const t = !r.isBreak && projectTasks(doc).find((x) => x.key === r.taskKey);
     return t ? t.line : -1;
   }
@@ -2413,7 +2665,7 @@ Marketing and planning - 3
       const P = planSchedule(doc), i0 = Math.max(0, P.idx - 1);
       P.tasks.slice(i0, i0 + 3).forEach((x, k) => {
         const i = i0 + k;
-        const ln = Math.floor(x.line); // a branch's unplanned time shows on the branch's line
+        const ln = x.line;
         if (i < P.idx) rows.push(row('done', ln, '✓'));
         else if (i === P.idx) rows.push(row('now' + (x.isBreak ? ' b' : ''), ln, '<span data-live="clock"></span>'));
         else rows.push(row('', ln, timeParts(P.at.get(x.line)).clock));
@@ -2561,6 +2813,7 @@ Marketing and planning - 3
     { id: 'system', name: 'System', sub: 'San Francisco', stack: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif' },
   ];
   const fontOf = (id) => FONTS.find((f) => f.id === id) || FONTS[0];
+  const CARETS = ['block', 'hollow', 'bar', 'underline'];
   let typeKey = '';
   function applyType() {
     const s = S.settings, f = fontOf(s.font), k = [f.id, s.edWeight, s.alloRound].join('|');
@@ -2601,6 +2854,7 @@ Marketing and planning - 3
     if (!$('#settings').open) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
+    setHTML('#setCaret', CARETS.map((c) => `<button class="amb" data-caret="${c}" aria-pressed="${(s.caret || 'block') === c}" type="button"><i class="cs cs-${c}"></i>${cap(c)}</button>`).join(''));
     const w = $('#sWght'); if (document.activeElement !== w) w.value = s.edWeight;
     const rd = $('#sRond'); if (document.activeElement !== rd) rd.value = s.alloRound;
     $('#rowRond').classList.toggle('hidden', fontOf(s.font).id !== 'allo');
@@ -2654,6 +2908,7 @@ Marketing and planning - 3
       else homeEd.ta.focus();
     },
     openFocus: () => openFocus(),
+    closeTag: () => { tagView = null; renderAll(); },
     closeFocus: () => closeFocus(),
     drawer: () => toggleDrawer(),
     pip: () => native({ type: 'pip' }),
@@ -2699,6 +2954,15 @@ Marketing and planning - 3
     if ((el = t.closest('[data-snd]'))) { setSetting('sound', el.dataset.snd); previewSound(el.dataset.snd); return; }
     if ((el = t.closest('[data-amb]'))) { setSetting('ambience', el.dataset.amb); previewAmb(el.dataset.amb); return; }
     if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
+    if ((el = t.closest('[data-caret]'))) { setSetting('caret', el.dataset.caret); return; }
+    if ((el = t.closest('[data-goto]'))) {
+      const [id, f] = el.dataset.goto.split(':'), d = docById(id); if (!d) return;
+      const tag = el.dataset.tagfilter;
+      if (+f < 0) { openPage(d); focusEditor(d); } else jumpTo(d, +f);
+      if (tag) filterPage(d, tag);
+      return;
+    }
+    if ((el = t.closest('[data-tag]'))) { openTag(el.dataset.tag); return; }
     if ((el = t.closest('[data-doc]'))) { if (focusOpen) closeFocus(); select(el.dataset.doc); return; }
     if ((el = t.closest('[data-act]'))) { const fn = ACTS[el.dataset.act]; if (fn) { e.preventDefault(); fn(el); } }
   });
@@ -2711,7 +2975,8 @@ Marketing and planning - 3
     // ⌘[ goes back up a level, from anywhere (the editor handles it itself while you type).
     if (mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     if (IS_POP) {
-      if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
+      if (e.key === 'Escape' && !typing && tagFilter) { e.preventDefault(); filterPage(curDoc(), null); }
+      else if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
       else if (e.key === 'Escape') { e.preventDefault(); native({ type: 'closePop' }); }
       else if (mod && e.key === 'Enter') { e.preventDefault(); startCurrent(); }
       else if (mod && e.key === ',') { e.preventDefault(); openSettings(); }
@@ -2740,7 +3005,9 @@ Marketing and planning - 3
       else if (e.key === '+' || e.key === '=') cmd('add5');
       else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); toggleDrawer(); }
       else if (e.key === 'Escape') { if (drawerOpen) toggleDrawer(false); else closeFocus(); }
-    } else if (e.key === 'Escape' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
+    } else if (e.key === 'Escape' && tagView) { e.preventDefault(); tagView = null; renderAll(); }
+    else if (e.key === 'Escape' && tagFilter && tagFilter.docId === curDoc().id) { e.preventDefault(); filterPage(curDoc(), null); }
+    else if (e.key === 'Escape' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
     else if (S.run && (e.key === ' ' || e.key === 'f')) { e.preventDefault(); openFocus(); }
     else if (e.key === 'Enter' || e.key === 'e') { e.preventDefault(); homeEd.focusEnd(); }
   });
@@ -2780,7 +3047,8 @@ Marketing and planning - 3
     const c = document.createElement('canvas'); c.className = 'confetti'; document.body.appendChild(c);
     const dpr = devicePixelRatio || 1; c.width = innerWidth * dpr; c.height = innerHeight * dpr;
     const x = c.getContext('2d'); x.scale(dpr, dpr);
-    const cols = ['#ff7657', '#ffb35c', '#4fd8aa', '#58b9ff', '#ffcf5c', '#f4eee6'];
+    const css = getComputedStyle(document.documentElement);
+    const cols = ['--focus-a', '--focus-b', '--break-a', '--break-b', '--over', '--text'].map((v) => css.getPropertyValue(v).trim());
     const ps = Array.from({ length: 140 }, () => ({ x: innerWidth / 2, y: innerHeight * 0.42, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 15 - 4, r: Math.random() * 6 + 3, c: cols[(Math.random() * cols.length) | 0], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3 }));
     const t0 = performance.now();
     (function frame(t) {

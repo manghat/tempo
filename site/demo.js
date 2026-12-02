@@ -86,8 +86,8 @@
   const scopeOf = (L, l) => (l.parent >= 0 && L[l.parent].group ? L[l.parent] : null);
 
   // Roll-up, as rollup() in the app: a parent's own number is its size until it's broken down, so it counts
-  // max(own number, children). gap = the part not split into steps yet ("unplanned"), over = children past it (gold).
-  // open = open steps plus open gaps (0 = done). Node -1 is the page. A plan runs a branch's gap as one block.
+  // max(own number, children). gap = the part not split into steps yet ("spare"), over = children past it (gold).
+  // open = open steps plus open gaps (0 = done). Node -1 is the page. In a plan the gap is only shown: steps run.
   function rollup(L, kind, P = {}) {
     const R = new Map(), plan = kind === 'plan';
     const get = (i) => R.get(i) || R.set(i, { size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, open: 0 }).get(i);
@@ -101,16 +101,16 @@
         g.size = plan ? l.mins : l.count; g.counted = plan ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
       } else {
         g.budget = l.type === 'task' ? (plan ? l.mins : l.count) : 0;
-        g.size = Math.max(g.budget, g.kids); g.gap = Math.max(0, g.budget - g.kids); g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
-        if (l.done) { g.counted = plan ? 0 : g.size; g.open = 0; g.gaps = 0; } else if (g.gap) { g.open++; g.gaps += g.gap; }
+        g.size = plan ? g.kids : Math.max(g.budget, g.kids); g.gap = Math.max(0, g.budget - g.kids); g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
+        if (l.done) { g.counted = plan ? 0 : g.size; g.open = 0; g.gaps = 0; } else if (g.gap) { g.gaps += g.gap; if (!plan) g.open++; }
       }
       const p = get(l.parent); p.kids += g.size; p.counted += g.counted; p.open += g.open; p.gaps += g.gaps;
     }
     R.get(-1).size = R.get(-1).kids;
     return R;
   }
-  // Next to a parent with its own number: "15m over" (gold) or "45m unplanned" (quiet).
-  const sizeNote = (g, f) => (g.over ? `<span class="a-over">${f(g.over)} over</span>` : g.gap ? `<span class="a-gap">${f(g.gap)} unplanned</span>` : '');
+  // Next to a parent with its own number: "15m over" (gold) or "45m spare" (quiet).
+  const sizeNote = (g, f) => (g.over ? `<span class="a-over">${f(g.over)} over</span>` : g.gap ? `<span class="a-gap">${f(g.gap)} spare</span>` : '');
 
   // Syntax colouring, as hlLine() in the app.
   const linkify = (h) => h.replace(URL_RE, '<span class="hl-link">$&</span>');
@@ -134,7 +134,7 @@
 
   // ───────────── Plan model ─────────────
   function planModel(ed, now) {
-    const L = parse(ed.text, 'plan'), r = ed.run, RU = rollup(L, 'plan'), steps = planSteps(L, RU);
+    const L = parse(ed.text, 'plan'), r = ed.run, RU = rollup(L, 'plan'), steps = planSteps(L);
     if (r && r.phase !== 'done') {
       const k = steps.findIndex((s) => s.key === r.key);
       if (k >= 0) r.idx = k;
@@ -162,13 +162,6 @@
         if (!mine.length) return;
         if (mine.every(passed)) { dim.add(l.i); rows[l.i] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(RU.get(l.i).size)}</span>`, cls: 'group done' }; return; }
         const first = mine.find((s) => !passed(s)), running = cur && mine.includes(cur);
-        // Its unplanned time is the block on now: the branch's own line shows the clock.
-        if (cur && cur.rest && cur.g === l) {
-          const el = (r.phase === 'paused' ? r.pausedAt : now) - r.segStart;
-          bands.push({ i: l.i, p: Math.min(100, (el / (cur.mins * 60000)) * 100), b: cur.isBreak });
-          rows[l.i] = { html: `<span class="a-gap">unplanned</span><span class="a-live${cur.isBreak ? ' b' : ''}">${r.phase === 'paused' ? 'paused · ' : ''}${fmtClock(cur.mins * 60000 - el)}</span>`, cls: 'group' };
-          return;
-        }
         const over = running ? '' : sizeNote(RU.get(l.i), fmtDur);
         // The demo cards are narrow: next to a note, the start time (the same as its first step's) makes room.
         const when = running ? `until ${fmtTime(endOf(mine))}` : over ? '' : fmtTime(at.get(first.i));
@@ -218,16 +211,8 @@
     else dock = { sum: '', sub: 'Write a block, like Read - 25', pri: null };
     return { rows, dim, bands, dock, L, bud: budMarks(L, RU) };
   }
-  // The blocks a plan runs, in order: steps, and after a branch's last line its unplanned time (i = line + 0.5).
-  function planSteps(L, RU) {
-    const out = [], ends = new Map();
-    L.forEach((g) => { if (g.group && !g.done && RU.get(g.i).gap) (ends.get(g.end) || ends.set(g.end, []).get(g.end)).push(g); });
-    L.forEach((l) => {
-      if (l.step && !l.done) out.push(l);
-      (ends.get(l.i) || []).sort((a, b) => b.depth - a.depth).forEach((g) => out.push({ i: g.i + 0.5, key: g.key + ' › …', title: g.title, mins: RU.get(g.i).gap, isBreak: g.isBreak, rest: true, g }));
-    });
-    return out;
-  }
+  // The blocks a plan runs, in order: its open steps. A parent's spare time is shown, never run.
+  const planSteps = (L) => L.filter((l) => l.step && !l.done);
 
   // ───────────── Project model ─────────────
   function projModel(ed, now) {
@@ -276,7 +261,7 @@
       if (!st.planned) return { html: '<span class="a-q">no tasks yet</span>', cls: 'a-hint' };
       const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
       if (/day/.test(q)) return a(st.left ? `${plural(Math.ceil(st.left / 8), 'day')} at 8 a day` : 'all done');
-      if (/left|remain/.test(q)) return a(st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} unplanned)` : ''} · ${fmtDur(withBreaks(st.left))}` : 'all done');
+      if (/left|remain/.test(q)) return a(st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} spare)` : ''} · ${fmtDur(withBreaks(st.left))}` : 'all done');
       if (/done|progress/.test(q)) return a(`${st.counted} of ${st.planned}`);
       if (/total|estimate/.test(q)) return a(`${plural(st.planned, 'pomodoro')} · ${fmtDur(st.planned * POMO)} focus`);
       if (/next/.test(q)) { const n = pick.find((s) => !isDone(s)); return a(n ? esc(n.title) : st.left ? 'no step planned yet' : 'all done'); }
@@ -299,7 +284,7 @@
   // Finishing a pomodoro logs a dot; finishing a branch's last step makes its line glow once.
   function logPomo(ed) {
     const key = ed.run.key, before = parse(ed.text, 'project');
-    // A branch is done when nothing in it is open: every step full and nothing left unplanned.
+    // A branch is done when nothing in it is open: every step full and nothing left spare.
     const doneNow = (L, P) => { const RU = rollup(L, 'project', P); return L.filter((g) => g.group && !RU.get(g.i).open).map((g) => g.key); };
     const was = doneNow(before, ed.progress);
     ed.progress[key] = (ed.progress[key] || 0) + 1;
@@ -354,13 +339,13 @@
     } else if (a === 'skip' && r) {
       if (ed.kind === 'project') logPomo(ed);
       else {
-        const PL = parse(ed.text, 'plan'), steps = planSteps(PL, rollup(PL, 'plan')), cur = steps[r.idx];
+        const PL = parse(ed.text, 'plan'), steps = planSteps(PL), cur = steps[r.idx];
         if (cur) {
           // Finishing early: the next block starts now, as in the app.
           r.idx++; r.key = steps[r.idx] ? steps[r.idx].key : null; r.segStart = now;
           if (r.phase === 'paused') r.pausedAt = now;
           const L = PL;
-          for (let g = cur.rest ? cur.g.i : cur.parent; g >= 0; g = L[g].parent) {
+          for (let g = cur.parent; g >= 0; g = L[g].parent) {
             const G = L[g], mine = steps.filter((s) => inside(L, G, s));
             if (mine.length && mine.every((s) => steps.indexOf(s) < r.idx)) { ed.glow = G.key; clearTimeout(ed.msgT); ed.msgT = setTimeout(() => { ed.glow = null; render(ed); }, 1700); }
           }

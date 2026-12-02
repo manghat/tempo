@@ -46,11 +46,11 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 
 ## Roll-up (decided Dec 2026)
 The owner found the earlier "budget, never an override" rule produced numbers that contradicted the text (`Development - 2` next to `1/5`) or vanished (`Marketing plan - 2` with one step of 1 showed `0/1`). Full case table and reasoning: `docs/OUTLINE.md` ("How numbers relate up the tree", "Roll-up, case by case"). Decisions:
-- **A parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the plan.
-- The part not split into steps yet shows as a quiet **`N unplanned`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel, drawer) show just the number in a dashed outline, and `+N` in gold.
+- **In a project, a parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the project.
+- The part not split into steps yet shows as a quiet **`N spare`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel, drawer) show just the number in a dashed outline, and `+N` in gold.
 - In the text, a parent's own number reads as an **estimate**: muted with a dotted underline (gold when over). Colour and underline only, so the textarea and mirror stay aligned in any font.
-- **Projects** don't run unplanned pomodoros; they count in totals and `? left`, and a branch with some left isn't done (no early celebration) until you add steps or check it off. When nothing is left to start, the dock says *Add a step to start*.
-- **Plans** run a branch's unplanned time as one block after its last step, named after the branch, so later start times don't move when you start splitting. Writing a step into the branch while that block runs moves the timer onto the step.
+- **Projects** don't run spare pomodoros; they count in totals and `? left`, and a branch with some left isn't done (no early celebration) until you add steps or check it off. When nothing is left to start, the dock says *Add a step to start*.
+- **Plans** only run steps. A parent's spare time is shown but not scheduled, so later start times move up as you split. (Owner's call, Dec 2026; 2.2 ran it as a block.) The word is "spare" (owner's call; was "unplanned").
 - Page totals (dock, sidebar, `? left` / `? done` / `? finish`, zoom heading) all come from the same roll-up, so the top-level rows add up to them.
 - Unchecking a line that's only done because its parent is checked moves the check down (parent unchecked, everything else under it keeps its own ✓).
 - ⌥⇧↑/↓ now leaves a branch at its first/last child: into the neighbouring branch if that one has children, otherwise out next to the parent. It never turns a plain step into a branch and never leaves a zoomed branch.
@@ -63,7 +63,7 @@ Installed copies check GitHub releases once a day and offer a one-click update t
 
 ## Pages as Markdown files (built, Dec 2026)
 The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:
-- Each page is a `.md` file in `~/Documents/Tempo/` (Settings → Pages shows it, opens it in Finder, and can move it). The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.
+- Each page is a `.md` file in iCloud Drive's `Tempo` folder, so pages sync to the owner's other Macs (owner's call, Dec 2026); `~/Documents/Tempo/` when iCloud Drive is off. Pages from 2.2 move there on first launch. Settings → Pages shows the folder, opens it in Finder, and can move it. The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.
 - The file name is the page name; renaming either renames the other. What isn't text (id, kind, logged pomodoros, folds, zoom, created) goes in YAML front matter.
 - The body is written as a Markdown list (tasks as `- [ ]`/`- [x]` checkboxes) so it reads well in any Markdown app, and it round-trips exactly. `#` comments stay comments in files Tempo wrote; in other Markdown files headings become parents.
 - Edits made elsewhere show up live. If someone edits a page in another app while you're typing in it, your version stays and theirs becomes a separate page, "Name (edited elsewhere)": nothing is overwritten.
@@ -72,7 +72,7 @@ The owner asked: "We should be able to export and import as markdown files (and 
 
 ## Editor feel (built, Dec 2026)
 - **Type is a setting** (Settings → Type): Mono (JetBrains Mono, the font Rex draws with; the default), Allo (allo.joshpuckett.me, with weight and roundness sliders) and System (SF), plus weight. All fonts are bundled in `web/fonts/` with their OFL licences; nothing is fetched.
-- **The caret is drawn**, Rex-style: a 2px bar about as tall as the letters, not the full 36px line, solid while typing and blinking calmly once you pause. The native caret returns only while composing (IME, dictation).
+- **The caret is drawn**, Rex-style: a block over the character by default (Ghostty's default, which Rex uses), with the letter shown in the background colour; Settings → Type → Cursor also offers hollow, bar and underline (owner's call). Solid while typing, blinking calmly once you pause. The native caret returns only while composing (IME, dictation).
 - **Indentation has a fixed width**: one level is about 1.6× the text size in every font (the editor shows leading spaces as tabs; the page still stores two spaces per level).
 - **Zoom**: ⌘+ / ⌘- / ⌘0 and View → Zoom In / Zoom Out / Actual Size zoom the main window (75%–180%, remembered). The menu bar panel and the mini timer stay at 100%. In a browser, the browser's own zoom does it. (A separate text-size setting was cut in the Dec 2026 review: it was a second knob for the same thing.)
 

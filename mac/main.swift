@@ -857,19 +857,37 @@ extension AppDelegate {
 }
 
 // MARK: - Pages on disk
-// Each page is a Markdown file in one folder (~/Documents/Tempo by default; docs/ARCHITECTURE.md "Pages on disk").
+// Each page is a Markdown file in one folder (iCloud Drive/Tempo by default, else ~/Documents/Tempo; docs/ARCHITECTURE.md "Pages on disk").
 // The web side owns the format, names and merging; this side owns the folder and the bytes: listing, atomic writes,
 // renames, the Trash, and watching for edits made in other apps. It never overwrites a file that belongs to
 // another page, and before it first rewrites a file Tempo didn't write, it keeps a copy of the original.
 extension AppDelegate {
-    var defaultPagesDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Tempo", isDirectory: true) }
+    // iCloud Drive when it's on (so pages sync to the owner's other Macs), otherwise ~/Documents/Tempo.
+    var localPagesDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Tempo", isDirectory: true) }
+    var iCloudDrive: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true) }
+    var defaultPagesDir: URL {
+        FileManager.default.fileExists(atPath: iCloudDrive.path) ? iCloudDrive.appendingPathComponent("Tempo", isDirectory: true) : localPagesDir
+    }
+    // Pages written by 2.2 (or before iCloud Drive was on) live in ~/Documents/Tempo. If the default is now iCloud Drive
+    // and it has no pages yet, move them over (a rename on the same volume: contents and dates are kept). Nothing is
+    // overwritten, and anything that isn't a page stays where it was.
+    func moveLocalPagesToDefault() {
+        let fm = FileManager.default, from = localPagesDir, to = defaultPagesDir
+        guard to.standardizedFileURL != from.standardizedFileURL,
+              let old = try? fm.contentsOfDirectory(atPath: from.path).filter(Self.isPageName), !old.isEmpty else { return }
+        if let there = try? fm.contentsOfDirectory(atPath: to.path), there.contains(where: { Self.isPageName($0) || $0.hasSuffix(".md.icloud") }) { return }
+        try? fm.createDirectory(at: to, withIntermediateDirectories: true)
+        for n in old where !fm.fileExists(atPath: to.appendingPathComponent(n).path) {
+            try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n))
+        }
+    }
     var supportDir: URL { stateURL.deletingLastPathComponent() }
 
     func setupPages() {
         let state = latestState.flatMap { $0.data(using: .utf8) }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         if let p = state?["folder"] as? String, !p.isEmpty {
             pagesDir = URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true)
-        } else { pagesDir = defaultPagesDir }
+        } else { moveLocalPagesToDefault(); pagesDir = defaultPagesDir }
         // First launch of the Markdown build: keep the old state file exactly as it was.
         if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
         rescanAll()

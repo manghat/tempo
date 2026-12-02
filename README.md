@@ -41,13 +41,13 @@ Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
 
 Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
 
-**Your pages** are Markdown files, one per page, in `~/Documents/Tempo/` (Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Tempo straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+**Your pages** are Markdown files, one per page, in iCloud Drive's `Tempo` folder, so they sync between your Macs (`~/Documents/Tempo/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Tempo straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
 ## What's in it
 
 - **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (⌘-click a link to open it).
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
-- **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *unplanned*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
+- **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
 - **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`. Projects: `? left`, `? days`, `? done`, `? next`. Indented under a branch, a question answers for that branch.
 - **Plans and projects, as many as you like.** The sidebar keeps each one with its progress. Switch any time; a running timer keeps going.
 - **Edit while it runs.** Press E in the timer (or edit from the page). Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
@@ -95,7 +95,7 @@ Launch the website - 3h
   Build - 2h
   Deploy - 20
 ```
-"Write the copy" adds up to 1h 15m. "Launch the website" adds up to 3h 50m and shows `50m over` in gold, because its steps go over the 3h you first wrote. Had they added up to less, it would still count 3h and show the rest as unplanned.
+"Write the copy" adds up to 1h 15m. "Launch the website" adds up to 3h 50m and shows `50m over` in gold, because its steps go over the 3h you first wrote. Had they added up to less, it would show the rest as spare; in a plan only the steps run.
 
 ## Outline interactions
 
