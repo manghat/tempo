@@ -63,7 +63,7 @@ Why budgets instead of "explicit wins": the most common way a branch is born is 
 | **Enter** | New line at the same depth (a sibling). On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. |
 | **Tab / ⇧Tab** | Indent / outdent the line *and everything under it*. Works on a selection. Tab at the end of a name with no number still types ` - ` (decided earlier; the fastest way to write `Task - 20`). Press Tab again straight away and the ` - ` turns into an indent instead. ⌥Tab always indents. (⌘] is taken by Finish Block in the Mac menu.) |
 | **⌥⇧↑ / ⌥⇧↓** | Move the line with its children past the sibling above or below. |
-| **Click a bullet, or ⌘.** | Open that line as its own page (zoom in), like following a link in Dynalist. Only what's under it is on the page; its name sits above as an editable heading with its total, with breadcrumbs back up. Once a page has any nesting, every line has a bullet; a flat page has none. |
+| **Click a bullet, or ⌘.** | Open that line as its own page (zoom in), like following a link in Dynalist. Only what's under it is on the page; its name sits above as an editable heading with its total, with breadcrumbs back up. Nested lines and parents have bullets; top-level lines with nothing under them don't. |
 | **⌘[, ⌘⇧., Esc (when not typing), ‹ or the breadcrumbs** | Go back up a level. |
 | **Chevron beside a parent's bullet** (shows on hover), or ⌥-click a bullet | Fold or unfold. A folded parent's bullet gets a ring and still shows its total. |
 | **⌘⇧↵** | Check off / uncheck. |

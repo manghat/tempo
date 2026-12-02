@@ -38,7 +38,7 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 - The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
 - Parents add up their children unless they have their own number, which becomes a budget, never an override.
 - The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
-- Bullets: once a page has any nesting, every line gets a bullet where its text starts (Dynalist), so depth is unmistakable; a page with no nesting has none and looks as before. Top-level `?` questions stay bare. (Dec 2026: this replaced "bullets only on parents" at the owner's request.)
+- Bullets: every nested line gets a bullet where its text starts, and so does every parent (clicking it opens the parent). Top-level lines with nothing under them stay bare, so a flat page looks as before. (Dec 2026, owner's choice: replaced "bullets only on parents"; owner also confirmed Mono as the default font and the indent width.)
 - **Clicking a bullet opens that line as its own page** (zoom), like a link in Dynalist: breadcrumbs above, the line itself as an editable heading with its total. ⌘. does the same from the keyboard. ⌘[, ⌘⇧., Esc (when not typing), the back arrow or the breadcrumbs go back up. Zooming slides in from the right, going back from the left (0.24s). Folding moved to a small chevron that appears to the left of a parent's bullet on hover (⌥-click on a bullet also folds).
 - Tab still types ` - ` after a bare name (decided earlier); Tab again turns it into an indent; ⌥Tab always indents. ⌘] stays Finish Block.
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
@@ -63,6 +63,5 @@ Installed copies check GitHub releases once a day and offer a one-click update t
 - Not yet verified in the native app: waiting for a block to end naturally, the floating mini timer, ⌃⌥Space, ambience, and the save-on-quit flush (added in the Nov 2026 review; compiled, not exercised).
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
-- A step with indented notes makes the page "outlined", so every line on it gets a bullet.
 - In Safari/WKWebView, ⌘Z after Tab then ⇧Tab undoes both (WebKit groups back-to-back edits into one undo step). One structural edit at a time undoes on its own.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).

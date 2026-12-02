@@ -116,3 +116,9 @@ I used headless **WebKit** (Playwright's build, the same engine as WKWebView) an
 3. **One indent level is about 1.6× the text size.** Deeper (2×) or shallower?
 4. **Zoom covers the main window only**, not the menu bar panel. Do you want ⌘+ / ⌘- in the panel too?
 5. **Clicking a step's bullet** (a line with nothing under it) also opens it as its own page, like Dynalist, where Start then runs just that step. Is that useful, or should only parents open?
+
+## Owner's answers (2 Dec 2026)
+
+- **Default font:** Mono stays.
+- **Bullets:** only nested lines get them. Parents keep theirs even at the top level, because clicking it is how you open or fold them. Top-level lines with nothing under them (`Website - 1`, `? left`) are now bare. Checked in WebKit and Chrome on your page, whole page and zoomed.
+- **Indent width:** unchanged.

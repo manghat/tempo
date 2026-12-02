@@ -1055,9 +1055,10 @@ Marketing and planning - 3
         if (r && r.html) a += `<div class="ans-row ${r.cls || ''} ${k === caret ? 'caret' : ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
         if (r && r.band) b += `<div class="band ${r.band}" data-live="band" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
-        // Every line of an outline gets a bullet, placed where its text starts (measured, so any font works).
-        // Top-level questions stay bare: they ask about the page rather than being part of it.
-        if (!outlined || !l || l.type === 'blank' || (l.type === 'q' && (l.parent < 0 || l.parent === v.root))) continue;
+        // Nested lines get a bullet, placed where their text starts (measured, so any font works). Parents get one
+        // too, even at the top, since clicking it opens them; top-level lines with nothing under them stay bare.
+        const atTop = l && (l.parent < 0 || l.parent === v.root);
+        if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
         const box = charBox(el, v.lines[k].match(LEAD_RE)[0].length, origin); if (!box) continue;
         const x = Math.round(box.x), shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
