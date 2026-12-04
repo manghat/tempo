@@ -60,6 +60,7 @@ Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/t
 - **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
 - **Menu bar.** The countdown sits in the menu bar in one of eight styles: Clock, Minutes, Pie, Bar, Dots, Moon, Words ("half left"), or Hidden. Click it or press ⌃⌥Space for a panel with the running block, pause and skip, and the same page to type on.
 - **Pages are Markdown files.** Each page is a `.md` file: tasks become checkboxes (`- [ ] Write - 20`), notes become list items, and logged pomodoros and folds sit in a small front matter block at the top. Check a box in another app and it's checked in Tempo. File → Import Markdown… (⌘O) or dropping files on the window adds them as pages; File → Export Page as Markdown… (⇧⌘E) and Export All Pages… share them. In a browser, pages stay in the browser and export downloads them.
+- **Search.** ⌘F finds on the page you're on: matches stay lit where they live and the rest dims, ↵ walks them, Esc puts the caret there and ⌥⌘↵ starts what you found. ⌘F again (or ⌥⌘F) looks through every page; before you type it lists the pages you edited last. Words can come in any order, accents and case don't matter, and `#tag` works too.
 - **Mini timer.** ⇧⌘M shrinks the window into a small timer that floats above everything.
 - **A sidebar that folds away.** ⌘\ (or the top-left button, or View → Hide Sidebar) folds it into a slim rail of page rings; narrow windows hide it and slide it over the page when you ask.
 - **Sound.** Four packs (Singing bowl, Kalimba, Glass, Tide) designed as gestures: entering focus falls and settles, leaving it rises and opens. Optional focus ambience (brown noise, rain, waves) fades in as a focus block starts and thins out over its last seconds. A soft heads-up one minute before a block ends.
@@ -145,6 +146,9 @@ Every timer key has ⌘, so it works while you type. They're all in the **Timer*
 | ⇧⌘M | Floating mini timer |
 | Space / F | Pause / resume, focus mode (only when you're not typing) |
 | ⌘\ or ⌃⌘S | Hide / show the sidebar (View menu) |
+| ⌘F | Find on this page; press again for every page (Edit → Find) |
+| ⌥⌘F | Search every page |
+| ⌘G / ⇧⌘G | Next / previous match (also ↵ / ⇧↵ in the search field) |
 | ⌘1…9 | Jump to a plan or project (in sidebar order) |
 | ⌘N / ⇧⌘N | New plan / new project |
 | ⌃⌥Space | Menu bar panel, from anywhere |

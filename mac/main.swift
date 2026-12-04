@@ -222,6 +222,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         refreshBackground()
     }
 
+    // Edit → Find: search this page, every page, and step through the matches (the page handles the keys first).
+    func findMenu(_ mi: (String, Selector?, String, NSEvent.ModifierFlags) -> NSMenuItem) -> NSMenuItem {
+        let item = NSMenuItem(title: "Find", action: nil, keyEquivalent: ""), m = NSMenu(title: "Find")
+        [mi("Find…", #selector(menuFind), "f", .command),
+         mi("Search Every Page…", #selector(menuFindAll), "f", [.command, .option]),
+         mi("Find Next", #selector(menuFindNext), "g", .command),
+         mi("Find Previous", #selector(menuFindPrev), "g", [.command, .shift])].forEach { m.addItem($0) }
+        item.submenu = m
+        return item
+    }
+    @objc func menuFind() { showWindow(); send("find") }
+    @objc func menuFindAll() { showWindow(); send("findAll") }
+    @objc func menuFindNext() { send("findNext") }
+    @objc func menuFindPrev() { send("findPrev") }
+
     func buildMainMenu() {
         let main = NSMenu()
         func sub(_ title: String, _ items: [NSMenuItem]) {
@@ -262,6 +277,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Copy", #selector(NSText.copy(_:)), "c"),
             mi("Paste", #selector(NSText.paste(_:)), "v"),
             mi("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            findMenu(mi),
         ])
         // The page sees these keys first and handles them itself (⌘\ too); the items are here to be found and clicked.
         let side = mi("Hide Sidebar", #selector(menuSidebar), "s", [.command, .control])

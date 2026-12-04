@@ -19,6 +19,9 @@
       <div class="top-end">
       <!-- In a browser (the try-it copy on the site): say where pages live and point to the Mac app. -->
       <div class="trial browser-only"><span class="trial-note">Your pages stay in this browser</span><a class="trial-get" href="../#get">Get the Mac app</a></div>
+      <button class="icon-btn" data-act="find" title="Find  ⌘F" aria-label="Find">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+      </button>
       <button class="icon-btn" data-act="settings" title="Settings  ⌘," aria-label="Settings">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
       </button>
@@ -29,6 +32,23 @@
       <nav class="side" id="side" aria-label="Plans and projects"></nav>
       <main class="doc" id="doc">
         <header class="doc-head" id="docHead"></header>
+        <!-- Search: ⌘F this page, ⌘F again (or ⌥⌘F) every page -->
+        <div class="find" id="find" role="search">
+          <svg class="fd-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+          <input class="fd-q" id="findQ" type="text" placeholder="Find on this page" aria-label="Search" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">
+          <span class="fd-n" id="findN" aria-live="polite"></span>
+          <span class="fd-esc"><kbd>esc</kbd> goes there</span>
+          <span class="fd-nav">
+            <button class="icon-btn sm" type="button" data-fd="prev" title="Previous  ⇧⌘G" aria-label="Previous match"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+            <button class="icon-btn sm" type="button" data-fd="next" title="Next  ⌘G" aria-label="Next match"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          </span>
+          <span class="fd-scope">
+            <button type="button" id="findPage" data-fd="page" aria-pressed="true" title="Find on this page  ⌘F">This page</button>
+            <button type="button" id="findAll" data-fd="all" aria-pressed="false" title="Search every page  ⌥⌘F">Every page<span id="findAllN"></span></button>
+          </span>
+          <button class="icon-btn sm" type="button" data-fd="close" title="Close  Esc" aria-label="Close search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <section class="find-view" id="findView" aria-label="Search results"></section>
         <div class="ledger" id="ledger"></div>
         <div id="backlinks"></div>
         <div id="guidePanel"></div>
