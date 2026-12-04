@@ -679,7 +679,7 @@ body.v-pop::-webkit-scrollbar { display: none; }
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--ans-w); column-gap: 28px;
   flex: 1 0 auto; padding-bottom: 32px;
 }
-.lg-text { position: relative; min-width: 0; min-height: calc(var(--lh) * 8); }
+.lg-text { position: relative; min-width: 0; min-height: calc(var(--lh) * 8); cursor: text; }
 /* The page is one contenteditable (.lg-mirror), one div per line. A line's indentation is padding, one column
    (0.8em) per leading tab of the view, so a level is the same width in every font and a wrapped line hangs under its
    own text. Kerning and ligatures stay off so a line's width doesn't jump as its colours change. */
@@ -688,7 +688,7 @@ body.v-pop::-webkit-scrollbar { display: none; }
   font-variation-settings: "ROND" var(--ed-rond); font-kerning: none; font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "calt" 0;
   letter-spacing: var(--ed-track, 0); margin: 0; padding: 0; border: 0; width: 100%;
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
-  position: relative; color: var(--text); min-height: inherit; outline: none; caret-color: transparent; cursor: text;
+  position: relative; color: var(--text); outline: none; caret-color: transparent; cursor: text;
   -webkit-user-select: text; user-select: text;
 }
 .lg-mirror .ln { padding-left: calc(var(--n, 0) * var(--fs) * .8); }

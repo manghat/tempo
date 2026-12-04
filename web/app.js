@@ -2431,7 +2431,11 @@ Marketing and planning - 3
     ce.addEventListener('blur', () => { closeAc(); chip.classList.remove('on'); });
     // Re-measure after a resize, on the next frame (painting inside the callback can resize the ledger again).
     let roRaf = 0;
-    if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }).observe(host);
+    // The page is watched as well as the editor: a line that wraps differently (a font arriving) moves the lines
+    // under it without changing the editor's size, which is held by its minimum height.
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }); ro.observe(host); ro.observe(ce); }
+    // Below the last line is still the page: a click there puts the caret at the end.
+    textEl.addEventListener('mousedown', (e) => { if (e.target === textEl && e.button === 0) { e.preventDefault(); ed.focusEnd(); } });
     editors.push(ed);
     return ed;
   }
