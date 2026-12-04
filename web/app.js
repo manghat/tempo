@@ -950,6 +950,7 @@ Marketing and planning - 3
   // from a copy (both there).
   let diskNames = null;
   function applyDisk(changed, removed) {
+    outsideEdits++;
     let touched = false;
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
     (changed || []).forEach((f) => {
@@ -1433,6 +1434,7 @@ Marketing and planning - 3
   }
 
   function external(s) {
+    outsideEdits++;
     clearTimeout(saveT); dirty = false;
     const focusedEd = editors.find((e) => document.activeElement === e.ta);
     const wasRun = !!S.run;
@@ -1565,6 +1567,8 @@ Marketing and planning - 3
 
   // ───────────────────────── Editors ─────────────────────────
   const editors = [];
+  // Bumped when pages change outside this window (the other view, another app): ⌘Z never undoes someone else's edit.
+  let outsideEdits = 0;
   function zoomOutOf(doc) {
     const L = parseLines(doc.text, doc.kind), r = L.findIndex((l) => l.type !== 'blank' && l.key === doc.zoom);
     setZoom(doc, r >= 0 && L[r].parent >= 0 ? L[L[r].parent].key : null);
@@ -1758,8 +1762,10 @@ Marketing and planning - 3
         const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}`;
         if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; ed.reproject(false); }
         else {
-          // The page changed elsewhere (split, +, an outside edit): ⌘Z can take that back too.
-          if (ed.lastFull != null && d.text !== ed.lastFull) { undoS.push({ text: ed.lastFull, sel: selPage() }); redoS = []; lastKind = ''; }
+          // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
+          // A change from outside (the other view, another app) starts the history afresh instead.
+          if (seenOutside !== outsideEdits) { seenOutside = outsideEdits; undoS = []; redoS = []; lastKind = ''; }
+          else if (ed.lastFull != null && d.text !== ed.lastFull) { undoS.push({ text: ed.lastFull, sel: selPage() }); redoS = []; lastKind = ''; }
           if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
         }
         sig = s;
@@ -1963,7 +1969,7 @@ Marketing and planning - 3
 
     // ─── Editing: every change goes through replace() (or setPage() for a whole new page), with our own undo ───
     // Typing in a row is one undo step (until you pause or move); each structural edit is its own step.
-    let undoS = [], redoS = [], lastKind = '', lastAt = 0, lastEnd = -1;
+    let undoS = [], redoS = [], lastKind = '', lastAt = 0, lastEnd = -1, seenOutside = 0;
     const selPage = () => {
       const v = ed.view; if (!v || v.empty) return { f0: 0, c0: 0 };
       const a = lineOf(s0), b = lineOf(s1), col = (k, p) => toPageCol(rawLine(v, v.vis[k]), v.base, p - lineStart(k));
@@ -2068,7 +2074,8 @@ Marketing and planning - 3
 
     // The clipboard gets the page's two-space indentation; pasted indentation becomes the view's tabs. Plain text only.
     const inLead = (s, i) => { for (let j = i - 1; j >= 0 && s[j] !== '\n'; j--) if (s[j] !== ' ' && s[j] !== '\t') return false; return true; };
-    const selText = () => { let s = ''; for (let i = s0; i < s1; i++) s += val[i] === '\t' && inLead(val, i) ? ' ' : val[i]; return s; };
+    // A selection that ends where a line's text starts (⇧↓ from a line start) doesn't take that line's indentation along.
+    const selText = () => { let s = ''; for (let i = s0; i < s1; i++) s += val[i] === '\t' && inLead(val, i) ? ' ' : val[i]; return s.replace(/\n +$/, '\n'); };
     function pasteText(t) {
       const first = inLead(val, s0);
       insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'), 'paste');
