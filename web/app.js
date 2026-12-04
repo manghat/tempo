@@ -41,6 +41,16 @@ Marketing and planning - 3
     theme: 'dark', edSpacing: 'regular', edTrack: 0,
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
+    // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
+    // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
+    tags: [
+      { name: 'essential', hint: 'Must happen, even if the day goes sideways', color: 'rose' },
+      { name: 'quick', hint: 'Under a pomodoro. Good for low-energy moments', color: 'lime' },
+      { name: 'deep', hint: 'Needs a long, unbroken block. Give it your best hours', color: 'indigo' },
+      { name: 'waiting', hint: 'Stuck on someone else. Out of your head until they reply', color: 'sand' },
+      { name: 'someday', hint: 'Not now, not forgotten', color: 'stone' },
+    ],
+    tagStarters: true,
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
@@ -652,6 +662,39 @@ Marketing and planning - 3
     }));
     return [...n.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }
+  // The starter tags from Settings → Tags, cleaned up (a hand-edited settings file can hold anything).
+  const TAG_NAME_RE = /^\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*$/u;
+  const TAG_COLORS = ['violet', 'rose', 'lime', 'indigo', 'sand', 'stone', 'teal'];
+  const cleanTagName = (s) => String(s || '').trim().replace(/^#+/, '').toLowerCase();
+  function starterTags() {
+    const raw = Array.isArray(S.settings.tags) ? S.settings.tags : DEFAULT_SETTINGS.tags, seen = new Set();
+    return raw.map((x) => x && typeof x === 'object' ? { name: cleanTagName(x.name), hint: String(x.hint || '').trim(), color: TAG_COLORS.includes(x.color) ? x.color : 'violet' } : null)
+      .filter((x) => x && TAG_NAME_RE.test(x.name) && !seen.has(x.name) && seen.add(x.name));
+  }
+  const starterOf = (t) => starterTags().find((x) => x.name === t) || null;
+  // What typing #q offers: tags in use first (the ones that start with q, then the ones that contain it), then the
+  // starter tags not used yet, each with its hint, so the set is visible before it's used. Never what's already typed.
+  function tagSuggestions(q) {
+    const lq = String(q || '').toLowerCase(), used = tagIndex(), inUse = new Set(used.map(([t]) => t));
+    const rank = (t) => (t.startsWith(lq) ? 0 : 1);
+    const mine = used.filter(([t]) => t !== lq && t.includes(lq)).sort((a, b) => rank(a[0]) - rank(b[0]))
+      .map(([t, n]) => { const s = starterOf(t); return { insert: '#' + t, label: '#' + t, sub: plural(n, 'line') + (s && s.hint ? ` · ${s.hint}` : ''), t }; });
+    const starters = starterTags().filter((s) => !inUse.has(s.name) && s.name !== lq && s.name.includes(lq))
+      .sort((a, b) => rank(a.name) - rank(b.name))
+      .map((s) => ({ insert: '#' + s.name, label: '#' + s.name, sub: s.hint || 'Suggested tag', t: s.name, starter: true }));
+    return [...mine, ...starters].slice(0, 8);
+  }
+  // Tag colours: each starter tag's ink (styles.css --tc-*) for anything that carries data-t="<tag>", nested tags
+  // included. Colour only, so the editor's mirror keeps the textarea's widths.
+  function applyTagTints() {
+    let el = document.getElementById('tagTints');
+    if (!el) { el = document.createElement('style'); el.id = 'tagTints'; document.head.appendChild(el); }
+    const css = starterTags().filter((s) => s.color !== 'violet')
+      .map((s) => `[data-t="${s.name}"],[data-t^="${s.name}/"]{--tag:var(--tc-${s.color})}`).join('\n');
+    if (el.textContent !== css) el.textContent = css;
+  }
+  // Marks the tags in hlLine's output with data-t, for the places outside the editor that show lines (tag view, guide).
+  const tintTags = (html) => html.replace(/<span class="hl-tag">#([^<]*)<\/span>/g, (m, t) => `<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`);
   // The lines carrying a tag, page by page.
   function tagged(tag) {
     return S.docs.map((d) => ({ doc: d, lines: parseLines(d.text, d.kind).filter((l) => tagHas(l.tags, tag)) })).filter((x) => x.lines.length);
@@ -1444,6 +1487,7 @@ Marketing and planning - 3
     if (focusedEd && focusedEd.lastFull != null) { const d = docById(focusedEd.docId); if (d && d.text !== focusedEd.lastFull) { d.text = focusedEd.lastFull; save(); } }
     if (S.run && S.run.kind === 'plan' && !S.run.items.length) syncRunFromDoc();
     if (PRIMARY) { syncNative(); if (S.run && S.run.phase === 'running') advance(); }
+    applyTagTints(); // the other window may have changed Settings → Tags
     renderAll();
   }
 
@@ -2147,10 +2191,7 @@ Marketing and planning - 3
     function acItems(kind, q) {
       const d = doc(), nq = norm(q), words = nq.split(' ').filter(Boolean);
       const fits = (s) => words.every((w) => s.includes(w));
-      if (kind === 'tag') {
-        return tagIndex().filter(([t]) => t !== q.toLowerCase() && t.includes(q.toLowerCase())).slice(0, 8)
-          .map(([t, n]) => ({ insert: '#' + t, label: '#' + t, sub: plural(n, 'line') }));
-      }
+      if (kind === 'tag') return tagSuggestions(q);
       const pages = S.docs.filter((x) => fits(norm(docName(x)))).map((x) => ({ insert: docName(x), label: docName(x), sub: x.kind === 'plan' ? 'Plan' : 'Project', page: true, rank: norm(docName(x)).startsWith(nq) ? 0 : 1 }));
       const lines = [], here = ed.view && !ed.view.empty ? ed.view.vis[lineOf(ta.selectionStart)] : -1;
       if (words.length) {
@@ -2382,7 +2423,7 @@ Marketing and planning - 3
   if (/[?&]test\b/.test(location.search)) {
     window.TempoTest = { state: () => S, parseLines, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
-      tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor };
+      tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML() };
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc);
@@ -2411,7 +2452,9 @@ Marketing and planning - 3
   // so they always match the current pomodoro length.
   function guideHTML(kind) {
     const pomo = S.settings.pomo;
-    const row = (code, read) => `<div class="g-row"><code>${hlLine(code, kind)}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
+    const row = (code, read) => `<div class="g-row"><code>${tintTags(hlLine(code, kind))}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
+    const starters = starterTags(), eg = starters.find((s) => s.name === 'deep') || starters[0];
+    const startRow = starters.length ? row(`Rewrite onboarding #${eg.name}`, `tags to start with: ${starters.map((s) => `<span class="g-tag" data-t="${esc(s.name)}" title="${esc(s.hint)}">#${esc(s.name)}</span>`).join(' ')}. Type # to pick one, or make up your own. Settings → Tags changes the list`) : '';
     const plan = (code) => parse(code, 'plan')[0];
     const proj = (code) => parse(code, 'project')[0];
     const shared = (qs) => `
@@ -2420,6 +2463,7 @@ Marketing and planning - 3
           ${row('✓ Outline - ' + (kind === 'plan' ? '20' : '1'), 'checked off (⌘⇧↵)')}
           ${row(qs, 'a question, answered on the right')}
           ${row('Call Priya #work/clients', 'a tag. A slash nests it under #work. ⌘-click shows only those lines; the sidebar lists every page')}
+          ${startRow}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# later', 'a comment (a space after the #)')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
@@ -2458,7 +2502,7 @@ Marketing and planning - 3
     syncNameInput($('#docName'), d);
     setText('#docKind', d.kind === 'plan' ? 'Day plan · numbers are minutes' : 'Project · numbers are pomodoros');
     const show = S.settings.guide || !d.text.trim();
-    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}` : '';
+    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
     if (lastGuide !== gk) {
       lastGuide = gk;
       $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
@@ -2485,15 +2529,17 @@ Marketing and planning - 3
     if (!tagView) { setHTML('#tagView', ''); return; }
     const groups = tagged(tagView), n = groups.reduce((a, g) => a + g.lines.length, 0);
     const kids = tagIndex().filter(([t]) => t.startsWith(tagView + '/') && !t.slice(tagView.length + 1).includes('/'));
-    const parent = tagView.includes('/') ? tagView.slice(0, tagView.lastIndexOf('/')) : null;
+    const parent = tagView.includes('/') ? tagView.slice(0, tagView.lastIndexOf('/')) : null, st = starterOf(tagView);
     setHTML('#tagView', `<header class="tv-head">
-        <div class="tv-title">${parent ? `<button class="tv-up" data-tag="${esc(parent)}">#${esc(parent)}</button><span class="tv-sep">/</span><span>${esc(tagView.slice(parent.length + 1))}</span>` : `#${esc(tagView)}`}</div>
+        <div class="tv-title" data-t="${esc(tagView)}">${parent ? `<button class="tv-up" data-tag="${esc(parent)}">#${esc(parent)}</button><span class="tv-sep">/</span><span>${esc(tagView.slice(parent.length + 1))}</span>` : `#${esc(tagView)}`}</div>
         <span class="tv-n">${n ? `${plural(n, 'line')} on ${plural(groups.length, 'page')}` : 'No lines have this tag now'}</span>
         <button class="icon-btn sm" data-act="closeTag" title="Back to the page (Esc)" aria-label="Back to the page"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </header>
-      ${kids.length ? `<div class="tv-kids">${kids.map(([t, c]) => `<button class="tv-kid" data-tag="${esc(t)}">#${esc(t)} <span>${c}</span></button>`).join('')}</div>` : ''}
+      ${st && st.hint ? `<p class="tv-hint">${esc(st.hint)}</p>` : ''}
+      ${!n ? `<p class="tv-empty">Add <span class="tv-eg" data-t="${esc(tagView)}">#${esc(tagView)}</span> to any line, in a plan or a project, and it shows up here.</p>` : ''}
+      ${kids.length ? `<div class="tv-kids">${kids.map(([t, c]) => `<button class="tv-kid" data-tag="${esc(t)}" data-t="${esc(t)}">#${esc(t)} <span>${c}</span></button>`).join('')}</div>` : ''}
       ${groups.map((g) => `<div class="tv-page"><button class="tv-pname" data-goto="${g.doc.id}:-1" data-tagfilter="${esc(tagView)}">${esc(docName(g.doc))}<span>${g.doc.kind === 'plan' ? 'Plan' : 'Project'}</span></button>
-        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind)}</span></button>`).join('')}</div>`).join('')}`);
+        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${tintTags(hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind))}</span></button>`).join('')}</div>`).join('')}`);
   }
 
   // The bar along the bottom: the running block (or what's next between blocks), a summary of this page, and the
@@ -2531,13 +2577,19 @@ Marketing and planning - 3
     return `${card}<div class="dock-sum">${sum}</div><div class="dock-act">${btn}</div>`;
   }
 
-  // The tags in use, nested by "/": #work/clients sits under #work.
+  // The tags in use, nested by "/": #work/clients sits under #work. Then, faintly, the starter tags not used yet
+  // (count 0), so the feature can be found before it's used; Hide (or Settings → Tags) puts them away.
   function tagsHTML() {
-    const tags = tagIndex(); if (!tags.length) return '';
-    return `<div class="side-tags"><div class="side-label"><span>Tags</span></div>${tags.map(([t, n]) => {
+    const tags = tagIndex(), inUse = new Set(tags.map(([t]) => t));
+    const spare = S.settings.tagStarters === false ? [] : starterTags().filter((s) => !inUse.has(s.name));
+    if (!tags.length && !spare.length) return '';
+    const row = (t, n, cls, title) => {
       const depth = t.split('/').length - 1, leaf = t.split('/').pop();
-      return `<button class="side-tag" data-tag="${esc(t)}" style="--d:${depth}" title="#${esc(t)}" aria-current="${tagView === t}"><span class="st-name">${depth ? '' : '#'}${esc(leaf)}</span><span class="st-n">${n}</span></button>`;
-    }).join('')}</div>`;
+      return `<button class="side-tag${cls}" data-tag="${esc(t)}" data-t="${esc(t)}" style="--d:${depth}" title="${esc(title)}" aria-current="${tagView === t}"><span class="st-name">${depth ? '' : '#'}${esc(leaf)}</span><span class="st-n">${n}</span></button>`;
+    };
+    return `<div class="side-tags"><div class="side-label"><span>Tags</span>${spare.length ? '<button class="side-add st-hide" data-act="hideStarterTags" title="Hide the suggested tags you haven’t used (Settings → Tags brings them back)">Hide</button>' : ''}</div>${
+      tags.map(([t, n]) => { const s = starterOf(t); return row(t, n, '', `#${t}${s && s.hint ? ` · ${s.hint}` : ''}`); }).join('')}${
+      spare.map((s) => row(s.name, 0, ' starter', `#${s.name}${s.hint ? ` · ${s.hint}` : ''}. Type it on any line to use it`)).join('')}</div>`;
   }
   function renderSide() {
     const C = 2 * Math.PI * 8, order = sidebarOrder();
@@ -3008,7 +3060,7 @@ Marketing and planning - 3
     $('#sBarTitle').checked = S.settings.barTitle;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     const dlg = $('#settings'); if (!dlg.open) dlg.showModal();
-    renderPickers(); renderUpdate(); renderPages();
+    renderPickers(); renderUpdate(); renderPages(); renderTagSettings();
   }
   $('#pgReveal').addEventListener('click', revealPage);
   $('#pgChange').addEventListener('click', () => native({ type: 'chooseFolder' }));
@@ -3032,6 +3084,48 @@ Marketing and planning - 3
   $('#updSub').addEventListener('click', (e) => { if (e.target.id === 'updNotes' && UPD) openURL(UPD.page); });
   $('#settings').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
+  // Settings → Tags: the starter set. An edit is kept when you press Enter or leave the field. It never rewrites
+  // pages: renaming #deep here leaves every #deep in the text as it is (the dialog says so).
+  function setTags(list) {
+    S.settings.tags = list.map((s) => ({ name: s.name, hint: s.hint, color: s.color })); save();
+    applyTagTints(); lastGuide = ''; renderTagSettings(); renderAll();
+  }
+  function renderTagSettings() {
+    if (!$('#settings').open) return;
+    $('#sTagStarters').checked = S.settings.tagStarters !== false;
+    const list = starterTags();
+    $('#setTags').innerHTML = list.length ? list.map((s, i) => `<div class="tg-row" data-t="${esc(s.name)}">
+        <button type="button" class="tg-dot" data-tgc="${i}" title="Colour: ${s.color}. Click for the next one" aria-label="Colour of #${esc(s.name)}: ${s.color}. Change it"></button>
+        <label class="tg-name"><span>#</span><input data-tgn="${i}" value="${esc(s.name)}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Tag name"></label>
+        <input class="tg-hint" data-tgh="${i}" value="${esc(s.hint)}" placeholder="What it’s for" spellcheck="false" aria-label="What #${esc(s.name)} is for">
+        <button type="button" class="icon-btn sm tg-x" data-tgx="${i}" title="Take #${esc(s.name)} off the list" aria-label="Remove #${esc(s.name)}">✕</button></div>`).join('')
+      : '<div class="set-sub tg-none">No starter tags. Tags you type still work as always.</div>';
+  }
+  $('#setTags').addEventListener('click', (e) => {
+    const list = starterTags(), c = e.target.closest('[data-tgc]'), x = e.target.closest('[data-tgx]');
+    if (c) { const s = list[+c.dataset.tgc]; s.color = TAG_COLORS[(TAG_COLORS.indexOf(s.color) + 1) % TAG_COLORS.length]; setTags(list); $(`[data-tgc="${c.dataset.tgc}"]`).focus(); }
+    else if (x) { list.splice(+x.dataset.tgx, 1); setTags(list); }
+  });
+  $('#setTags').addEventListener('change', (e) => {
+    const list = starterTags(), el = e.target;
+    if (el.dataset.tgn != null) {
+      const i = +el.dataset.tgn, name = cleanTagName(el.value);
+      // Not a tag (a space, a leading digit) or already on the list: put the old name back.
+      if (!TAG_NAME_RE.test(name) || list.some((s, j) => j !== i && s.name === name)) { el.value = list[i].name; el.classList.remove('bad'); void el.offsetWidth; el.classList.add('bad'); return; }
+      list[i].name = name; setTags(list);
+    } else if (el.dataset.tgh != null) { list[+el.dataset.tgh].hint = el.value.trim().slice(0, 120); setTags(list); }
+  });
+  // Enter keeps the edit instead of submitting the dialog.
+  $('#setTags').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } });
+  $('#tgAdd').addEventListener('click', () => {
+    const list = starterTags(); let name = 'new', k = 2;
+    while (list.some((s) => s.name === name)) name = `new${k++}`;
+    list.push({ name, hint: '', color: 'violet' }); setTags(list);
+    const inp = $(`[data-tgn="${list.length - 1}"]`); if (inp) { inp.focus(); inp.select(); }
+  });
+  $('#tgReset').addEventListener('click', (e) => arm(e.currentTarget, 'Click again to reset', () => setTags(DEFAULT_SETTINGS.tags)));
+  $('#sTagStarters').addEventListener('change', (e) => { S.settings.tagStarters = e.target.checked; save(); renderAll(); });
+
   // ───────────────────────── Clicks (one delegated handler) ─────────────────────────
   const ACTS = {
     settings: openSettings,
@@ -3046,6 +3140,7 @@ Marketing and planning - 3
     reveal: () => revealRun(),
     side: () => toggleSide(),
     closeTag: () => { tagView = null; renderAll(); },
+    hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
@@ -3191,6 +3286,7 @@ Marketing and planning - 3
   if (!IS_POP) bindDrop();
   S.docs.forEach(tidyKeys);
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
+  applyTagTints();
   renderAll();
   if (PRIMARY) { if (S.run && S.run.phase === 'running') advance(); syncNative(); }
   if (!IS_POP) native({ type: 'zoom', level: +S.settings.zoom || 1 });
