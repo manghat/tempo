@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var updatePage: URL?
     var updateTimer: Timer?
     var updateMenuItem: NSMenuItem?
+    var sidebarMenuItem: NSMenuItem?
+    var focusMenuItem: NSMenuItem?
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
@@ -261,17 +263,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Paste", #selector(NSText.paste(_:)), "v"),
             mi("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
-        // ⌘+ / ⌘- / ⌘0. The page sees these keys first and handles them itself; the items are here to be found and clicked.
+        // The page sees these keys first and handles them itself (⌘\ too); the items are here to be found and clicked.
+        let side = mi("Hide Sidebar", #selector(menuSidebar), "s", [.command, .control])
+        sidebarMenuItem = side
         sub("View", [
+            side,
+            .separator(),
             mi("Zoom In", #selector(menuZoomIn), "="),
             mi("Zoom Out", #selector(menuZoomOut), "-"),
             mi("Actual Size", #selector(menuZoomReset), "0"),
         ])
+        // There's no timer page: the page is the timer, and every control is here and on a key (the page handles the keys first).
+        let focus = mi("Focus Mode", #selector(menuFocus), "f", [.command, .shift])
+        focusMenuItem = focus
         sub("Timer", [
+            mi("Start", #selector(menuStart), "\r"),
+            mi("Start This Line", #selector(menuStartLine), "\r", [.command, .option]),
+            .separator(),
             mi("Pause / Resume", #selector(menuToggle), "p"),
             mi("Finish Block", #selector(menuSkip), "]"),
-            mi("Show Timer", #selector(menuShow), "t"),
+            mi("Add 5 Minutes", #selector(menuAdd5), "=", [.command, .option]),
+            mi("Restart Block", #selector(menuRestart)),
+            mi("End Timer", #selector(menuEnd), "p", [.command, .option]),
             .separator(),
+            focus,
+            mi("Go to Running Block", #selector(menuShow), "t"),
             mi("Mini Timer", #selector(menuPip), "m", [.command, .shift]),
         ])
         sub("Window", [
@@ -333,6 +349,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     @objc func menuToggle() { send("toggle") }
     @objc func menuSkip() { send("skip") }
+    @objc func menuStart() { showWindow(); send("start") }
+    @objc func menuStartLine() { showWindow(); send("startLine") }
+    @objc func menuAdd5() { send("add5") }
+    @objc func menuRestart() { send("restart") }
+    @objc func menuEnd() { send("end") }
+    @objc func menuFocus() { send("focusMode") }
+    @objc func menuSidebar() { showWindow(); send("sidebar") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
     @objc func menuZoomIn() { send("zoomIn") }
@@ -451,6 +474,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             popover.performClose(nil); openSettings()
         case "closePop":
             popover.performClose(nil)
+        case "sidebar":
+            if let shown = body["shown"] as? Bool { sidebarMenuItem?.title = shown ? "Hide Sidebar" : "Show Sidebar" }
+        case "focusMode":
+            if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
         case "size":
             if let h = body["h"] as? Double {
                 let H = CGFloat(min(max(h, 160), 700))

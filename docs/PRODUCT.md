@@ -11,10 +11,10 @@ The owner cares most about: beautiful, extremely intuitive, minimal, flexible. R
 Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A Ledger, B Timeline, C Ghost text). Decision: **A as the main window, plus C's inline `?` questions.**
 
 - The text fills the window. Each line's meaning is shown on the same line, right-aligned: start time + duration (plan), dots + count (project), live countdown on the running line, which also fills up behind the text.
-- **Notes anywhere.** Any line that isn't a task is just text: details, links (⌘-click opens), ideas. Lines indented under a task are that task's notes and follow it into the timer.
+- **Notes anywhere.** Any line that isn't a task is just text: details, links (⌘-click opens), ideas. Lines indented under a task are that task's notes; in focus mode they stay lit with it.
 - **Questions.** A line starting with `?` is answered on the right. Plan: finish, left, focus, breaks, next. Project: left, days, done, next.
-- A bottom dock holds the running timer chip, a one-line summary and the one action that matters.
-- Every editor (main window, timer's edit drawer, menu bar panel) is the same ledger component; compact variants only change density.
+- A bottom dock holds the running block (or what's next between blocks), a one-line summary and the one action that matters.
+- Every editor (main window, menu bar panel) is the same ledger component; compact variants only change density.
 
 ## Syntax rules (settled)
 - A task needs a separator (`Task - 20`, `Task: 20`) **or** an explicit unit (`Task 20m`). So "read chapter 5" stays a note.
@@ -31,7 +31,20 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - Multiple plans and projects live in a sidebar; switching never stops a running timer.
 - Menu bar: click or ⌃⌥Space opens a panel with the run card and a compact ledger; display styles (Clock, Minutes, Pie, Bar, Dots, Moon, Words, Hidden) and ambience are folded under "Menu bar & sound".
 - Sound: four synthesised packs (bowl, kalimba, glass, tide). Entering focus falls and settles; leaving rises and opens. Ambience fades in after a focus block starts and thins out in its last 10s. Soft heads-up one minute before a block ends.
-- Timer view stays calm: ring, title, the task's notes, and a 3-line excerpt of the page. Panels use a simple ring mark, no emoji. The mini timer keeps the task's name and drops the breadcrumb.
+- ~~Timer view stays calm: ring, title, the task's notes, and a 3-line excerpt of the page.~~ Reversed in Dec 2026: there is no timer view any more (see "The page is the timer"). Panels use a simple ring mark, no emoji. The mini timer keeps the task's name and drops the breadcrumb.
+
+## The page is the timer (decided Dec 2026)
+The owner asked: "I am thinking of getting rid of the timer page altogether and have all the functionality driven from the notes page and keyboard shortcuts." This reverses "Timer view stays calm" above. The full-screen timer (ring, eyebrow, breadcrumb, notes, 3-line peek, edit drawer, ready and done screens) is gone. What it gave a person, and where that lives now:
+- **"I'm doing this one thing now."** The running line is the hero: it counts down and fills, and when a block starts its band and the dock breathe out once (the old ring's jump) and the line scrolls into view, unless you're typing elsewhere on the page. **Focus mode** (⇧⌘F, F when not typing, or clicking the countdown on the running line) dims everything except the running step, the notes under it and the lines it sits under. Chosen over zooming in: zoom is saved view state that also decides what Start runs, and it would have to hop to each next block; dimming keeps the page still and the rest one glance away. Focus mode is remembered and follows the run from block to block.
+- **Time left at a glance.** The dock's run card: ring, big time, "until 3:58", what it is (Focus · 2 of 6 / Pomodoro 2 of 3) and its name, pause and skip; +5, restart and End appear on hover. Plus the menu bar, the menu bar panel and the mini timer (⇧⌘M), which now shows only the run.
+- **Control without the mouse.** Every timer key has ⌘ so it works while typing: ⌘↵ start, ⌥⌘↵ start the line under the caret, ⌘P pause, ⌘] finish block, ⌥⌘= +5 min, ⌥⌘P end (press twice), ⇧⌘F focus mode, ⌘T go to the running line. All are in the Timer menu and the `?` guide. (⌥⌘. was the first choice for End, but the editor treats ⌘ with `.` as zoom.)
+- **Between blocks** (break to start, the next pomodoro, a branch or the whole thing done) is a card in the dock, the panel and the mini timer, not a screen. ⌘↵ does its main action. Confetti stays for real endings (a branch, a project, a plan).
+- **The plan's summary** ("4 blocks and 1h 20m of focus, 2:00 to 3:30 PM. Planned 1h 15m · took 1h 20m") is the done card; Run it again and Clear sit beside it. Restart plan stays in the dock; restart block is in the run card and the Timer menu.
+- **Editing while it runs** is just the page (the drawer's job is gone).
+- "Show" (menu, notifications, ⌘T, the panel's Show) brings the window forward with the caret at the end of the running line.
+
+## Collapsible sidebar (decided Dec 2026)
+The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail of page rings** rather than nothing: the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
 
 ## Outlining (built, Nov 2026)
 Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
@@ -47,7 +60,7 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 ## Roll-up (decided Dec 2026)
 The owner found the earlier "budget, never an override" rule produced numbers that contradicted the text (`Development - 2` next to `1/5`) or vanished (`Marketing plan - 2` with one step of 1 showed `0/1`). Full case table and reasoning: `docs/OUTLINE.md` ("How numbers relate up the tree", "Roll-up, case by case"). Decisions:
 - **In a project, a parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the project.
-- The part not split into steps yet shows as a quiet **`N spare`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel, drawer) show just the number in a dashed outline, and `+N` in gold.
+- The part not split into steps yet shows as a quiet **`N spare`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel) show just the number in a dashed outline, and `+N` in gold.
 - In the text, a parent's own number reads as an **estimate**: muted with a dotted underline (gold when over). Colour and underline only, so the textarea and mirror stay aligned in any font.
 - **Projects** don't run spare pomodoros; they count in totals and `? left`, and a branch with some left isn't done (no early celebration) until you add steps or check it off. When nothing is left to start, the dock says *Add a step to start*.
 - **Plans** only run steps. A parent's spare time is shown but not scheduled, so later start times move up as you split. (Owner's call, Dec 2026; 2.2 ran it as a block.) The word is "spare" (owner's call; was "unplanned").

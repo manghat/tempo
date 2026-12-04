@@ -55,11 +55,13 @@ Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/t
 - **Wiki links.** `[[Launch]]` links to a page, `[[Launch › Pricing]]` to a line in it (it opens zoomed into that line), and `[[Pricing]]` to a line on the same page. Type `[[` for suggestions. A link to a page that doesn't exist yet is dashed and makes the page when you open it. `[label](https://…)` links to the web. Under each page, *Linked from* lists the lines elsewhere that point to it.
 - **Light or dark, and type you tune.** Settings → Theme: System, Light (warm paper) or Dark. Settings → Type: Mono, Allo or System, weight, cursor style, line spacing and letter spacing.
 - **Plans and projects, as many as you like.** The sidebar keeps each one with its progress. Switch any time; a running timer keeps going.
-- **Edit while it runs.** Press E in the timer (or edit from the page). Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
+- **The page is the timer.** Start with ⌘↵ and keep typing: the running line counts down and fills, and the bar along the bottom shows the time with pause and skip (+5, restart and End on hover). Between blocks the bar asks what's next. ⇧⌘F (focus mode) dims everything but the step you're on. Every control has a key, listed below and in the Timer menu.
+- **Edit while it runs.** Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
 - **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
 - **Menu bar.** The countdown sits in the menu bar in one of eight styles: Clock, Minutes, Pie, Bar, Dots, Moon, Words ("half left"), or Hidden. Click it or press ⌃⌥Space for a panel with the running block, pause and skip, and the same page to type on.
 - **Pages are Markdown files.** Each page is a `.md` file: tasks become checkboxes (`- [ ] Write - 20`), notes become list items, and logged pomodoros and folds sit in a small front matter block at the top. Check a box in another app and it's checked in Tempo. File → Import Markdown… (⌘O) or dropping files on the window adds them as pages; File → Export Page as Markdown… (⇧⌘E) and Export All Pages… share them. In a browser, pages stay in the browser and export downloads them.
-- **Mini timer.** ⇧⌘M shrinks the timer into a small window that floats above everything.
+- **Mini timer.** ⇧⌘M shrinks the window into a small timer that floats above everything.
+- **A sidebar that folds away.** ⌘\ (or the top-left button, or View → Hide Sidebar) folds it into a slim rail of page rings; narrow windows hide it and slide it over the page when you ask.
 - **Sound.** Four packs (Singing bowl, Kalimba, Glass, Tide) designed as gestures: entering focus falls and settles, leaving it rises and opens. Optional focus ambience (brown noise, rain, waves) fades in as a focus block starts and thins out over its last seconds. A soft heads-up one minute before a block ends.
 
 ## Syntax
@@ -70,7 +72,7 @@ Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/t
 | `20` | Minutes in a plan, pomodoros in a project. |
 | `1.5h`, `90m`, `2p` | Hours, minutes, pomodoros. In a project, minutes and hours are converted to pomodoros and rounded. |
 | `break (call mom) - 5` | Break, lunch, walk, coffee, nap and similar words make a rest block. |
-| `(note)` | Detail that rides along with the task into the timer. |
+| `(note)` | Detail that rides along with the task (the dock and mini timer show the task's name). |
 | `# comment` | A comment (`#` then a space). Any other line without a number is a note. |
 | `#work/clients` | A tag, anywhere in a line. `/` nests it under `#work`. |
 | `[[Page]]`, `[[Page › Line]]` | A link to a page, or to a line in it. `[label](https://…)` links to the web. |
@@ -121,18 +123,23 @@ Launch the website - 3h
 
 ## Keys
 
+Every timer key has ⌘, so it works while you type. They're all in the **Timer** menu too.
+
 | | |
 |---|---|
-| ⌘↵ | Start the plan / next pomodoro (just the zoomed branch when zoomed) |
-| Space | Pause / resume (from the page: open the timer) |
-| → | Finish block (⌘] from the Timer menu) |
-| + | Add 5 minutes |
-| E | Edit the plan while the timer runs |
-| Esc | Back to the page (the timer keeps running) |
+| ⌘↵ | Start the plan / next pomodoro (just the zoomed branch when zoomed); between blocks, what the dock offers (start the break, the next pomodoro) |
+| ⌥⌘↵ | Start the line the caret is on (a project step gets a pomodoro; a parent runs its steps; in a plan, the plan runs from that block) |
+| ⌘P | Pause / resume |
+| ⌘] | Finish block |
+| ⌥⌘= | Add 5 minutes |
+| ⌥⌘P | End the timer (press twice) |
+| ⇧⌘F | Focus mode: everything but the running step, its notes and what it sits under fades back (or click the countdown on the running line) |
+| ⌘T | Go to the running line |
+| ⇧⌘M | Floating mini timer |
+| Space / F | Pause / resume, focus mode (only when you're not typing) |
+| ⌘\ or ⌃⌘S | Hide / show the sidebar (View menu) |
 | ⌘1…9 | Jump to a plan or project (in sidebar order) |
 | ⌘N / ⇧⌘N | New plan / new project |
-| ⌘P / ⌘T | Pause / resume, show the timer (Timer menu) |
-| ⇧⌘M | Floating mini timer |
 | ⌃⌥Space | Menu bar panel, from anywhere |
 | ⌘, | Settings |
 
