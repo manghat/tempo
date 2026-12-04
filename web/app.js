@@ -41,6 +41,8 @@ Marketing and planning - 3
     theme: 'dark', edSpacing: 'regular', edTrack: 0,
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
+    // Focus mode when a run starts (Settings → Timer): 'last' keeps whatever ⇧⌘F last set, 'on' always, 'off' never.
+    focusStart: 'last',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -1261,7 +1263,10 @@ Marketing and planning - 3
     if (n) startPomodoro(d.id, n.key, btn); else shake();
   }
   // The page shows the start itself (watchRun): the running line breathes out once and comes into view.
-  function afterStart(cue) { unlockAudio(); cueFired(cue, true); commit(); }
+  function afterStart(cue) {
+    const f = S.settings.focusStart; if (f === 'on' || f === 'off') S.settings.focusMode = f === 'on';
+    unlockAudio(); cueFired(cue, true); commit();
+  }
 
   function cmd(c) {
     const r = S.run; if (!r) return;
@@ -2459,7 +2464,7 @@ Marketing and planning - 3
       const k = lineOf(s0), body = lineStart(k) + leadAt(k);
       if (s0 !== body) return false; // inside the text: the browser's own deletion (by character, word or line)
       if (lineEnd(k) === body && k > 0) { replace(lineEnd(k - 1), lineEnd(k), '', 'struct'); return true; }
-      if (leadAt(k) > 0) { const d = doc(), was = d.text; indentOp(-1); if (doc().text !== was) return true; }
+      // Like Dynalist (owner's call): a non-empty line joins the one above straight away, at any depth.
       if (k > 0) replace(lineEnd(k - 1), body, '', 'struct');
       return true;
     }
@@ -2471,7 +2476,8 @@ Marketing and planning - 3
       return true;
     }
     // ⌘← / Home: to where the words start (after a ✓), then before the ✓. On a wrapped line's later rows, to the
-    // start of that row, as everywhere on the Mac. ⌘→ / End: the end of the row.
+    // start of that row, as everywhere on the Mac; pressed again there, to where the line's words start. ⌘→ / End: the end
+    // of the row, then the end of the line.
     const rowY = (k, p) => { const b = charBox(ce.children[k], p - lineStart(k) - leadAt(k), textEl.getBoundingClientRect()); return b ? b.y + b.h / 2 : 0; };
     function lineBoundary(dir, extend) {
       const from = back ? s0 : s1, anchor = back ? s1 : s0, k = lineOf(from), body = lineStart(k) + leadAt(k);
@@ -2483,7 +2489,9 @@ Marketing and planning - 3
       }
       const s = getSelection(); if (!s.modify) return;
       s.modify(extend ? 'extend' : 'move', dir < 0 ? 'backward' : 'forward', 'lineboundary');
-      readSel(); reveal(); scheduleCaret();
+      readSel();
+      if ((back ? s0 : s1) === from) { const to = dir < 0 ? words : lineEnd(k); if (to !== from) return setSel(extend ? anchor : to, to); }
+      reveal(); scheduleCaret();
     }
     // Zoom into a line: it becomes the page's heading and only what's under it is left. The caret goes to the top.
     function openLine(l) {
@@ -3613,6 +3621,7 @@ Marketing and planning - 3
     if (!$('#settings').open) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
+    setHTML('#setFocusStart', [['last', 'As last time'], ['on', 'Always'], ['off', 'Never']].map(([id, name]) => `<button class="amb" data-focus-start="${id}" aria-pressed="${(s.focusStart || 'last') === id}" type="button">${name}</button>`).join(''));
     setHTML('#setTheme', THEMES.map((x) => `<button class="amb" data-theme-pick="${x.id}" aria-pressed="${(s.theme || 'dark') === x.id}" type="button">${x.name}</button>`).join(''));
     setHTML('#setSpacing', SPACINGS.map((x) => `<button class="amb" data-spacing="${x.id}" aria-pressed="${(s.edSpacing || 'regular') === x.id}" type="button">${x.name}</button>`).join(''));
     const tr = $('#sTrack'); if (document.activeElement !== tr) tr.value = +s.edTrack || 0;
@@ -3776,6 +3785,7 @@ Marketing and planning - 3
     if ((el = t.closest('[data-amb]'))) { setSetting('ambience', el.dataset.amb); previewAmb(el.dataset.amb); return; }
     if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
     if ((el = t.closest('[data-caret]'))) { setSetting('caret', el.dataset.caret); return; }
+    if ((el = t.closest('[data-focus-start]'))) { setSetting('focusStart', el.dataset.focusStart); return; }
     if ((el = t.closest('[data-theme-pick]'))) { setSetting('theme', el.dataset.themePick); return; }
     if ((el = t.closest('[data-spacing]'))) { setSetting('edSpacing', el.dataset.spacing); return; }
     if ((el = t.closest('[data-early]'))) { setSetting('earlyFinish', el.dataset.early); return; }

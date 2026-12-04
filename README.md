@@ -111,7 +111,7 @@ Launch the website - 3h
 | | |
 |---|---|
 | Enter | New line at the same depth. On an open parent, its first child. On an empty indented line, steps out a level. At the very start of a line, opens a line above and leaves the caret on your text. |
-| Backspace at the start of a line | An indented line steps out a level first; at the left edge it joins the line above. An empty line goes, and the caret lands at the end of the line above. |
+| Backspace at the start of a line | Joins it to the line above, at any depth. An empty line goes, and the caret lands at the end of the line above. |
 | Delete at the end of a line | Joins the next line. |
 | ⌘← / Home, ⌘→ / End | To where the line's words start (after the indentation and any `✓`; press again for before the `✓`) / to its end. On a wrapped line, to the start or end of that row. Add ⇧ to select. |
 | ↑ / ↓ | By visual row, keeping the column, past folded lines. |

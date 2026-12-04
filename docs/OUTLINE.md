@@ -123,7 +123,7 @@ The dock (`1 / 8 pomodoros`, `3h 20m · 3 blocks`), the sidebar subtitle (`1 of 
 | | |
 |---|---|
 | **Enter** | New line at the same depth (a sibling); mid-line it splits the line there. On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. At the very start of a line it opens a line above and leaves the caret on the text. |
-| **Backspace / Delete** | Backspace at the start of an indented line steps it (and everything under it) out a level; at the left edge it joins the line above. On an empty line it removes it and lands at the end of the line above. Delete at the end of a line joins the next. Hidden (folded) lines stay attached to the line they were under. |
+| **Backspace / Delete** | Backspace at the start of a line joins it to the line above, at any depth (as in Dynalist). On an empty line it removes it and lands at the end of the line above. Delete at the end of a line joins the next. Hidden (folded) lines stay attached to the line they were under. |
 | **⌘← / Home, ⌘→ / End** | To where the words start (after indentation and `✓ `; again for before the `✓`) / to the end. On a wrapped line, the start or end of that row. ⇧ selects. |
 | **↑ / ↓** | By visual row inside a wrapped line, keeping the column; folded lines are skipped. |
 | **Tab / ⇧Tab** | Indent / outdent the line *and everything under it*. Works on a selection. Tab at the end of a name with no number still types ` - ` (decided earlier; the fastest way to write `Task - 20`). Press Tab again straight away and the ` - ` turns into an indent instead. ⌥Tab always indents. (⌘] is taken by Finish Block in the Mac menu.) |

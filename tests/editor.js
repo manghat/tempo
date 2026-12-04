@@ -67,8 +67,8 @@
     await check('Enter at the end of an open parent makes its first child', 'project', 'Launch|\n  Copy - 2', ['Enter'], 'Launch\n  |\n  Copy - 2');
     await check('Enter on an empty indented line steps it out', 'project', 'Launch\n  Copy - 2\n  |', ['Enter'], 'Launch\n  Copy - 2\n|');
     // ─── Backspace and Delete ───
-    await check('Backspace at the start of an indented line outdents it (with its children)', 'project', 'A\n  |B\n    c - 1', ['Backspace'], 'A\n|B\n  c - 1');
-    await check('Backspace again at the left edge joins the line above', 'project', 'A\n  |B', ['Backspace', 'Backspace'], 'A|B');
+    await check('Backspace at the start of an indented line joins the line above straight away (Dynalist)', 'project', 'A\n  |B', ['Backspace'], 'A|B');
+    await check('Backspace at the left edge joins the line above', 'project', 'A\n|B', ['Backspace'], 'A|B');
     await check('Backspace on an empty line removes it and lands at the end of the line above', 'project', 'One - 1\n  two\n  |\nThree - 1', ['Backspace'], 'One - 1\n  two|\nThree - 1');
     await check('Backspace inside the text deletes one character', 'project', 'Wri|te', ['Backspace'], 'Wr|te');
     await check('Delete at the end of a line joins the next (its indentation goes)', 'project', 'A|\n  b', ['Delete'], 'A|b');
