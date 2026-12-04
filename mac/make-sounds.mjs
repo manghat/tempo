@@ -5,6 +5,7 @@
 //   break  — coming OUT of focus: rises and opens, airy
 //   done   — the whole thing is finished: a short resolving phrase
 //   warn   — one minute left: barely there, so it never breaks concentration
+//   win    — a step checked off while it ran: small and bright, a little lift (confetti-sized moments get `done`)
 // Plus three seamless ambience loops for focus blocks (brown noise, rain, waves).
 //
 // Usage: node mac/make-sounds.mjs [outDir]
@@ -182,6 +183,12 @@ loop('amb-waves', (n) => {
   }
   return x;
 });
+
+// ── Win: a step checked off while it ran. Last, so adding them didn't change the random phases of the cues above.
+cue('bowl-win', 5, (x) => { bowl(x, 0, Fs4, 0.7, 2.2); bowl(x, 0.16, A4, 0.85, 2.8); }, 0.5);
+cue('kalimba-win', 3, (x) => { kalimba(x, 0, A4, 0.85); kalimba(x, 0.1, D5, 1); }, 0.5);
+cue('glass-win', 3.5, (x) => { glass(x, 0, B5, 0.8, 1.5); glass(x, 0.12, E6, 0.7, 1.8); }, 0.42);
+cue('tide-win', 4, (x) => { pad(x, 0, [A4, D5, Fs5], { attack: 0.25, hold: 0.15, release: 0.7, bright: 0.3 }); }, 0.4);
 
 rmSync(TMP, { recursive: true, force: true });
 console.log('sounds written to', OUT);
