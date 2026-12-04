@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempo · wins prototype</title>
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("../../web/fonts/JetBrainsMono-latin.woff2") format("woff2"); font-weight: 100 800; }
+:root {
+  --bg: #0e0d0c; --text: #f4eee6; --text-2: #c9c1b6; --muted: #8d867c; --faint: #57524c;
+  --focus-a: #ff7657; --focus-b: #ffb35c; --break-a: #4fd8aa; --break-b: #58b9ff; --over: #ffcf5c;
+  --line: rgb(255 240 220 / .075); --line-hi: rgb(255 240 220 / .14); --raised: 30 27 24;
+  --mono: "JetBrains Mono", ui-monospace, monospace; --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+/* Prototype controls (not part of the design) */
+.proto { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 28px; background: #171513; border-bottom: 1px solid var(--line-hi); font-size: 12.5px; color: var(--muted); }
+.proto b { color: var(--text-2); font-weight: 600; margin-right: 6px; }
+.seg { display: inline-flex; background: rgb(255 246 232 / .05); border-radius: 8px; padding: 2px; }
+.seg button { padding: 5px 10px; border-radius: 6px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: rgb(255 246 232 / .1); color: var(--text); }
+.proto .go { padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line-hi); color: var(--text-2); }
+.proto .go:hover { border-color: var(--focus-b); color: var(--text); }
+.proto .sp { flex: 1; }
+.dir-note { width: 100%; color: var(--text-2); font-size: 12.5px; line-height: 1.5; max-width: 980px; }
+.dir-note em { color: var(--focus-b); font-style: normal; }
+
+/* Page */
+.page { max-width: 1040px; margin: 0 auto; padding: 44px 40px 240px; }
+h1 { font: 600 34px/1.1 var(--sans); letter-spacing: -0.02em; margin: 0 0 6px; }
+.kind { color: var(--muted); font-size: 12.5px; margin-bottom: 30px; }
+.ledger { font: 400 18px/1 var(--mono); }
+.ln { position: relative; display: flex; align-items: center; height: 46px; padding: 0 16px; border-radius: 12px; transition: background .4s; }
+.ln .tx { flex: 1; white-space: pre; }
+.ln .num { color: var(--focus-b); }
+.ln.brk .tx { color: #bfeedd; } .ln.brk .num { color: var(--break-a); }
+.ln .sep { color: var(--faint); }
+.ln .ans { display: flex; gap: 14px; align-items: center; font: 500 14.5px/1 var(--sans); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ln .ans .t { color: var(--muted); min-width: 64px; text-align: right; }
+.ln .ans .d { min-width: 54px; text-align: right; }
+.ln .ans .live { color: var(--focus-b); }
+.ln.now { background: rgb(255 140 90 / .09); box-shadow: inset 0 0 0 1px rgb(255 140 90 / .25); }
+.ln.now .fill { position: absolute; inset: 0; border-radius: 12px; background: rgb(255 140 90 / .08); transform-origin: left; pointer-events: none; }
+.ln.won { background: rgb(79 216 170 / .08); box-shadow: inset 0 0 0 1px rgb(79 216 170 / .22); }
+.ln.done .tx { color: var(--muted); }
+.ln.done .tx .num { color: var(--faint); }
+.ck { color: var(--break-a); font-weight: 700; }
+.early { color: var(--break-a); }
+.on-time { color: var(--muted); }
+.tu { display: inline-flex; gap: 6px; align-items: center; color: var(--over); }
+.tu i { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--over); display: inline-block; }
+.ask-inline { font-size: 12.5px; padding: 3px 9px; border-radius: 99px; border: 1px solid rgb(255 207 92 / .4); color: var(--over); }
+.ask-inline:hover { background: rgb(255 207 92 / .1); }
+.q .tx { color: var(--muted); }
+.q .ans { color: var(--focus-b); font-weight: 600; }
+.est { text-decoration: underline dotted; text-underline-offset: 4px; }
+.est.over { color: var(--over); }
+.dots { display: inline-flex; gap: 6px; }
+.dots i { width: 13px; height: 13px; border-radius: 50%; border: 1.6px solid var(--faint); }
+.dots i.on { background: var(--focus-a); border-color: var(--focus-a); }
+.dots i.cur { border-color: var(--focus-b); }
+.dots i.under { border-style: dashed; border-color: rgb(79 216 170 / .55); }
+.dots i.over { background: var(--over); border-color: var(--over); }
+.flash { animation: flash 1.1s ease-out; }
+@keyframes flash { 0% { background: rgb(79 216 170 / .32); } 100% { background: transparent; } }
+.ck-draw { display: inline-block; animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
+@keyframes pop { 0% { transform: scale(0); } 100% { transform: scale(1); } }
+.shift { animation: shift .9s ease-out; }
+@keyframes shift { 0% { color: var(--break-a); } }
+.spark { position: absolute; width: 5px; height: 5px; border-radius: 50%; pointer-events: none; animation: spark .8s ease-out forwards; }
+@keyframes spark { 0% { opacity: 1; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.4); } }
+@media (prefers-reduced-motion: reduce) { .flash, .ck-draw, .shift, .spark, .card.pop, .note { animation: none !important; } }
+
+/* Dock and run card (matches session 09's card) */
+.dock { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(960px, calc(100% - 80px)); display: flex; align-items: flex-end; gap: 20px; }
+.stack { display: flex; flex-direction: column; gap: 8px; max-width: 860px; }
+.card { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border-radius: 22px; background: rgb(var(--raised)); border: 1px solid var(--line-hi); box-shadow: 0 18px 40px rgb(0 0 0 / .45); transition: border-color .4s; }
+.card.b { border-color: rgb(79 216 170 / .28); }
+.card.pop { animation: cardpop .45s cubic-bezier(.3,1.5,.5,1); }
+@keyframes cardpop { 0% { transform: scale(.97); } 100% { transform: scale(1); } }
+.ring { width: 46px; height: 46px; flex: none; }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .tr { stroke: rgb(255 246 232 / .09); }
+.ring .pr { stroke: var(--focus-b); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke .4s; }
+.card.b .ring .pr { stroke: var(--break-a); }
+.clock { font: 600 27px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.until { color: var(--muted); font-size: 12.5px; margin-top: 4px; white-space: nowrap; }
+.mid { min-width: 0; flex: 1; }
+.eyebrow { white-space: nowrap; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--focus-b); }
+.card.b .eyebrow { color: var(--break-a); }
+.title { font-size: 16px; font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.acts { display: flex; gap: 8px; align-items: center; margin-left: auto; padding-left: 6px; }
+.btn-p { display: inline-flex; gap: 10px; align-items: center; padding: 11px 16px; border-radius: 14px; font-weight: 600; color: #1a0f08; background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); white-space: nowrap; }
+.card.b .btn-p, .btn-p.mint { background: linear-gradient(135deg, var(--break-a), var(--break-b)); }
+.btn-p kbd { font: 600 11px var(--sans); padding: 3px 6px; border-radius: 6px; background: rgb(0 0 0 / .14); }
+.btn-s { padding: 10px 12px; border-radius: 12px; color: var(--text-2); white-space: nowrap; }
+.btn-s:hover { background: rgb(255 246 232 / .06); color: var(--text); }
+.icon { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: rgb(255 246 232 / .07); color: var(--text-2); }
+.icon:hover { color: var(--text); background: rgb(255 246 232 / .11); }
+.icon.main { width: 50px; height: 50px; background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); color: #1a0f08; }
+.icon.done { color: var(--break-a); }
+.icon.done.hot { background: rgb(79 216 170 / .18); box-shadow: 0 0 0 1px rgb(79 216 170 / .45); animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 5px rgb(79 216 170 / .08), 0 0 0 1px rgb(79 216 170 / .45); } }
+.sum { margin-left: auto; text-align: right; padding-bottom: 8px; }
+.sum b { font: 600 22px/1 var(--sans); display: block; }
+.sum span { color: var(--muted); font-size: 12.5px; }
+
+/* A note that rides on top of the card */
+.note { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 16px; background: rgb(var(--raised)); border: 1px solid var(--line-hi); box-shadow: 0 12px 30px rgb(0 0 0 / .35); animation: rise .35s ease-out; font-size: 13.5px; }
+.note.ask { border-color: rgb(255 207 92 / .32); }
+.note.win { border-color: rgb(79 216 170 / .3); }
+.note .msg { flex: 1; color: var(--text-2); }
+.note .msg b { color: var(--text); font-weight: 600; }
+.note .btn-s { padding: 7px 10px; font-size: 13px; }
+.note .chip { padding: 7px 11px; border-radius: 10px; font-size: 13px; font-weight: 600; background: rgb(79 216 170 / .14); color: var(--break-a); white-space: nowrap; }
+.note .chip:hover { background: rgb(79 216 170 / .22); }
+.note .bar { height: 2px; background: rgb(79 216 170 / .5); border-radius: 2px; position: absolute; left: 16px; bottom: 5px; transform-origin: left; }
+@keyframes rise { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: none; } }
+.legend { margin-top: 56px; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 760px; border-top: 1px solid var(--line); padding-top: 18px; }
+.legend b { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="proto">
+  <span><b>Page</b><span class="seg" id="modeSeg"><button data-mode="plan" aria-pressed="true">Plan</button><button data-mode="project">Project</button></span></span>
+  <span><b>Finishing early</b><span class="seg" id="dirSeg"><button data-dir="A" aria-pressed="true">A · Won time</button><button data-dir="B">B · Roll on</button></span></span>
+  <span><b>Try</b>
+    <button class="go" id="tEarly">Finish 8 min early</button>
+    <button class="go" id="tLast">Jump to the last minute</button>
+    <button class="go" id="tReset">Reset</button></span>
+  <span class="sp"></span>
+  <span><b>Clock</b><span class="seg" id="spdSeg"><button data-spd="1">1×</button><button data-spd="20" aria-pressed="true">20×</button><button data-spd="60">60×</button></span></span>
+  <div class="dir-note" id="dirNote"></div>
+</div>
+
+<main class="page">
+  <h1 id="pTitle">Today</h1>
+  <div class="kind" id="pKind">Plan · numbers are minutes</div>
+  <div class="ledger" id="ledger"></div>
+  <div class="legend" id="legend"></div>
+</main>
+
+<div class="dock"><div class="stack" id="stack"></div><div class="sum" id="sum"></div></div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const MIN = 60;                 // sim seconds per minute
+  let speed = 20, mode = 'plan', dir = 'A';
+  let sim = 0;                    // sim seconds since 9:00
+  let S, wins = 2;                // two wins earlier today, so "third win today" shows
+
+  const DIRS = {
+    A: '<em>A · Won time.</em> Check a step off early and the rest of its box is yours: it runs as free time, so the plan keeps its shape (the next block still starts when it would have). One key spends it: start the next step now. In a project the pomodoro counts and its last minutes are yours, then the break.',
+    B: '<em>B · Roll on.</em> Check a step off early and the next one starts straight away: momentum carries and everything after moves up. A note offers the minutes as a breather instead, for a few seconds. In a project the pomodoro keeps going on the next step as bonus minutes.',
+  };
+
+  function reset() {
+    sim = 0; wins = 2;
+    S = mode === 'plan'
+      ? { steps: [{ t: 'Write the intro', m: 25 }, { t: 'Reply to Sam', m: 10 }, { t: 'break', m: 5, brk: true }, { t: 'Outline chapter 2', m: 30 }],
+          i: 0, segStart: 0, segLen: 25 * MIN, won: null, ask: null, toast: null }
+      : { tasks: [{ t: 'Competitive research', n: 3, d: 1 }, { t: 'One page pitch', n: 2, d: 0 }, { t: 'MVP scoping', n: 4, d: 0 }],
+          cur: 0, phase: 'focus', segStart: 0, segLen: 25 * MIN, won: null, ask: null, toast: null, brk: 5 };
+    render(true);
+  }
+
+  const fmtT = (s) => { const m = Math.floor(s / 60) + 9 * 60; const h = Math.floor(m / 60) % 12 || 12; return `${h}:${String(m % 60).padStart(2, '0')}`; };
+  const clock = (s) => { s = Math.max(0, Math.ceil(s)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const dur = (m) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${Math.round(m)}m`;
+  const remaining = () => S.segStart + S.segLen - sim;
+  const ordinal = (n) => ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'][n - 1] || `${n}th`;
+
+  // ── Plan ──
+  function planDone() {
+    const st = S.steps[S.i]; if (!st || st.brk || S.won) return;
+    const took = Math.round((sim - S.segStart) / MIN), left = remaining(), row = S.i;
+    st.status = 'done'; st.took = took; st.early = Math.max(0, Math.round(left / MIN)); wins++;
+    if (left < MIN) { celebrate(row); advancePlan(); return; }
+    if (dir === 'A') {
+      S.won = { mins: st.early, title: st.t, endsAt: S.segStart + S.segLen };
+      S.segStart = sim; S.segLen = left;
+    } else {
+      S.i++; S.segStart = sim; S.segLen = S.steps[S.i].m * MIN; S.shifted = Date.now();
+      S.toast = { text: `<b>${st.t}, done.</b> ${st.early} min early, so everything moves up.`, saved: left, until: Date.now() + 9000 };
+    }
+    celebrate(row, true); render(true);
+  }
+  function askDone() { const st = S.steps[S.ask.i]; st.status = 'done'; st.took = st.m; st.early = 0; wins++; const row = S.ask.i; S.ask = null; celebrate(row); render(); }
+  function startNextNow() { S.won = null; S.i++; S.segStart = sim; S.segLen = S.steps[S.i].m * MIN; S.shifted = Date.now(); render(true); }
+  function takeBreakInstead() {
+    const t = S.toast; S.toast = null;
+    S.steps.splice(S.i, 0, { t: 'breather', m: Math.round(t.saved / MIN), brk: true });
+    S.segStart = sim; S.segLen = t.saved; render(true);
+  }
+  function advancePlan() {
+    const st = S.steps[S.i];
+    if (S.won) S.won = null;
+    else if (!st.brk && st.status !== 'done') { st.status = 'timesup'; S.ask = { i: S.i, stage: 'q' }; }
+    S.i++;
+    if (S.i >= S.steps.length) { S.over = true; render(true); return; }
+    S.segStart = sim; S.segLen = S.steps[S.i].m * MIN; render(true);
+  }
+  function moreTime() {
+    const i = S.ask.i; S.ask = null;
+    S.steps[i].status = null; S.steps[i].extended = true;
+    S.i = i; S.segStart = sim; S.segLen = 10 * MIN; S.over = false; render(true);
+  }
+  function later() { S.steps[S.ask.i].status = 'later'; S.ask = null; render(); }
+
+  // ── Project ──
+  function projDone() {
+    if (S.phase !== 'focus' && S.phase !== 'bonus') return;
+    const tk = S.tasks[S.cur], left = remaining(), row = S.cur;
+    if (S.phase === 'focus') tk.d += 1;          // a pomodoro that finishes a step counts, short or not
+    tk.done = true; wins++;
+    const nxt = S.tasks.findIndex((x) => !x.done);
+    if (dir === 'A' || nxt < 0) { S.won = { mins: Math.round(left / MIN), title: tk.t, next: nxt }; S.phase = 'won'; }
+    else { S.cur = nxt; S.phase = 'bonus'; S.toast = { text: `<b>${tk.t}, done.</b> ${Math.round(left / MIN)} min early. Carrying on with ${S.tasks[nxt].t}.`, saved: left, until: Date.now() + 9000 }; }
+    celebrate(row, true); render(true);
+  }
+  function pAskDone() { const i = S.ask.i; S.tasks[i].done = true; S.ask = null; wins++; celebrate(i); render(); }
+  function useWonOnNext() { S.cur = S.won.next; S.won = null; S.phase = 'bonus'; render(true); }
+  function breakNow() { S.won = null; S.toast = null; S.phase = 'break'; S.segStart = sim; S.segLen = S.brk * MIN; render(true); }
+  function projTick() {
+    if (S.phase === 'focus' || S.phase === 'bonus' || S.phase === 'won') {
+      const tk = S.tasks[S.cur];
+      if (S.phase === 'focus') { tk.d += 1; if (tk.d >= tk.n && !tk.done) S.ask = { i: S.cur }; }
+      S.won = null; S.phase = 'break'; S.segStart = sim; S.segLen = S.brk * MIN; render(true);
+    } else if (S.phase === 'break') { S.phase = 'ready'; S.segLen = 0; render(true); }
+  }
+  function oneMore() { const tk = S.tasks[S.ask.i]; tk.n += 1; tk.bumped = true; S.ask = null; render(); }
+  function projLater() { S.tasks[S.ask.i].later = true; S.ask = null; render(); }
+  function startNextPomo() {
+    const i = S.tasks.findIndex((x) => !x.done && x.d < x.n); if (i < 0) return;
+    S.cur = i; S.phase = 'focus'; S.segStart = sim; S.segLen = 25 * MIN; render(true);
+  }
+
+  // Small and local: the line flashes and a few sparks leave its answer. Confetti stays for a whole plan or project.
+  function celebrate(row, big) {
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`.ln[data-row="${row}"]`); if (!el) return;
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+      const a = el.querySelector('.ans'); if (!a) return;
+      const r = a.getBoundingClientRect(), pr = el.getBoundingClientRect(), cols = ['#4fd8aa', '#58b9ff', '#ffb35c', '#f4eee6'];
+      for (let k = 0; k < (big ? 14 : 8); k++) {
+        const s = document.createElement('i'); s.className = 'spark';
+        const ang = Math.random() * Math.PI * 2, dist = 18 + Math.random() * (big ? 34 : 20);
+        s.style.cssText = `left:${r.right - pr.left - 30}px;top:${pr.height / 2}px;background:${cols[k % 4]};--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px`;
+        el.appendChild(s); setTimeout(() => s.remove(), 900);
+      }
+    });
+  }
+
+  // ── Ledger ──
+  function planRows() {
+    let cursor = S.over ? sim : S.segStart + S.segLen;
+    const shifted = S.shifted && Date.now() - S.shifted < 900 ? 'shift' : '';
+    const out = S.steps.map((st, i) => {
+      const live = i === S.i && !S.over && !S.won, past = i < S.i || S.over || (S.won && i === S.i);
+      let ans, cls = st.brk ? 'brk' : '';
+      if (st.status === 'done') {
+        cls += ' done' + (S.won && i === S.i ? ' won' : '');
+        ans = `<span class="d">${st.early ? `<span class="early">${st.early}m early</span>` : '<span class="on-time">on time</span>'}</span><span class="d"><span class="ck ck-draw">✓</span> ${dur(st.took)}</span>`;
+      } else if (st.status === 'timesup') ans = `<span class="tu"><i></i>time's up</span><span class="d">${dur(st.m)}</span>`;
+      else if (st.status === 'later') ans = `<button class="ask-inline" data-later="${i}">done?</button><span class="tu"><i></i>${dur(st.m)}</span>`;
+      else if (live) { cls += ' now'; ans = `<span class="t">until ${fmtT(S.segStart + S.segLen)}</span><span class="d live"><span data-v>${clock(remaining())}</span></span>`; }
+      else if (past) ans = `<span class="d" style="color:var(--muted)">${dur(st.m)}</span>`;
+      else { ans = `<span class="t ${shifted}">${fmtT(cursor)}</span><span class="d">${dur(st.m)}</span>`; cursor += st.m * MIN; }
+      return `<div class="ln ${cls}" data-row="${i}">${live ? `<div class="fill" style="transform:scaleX(${1 - remaining() / S.segLen})"></div>` : ''}<span class="tx">${st.status === 'done' ? '<span class="ck">✓</span> ' : ''}${st.t} <span class="sep">-</span> <span class="num">${st.m}</span></span><span class="ans">${ans}</span></div>`;
+    });
+    const done = S.steps.filter((s) => s.status === 'done'), early = done.reduce((a, s) => a + s.early, 0);
+    out.push(`<div class="ln" style="height:28px"></div><div class="ln q"><span class="tx">? wins</span><span class="ans">${done.length ? `${done.length} done${early ? ` · ${early}m early` : ''}` : 'none yet today'}</span></div>`);
+    return out.join('');
+  }
+  function projRows() {
+    const out = S.tasks.map((tk, i) => {
+      const live = i === S.cur && (S.phase === 'focus' || S.phase === 'bonus');
+      const n = Math.max(tk.n, tk.d + (live && S.phase === 'focus' ? 1 : 0));
+      let dots = '';
+      for (let k = 0; k < n; k++) dots += `<i class="${k < tk.d ? (k >= tk.n ? 'over' : 'on') : tk.done ? 'under' : live && k === tk.d ? 'cur' : ''}"></i>`;
+      let tail, cls = '';
+      if (tk.done) { cls = 'done' + (S.won && i === S.cur ? ' won' : ''); const under = tk.n - tk.d; tail = `${under > 0 ? `<span class="early">${under} under</span>` : ''}<span class="d"><span class="ck ck-draw">✓</span> ${tk.d}/${tk.n}</span>`; }
+      else if (live) { cls = 'now'; tail = `<span class="d live"><span data-v>${clock(remaining())}</span></span>`; }
+      else if (tk.d >= tk.n) tail = `<button class="ask-inline" data-plater="${i}">done?</button><span class="tu"><i></i>${tk.d}/${tk.n}</span>`;
+      else tail = `<span class="d">${tk.d}/${tk.n}</span>`;
+      return `<div class="ln ${cls}" data-row="${i}"><span class="tx">${tk.done ? '<span class="ck">✓</span> ' : ''}${tk.t} <span class="sep">-</span> <span class="num ${tk.bumped ? 'est over' : ''}">${tk.n}</span></span><span class="ans"><span class="dots">${dots}</span>${tail}</span></div>`;
+    });
+    const done = S.tasks.filter((x) => x.done), under = done.reduce((a, x) => a + Math.max(0, x.n - x.d), 0);
+    out.push(`<div class="ln" style="height:28px"></div><div class="ln q"><span class="tx">? wins</span><span class="ans">${done.length ? `${done.length} done${under ? ` · ${under} pomodoro${under > 1 ? 's' : ''} under` : ''}` : 'none yet'}</span></div>`);
+    return out.join('');
+  }
+
+  // ── Dock ──
+  const ring = (frac) => { const C = 2 * Math.PI * 19; return `<svg class="ring" viewBox="0 0 46 46"><circle class="tr" cx="23" cy="23" r="19"/><circle class="pr" cx="23" cy="23" r="19" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg>`; };
+  const I = {
+    pause: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    skip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7z"/><path d="M19 5v14"/></svg>',
+    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  };
+  const card = ({ b, frac, time, until, eyebrow, title, sub, acts }) => `<div class="card ${b ? 'b' : ''}" id="card">${ring(frac)}<div><div class="clock"><span data-v>${time}</span></div><div class="until">${until || ''}</div></div>
+      <div class="mid"><div class="eyebrow">${eyebrow}</div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${acts}</div></div>`;
+  const runActs = (last) => `<button class="icon done ${last ? 'hot' : ''}" data-act="done" title="Done  ⌘⇧↵">${I.check}</button>${last ? '<button class="btn-s" data-act="plus5">+5 min</button>' : ''}<button class="icon main" title="Pause">${I.pause}</button><button class="icon" data-act="skip" title="Finish block (not done)">${I.skip}</button>`;
+  const toastHTML = (label, act) => `<div class="note win"><span class="msg">${S.toast.text}</span><button class="chip" data-act="${act}">${label}</button><span class="bar" style="width:calc(100% - 32px);transform:scaleX(${Math.max(0, (S.toast.until - Date.now()) / 9000)})"></span></div>`;
+
+  function planDock() {
+    const notes = [];
+    if (S.ask) {
+      const st = S.steps[S.ask.i];
+      notes.push(S.ask.stage === 'q'
+        ? `<div class="note ask"><span class="msg">Time's up on <b>${st.t}</b>. Done?</span><button class="chip" data-act="askDone">✓ Done</button><button class="btn-s" data-act="notYet">Not yet</button></div>`
+        : `<div class="note ask"><span class="msg">No rush. Give it a bit more now, or come back to it.</span><button class="chip" data-act="more">10 more min</button><button class="btn-s" data-act="later">Later</button></div>`);
+    }
+    if (S.toast) notes.push(toastHTML(`Take ${Math.round(S.toast.saved / MIN)} min off instead`, 'breakInstead'));
+    if (S.over) {
+      const real = S.steps.filter((s) => !s.brk);
+      return notes.join('') + `<div class="card b">${ring(1)}<div class="mid"><div class="eyebrow">Plan done</div><div class="title">That's the plan.</div><div class="sub">${real.filter((s) => s.status === 'done').length} of ${real.length} steps done.</div></div></div>`;
+    }
+    const st = S.steps[S.i], rem = remaining(), frac = 1 - rem / S.segLen;
+    if (S.won) {
+      const nx = S.steps[S.i + 1];
+      return notes.join('') + card({ b: true, frac, time: clock(rem), until: `yours until ${fmtT(S.won.endsAt)}`, eyebrow: `${S.won.mins} min won · ${ordinal(wins)} win today`, title: `${S.won.title}, done.`,
+        sub: nx ? `${nx.t} starts on its own at ${fmtT(S.won.endsAt)}.` : '', acts: nx ? `<button class="btn-p mint" data-act="nextNow">Start ${nx.t} now<kbd>⌘↵</kbd></button>` : '' });
+    }
+    const last = rem <= MIN && !st.brk;
+    return notes.join('') + card({ b: st.brk, frac, time: clock(rem), until: `until ${fmtT(S.segStart + S.segLen)}`,
+      eyebrow: last ? '1 min left · wrapping up?' : `${st.brk ? 'Break' : 'Focus'} · ${S.i + 1} of ${S.steps.length}`, title: st.t === 'breather' ? 'Breather' : st.t,
+      sub: st.extended ? 'Ten more minutes. The rest of the plan waits.' : '', acts: st.brk ? `<button class="icon" data-act="skip">${I.skip}</button>` : runActs(last) });
+  }
+  function projDock() {
+    const notes = [];
+    if (S.ask) { const tk = S.tasks[S.ask.i]; notes.push(`<div class="note ask"><span class="msg">That was the last of the <b>${tk.n}</b> you planned for <b>${tk.t}</b>. Is it done?</span><button class="chip" data-act="pAskDone">✓ Done</button><button class="btn-s" data-act="oneMore">One more pomodoro</button><button class="btn-s" data-act="pLater">Later</button></div>`); }
+    if (S.toast) notes.push(toastHTML('Break now instead', 'breakNow'));
+    const rem = remaining(), frac = S.segLen ? 1 - rem / S.segLen : 0, tk = S.tasks[S.cur];
+    let c;
+    if (S.phase === 'won') {
+      const nx = S.tasks[S.won.next];
+      c = card({ b: true, frac, time: clock(rem), until: 'then your break', eyebrow: `${S.won.mins} min won · ${ordinal(wins)} win today`, title: `${S.won.title}, done.`, sub: 'The pomodoro counts. The rest of it is yours.',
+        acts: `${nx ? `<button class="btn-p mint" data-act="useWon">Use them on ${nx.t}<kbd>⌘↵</kbd></button>` : ''}<button class="btn-s" data-act="breakNow">Break now</button>` });
+    } else if (S.phase === 'bonus') c = card({ frac, time: clock(rem), until: 'then your break', eyebrow: 'Bonus minutes', title: tk.t, sub: 'A head start. This pomodoro already counted.', acts: runActs(false) });
+    else if (S.phase === 'break') c = card({ b: true, frac, time: clock(rem), until: `until ${fmtT(S.segStart + S.segLen)}`, eyebrow: 'Short break', title: 'Stand up, look at something far away.', acts: `<button class="icon" data-act="skip">${I.skip}</button>` });
+    else if (S.phase === 'ready') {
+      const n = S.tasks.find((x) => !x.done && x.d < x.n);
+      c = card({ frac: 0, time: '25:00', until: 'ready', eyebrow: 'Break is over', title: n ? `Up next: ${n.t}` : 'Nothing planned', acts: n ? `<button class="btn-p" data-act="startNext">Start · ${n.t}<kbd>⌘↵</kbd></button>` : '' });
+    } else {
+      const last = rem <= MIN;
+      c = card({ frac, time: clock(rem), until: `until ${fmtT(S.segStart + S.segLen)}`, eyebrow: last ? '1 min left · wrapping up?' : `Pomodoro ${tk.d + 1} of ${Math.max(tk.n, tk.d + 1)}`, title: tk.t, acts: runActs(last) });
+    }
+    return notes.join('') + c;
+  }
+
+  // Rebuild only when the structure changes; otherwise copy the live bits (clock text, ring, fills) in place,
+  // so buttons stay put under the pointer and one-shot animations (flash, sparks) aren't wiped every frame.
+  const LIVE = '[data-v],[style],.pr';
+  const strip = (h) => h.replace(/(<span data-v>)[^<]*/g, '$1').replace(/\s(style|stroke-dashoffset)="[^"]*"/g, '');
+  function patch(el, h) {
+    const k = strip(h);
+    if (el._k !== k) { el._k = k; el.innerHTML = h; return true; }
+    const t = document.createElement('template'); t.innerHTML = h;
+    const a = el.querySelectorAll(LIVE), b = t.content.querySelectorAll(LIVE);
+    a.forEach((x, i) => { const y = b[i]; if (!y) return;
+      if (x.hasAttribute('data-v') && x.textContent !== y.textContent) x.textContent = y.textContent;
+      for (const at of ['style', 'stroke-dashoffset']) if (y.hasAttribute(at) && x.getAttribute(at) !== y.getAttribute(at)) x.setAttribute(at, y.getAttribute(at)); });
+    return false;
+  }
+  function render(popCard) {
+    patch($('#ledger'), mode === 'plan' ? planRows() : projRows());
+    if (patch($('#stack'), mode === 'plan' ? planDock() : projDock()) && popCard) { const c = $('#card'); if (c) c.classList.add('pop'); }
+    if (mode === 'plan') {
+      let t = S.over ? 0 : remaining(); if (!S.over) for (let j = S.i + 1; j < S.steps.length; j++) t += S.steps[j].m * MIN;
+      $('#sum').innerHTML = S.over ? '' : `<b>${dur(Math.ceil(t / MIN))} left</b><span>done by ${fmtT(sim + t)}</span>`;
+    } else {
+      const c = S.tasks.reduce((a, x) => a + (x.done ? x.n : Math.min(x.d, x.n)), 0), p = S.tasks.reduce((a, x) => a + x.n, 0);
+      $('#sum').innerHTML = `<b>${c} / ${p}</b><span>pomodoros</span>`;
+    }
+    $('#pTitle').textContent = mode === 'plan' ? 'Today' : 'Launch';
+    $('#pKind').textContent = mode === 'plan' ? 'Plan · numbers are minutes' : 'Project · numbers are pomodoros';
+    $('#dirNote').innerHTML = DIRS[dir];
+    $('#legend').innerHTML = mode === 'plan'
+      ? '<b>What to try.</b> "Finish 8 min early" checks off the running step 17 minutes into its 25. "Jump to the last minute" shows the wrap-up nudge (the ✓ button breathes); let it run out, or press skip, to get the time\'s-up question: <b>Done</b>, or <b>Not yet</b> → 10 more min / Later. A step left for later keeps an amber ring and a <b>done?</b> on its line until you answer. <b>? wins</b> keeps the tally.'
+      : '<b>What to try.</b> The running pomodoro is the 2nd of 3 on Competitive research. "Finish 8 min early" checks it off with 8 minutes left: the pomodoro counts, the step shows <b>2/3 ✓</b> and the unused one turns into a dashed <b>1 under</b>. Let a pomodoro run out instead and the break asks if it\'s done: <b>One more pomodoro</b> raises the estimate in the text (gold, so the estimate lesson sticks).';
+  }
+
+  let lastReal = performance.now();
+  function tick(now) {
+    const dt = (now - lastReal) / 1000; lastReal = now;
+    if (S && !S.over) {
+      sim += dt * speed;
+      if (S.toast && Date.now() > S.toast.until) S.toast = null;
+      if (S.segLen && remaining() <= 0) { sim = S.segStart + S.segLen; mode === 'plan' ? advancePlan() : projTick(); }
+      else render();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  const press = (sel, b) => document.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', x === b));
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.mode) { mode = b.dataset.mode; press('#modeSeg button', b); return reset(); }
+    if (b.dataset.dir) { dir = b.dataset.dir; press('#dirSeg button', b); return reset(); }
+    if (b.dataset.spd) { speed = +b.dataset.spd; return press('#spdSeg button', b); }
+    if (b.dataset.later != null) { S.ask = { i: +b.dataset.later, stage: 'q' }; return render(); }
+    if (b.dataset.plater != null) { S.ask = { i: +b.dataset.plater }; return render(); }
+    const P = mode === 'plan';
+    const A = {
+      tEarly: () => { reset(); sim = S.segStart + 17 * MIN; P ? planDone() : projDone(); },
+      tLast: () => { if (S.won || S.over || (!P && S.phase !== 'focus')) reset(); sim = S.segStart + S.segLen - MIN + 1; render(); },
+      tReset: reset,
+      done: () => P ? planDone() : projDone(),
+      skip: () => { sim = S.segStart + S.segLen; P ? advancePlan() : projTick(); },
+      plus5: () => { S.segLen += 5 * MIN; render(); },
+      nextNow: startNextNow, breakInstead: takeBreakInstead,
+      askDone, notYet: () => { S.ask.stage = 'more'; render(); }, more: moreTime, later,
+      useWon: useWonOnNext, breakNow, pAskDone, oneMore, pLater: projLater, startNext: startNextPomo,
+    }[b.dataset.act || b.id];
+    if (A) A();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!e.metaKey || e.key !== 'Enter') return;
+    const t = e.shiftKey ? $('[data-act="done"]') : $('.btn-p');
+    if (t) { e.preventDefault(); t.click(); }
+  });
+  reset();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

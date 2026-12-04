@@ -316,6 +316,37 @@
       } finally { S.docs = keep; S.settings.tags = keepTags; S.settings.tagStarters = keepOn; }
     });
 
+    // ─── Wins (docs/handoff/11-wins.md) ───
+    check('wins · ? wins in a project: steps done and pomodoros under the estimate', ({ has }) => {
+      has('nothing yet', q(doc('project', 'A - 3\nB - 2\n? wins'), '? wins'), 'none yet');
+      const d = doc('project', '✓ A - 3\n✓ B - 2\nC - 4\n? wins', { a: 2, b: 2 });
+      has('answer', q(d, '? wins'), '2 done · 1 pomodoro under');
+      has('saved is the same question', q(doc('project', '✓ A - 3\n? saved', { a: 1 }), '? saved'), '1 done · 2 pomodoros under');
+      has('row says under', row(d, 'A'), '1 under');
+    });
+    check('wins · ? wins under a branch answers for that branch', ({ has }) => {
+      const d = doc('project', 'Launch\n  ✓ Copy - 3\n  Build - 2\n  ? wins\nOther\n  ✓ X - 2\n? wins', { 'launch › copy': 1, 'other › x': 2 });
+      const rows = T.ledgerRows(d);
+      const qs = d.text.split('\n').map((t, i) => (t.trim() === '? wins' ? strip(rows[i] && rows[i].html) : null)).filter((x) => x != null);
+      has('branch', qs[0], '1 done · 2 pomodoros under');
+      has('page', qs[1], '2 done · 2 pomodoros under');
+    });
+    check('wins · ? wins in a plan: done steps and minutes early, from the run log', ({ has }) => {
+      const d = doc('plan', '✓ Write - 25\n✓ Reply - 10\nOutline - 30\n? early', {}, { id: 'winsplan' });
+      has('nothing ran yet', q(d, '? early'), 'none yet today');
+      const keep = S.run;
+      S.run = { docId: d.id, kind: 'plan', log: [{ key: 'write', mins: 17, planned: 25 }, { key: 'reply', mins: 10, planned: 10 }] };
+      try { has('answer', q(d, '? early'), '2 done · 8m early'); }
+      finally { S.run = keep; }
+    });
+    check('wins · nextTask skips a step at its estimate that is not checked off, but keeps it on the page', ({ eq, has }) => {
+      const d = doc('project', 'A - 3\nB - 2', { a: 3 });
+      eq('next', T.nextTask(d, null, null).title, 'B');
+      eq('even when asked to continue A', T.nextTask(d, 'a', null).title, 'B');
+      has('A still shows, asking', row(d, 'A'), 'done?');
+      eq('A is still a line', L(d)[0].title, 'A');
+    });
+
     done(results);
   });
 
