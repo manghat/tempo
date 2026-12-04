@@ -130,7 +130,7 @@ The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready 
 - **Backlinks**: under each page, *Linked from N places* lists lines on other pages that link to it or into it.
 - Files stay plain Markdown: `[[…]]` and `#tags` are what Obsidian and others use too.
 
-Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); no search; tags in the menu bar panel only filter (the tag list is in the main window).
+Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); tags in the menu bar panel only filter (the tag list is in the main window). Search is below.
 
 ### Starter tags (Dec 2026)
 The owner: "we should have a predefined list to start off with so that the user knows these are available." Five tags. They show what tags are *for* when you're planning focused work, without becoming a taxonomy. Each one answers a question you ask when choosing the next block:
@@ -150,6 +150,17 @@ Where you meet them:
 - **Settings → Tags**: rename, recolour (click the dot), edit the hint, remove, add, *Reset to the starter set*. Stored as `settings.tags` (default in `DEFAULT_SETTINGS`). Renaming a tag there doesn't rewrite pages; the dialog says so.
 
 Starter tags have no hidden behaviour: they filter, nest and list exactly like any tag. Open question for the owner: should `#essential` lines sort first in a page filter or the tag view, or get a mark in the dock?
+
+## Search (built, Dec 2026)
+The owner: "We should also add a search for the app … think about the different use cases and build it with the user's psychology in mind." What people come to search for, and what each needs:
+- **"Where on this page was that?"** (a long project, a busy day). Needs: stay on the page, keep your bearings. **⌘F** opens a bar above the page; as you type, matching lines stay lit with the lines they sit under and the lines under them, the rest dims (exactly like a tag filter), and the words glow. The page never disappears, so spatial memory keeps working. **↵ / ↓ / ⌘G** go to the next match (⇧↵ / ↑ / ⇧⌘G back), opening a fold or leaving a zoom to show it; "2 of 5" says where you are. Typing jumps to the first match from where your caret was, not from the top.
+- **"I wrote that somewhere."** Needs: no dead end. When nothing matches here but something does elsewhere, *Every page* lights up with its count. **⌘F again** (or **⌥⌘F**, or the toggle) lists every page's matches, grouped by page, most recently edited first, each with its path in the outline. Page names that match come first. ↑↓ choose, ↵ opens: the page opens still searched (its other matches lit) with the caret right after the word.
+- **"Take me to that page."** Before you type, the every-page list shows the eight pages you edited last, so it doubles as a switcher beyond ⌘1–9.
+- **"Found it, now do it."** Searching is a detour from doing. **Esc** puts the caret at the match you were on (or back where you were if you didn't move), and **⌥⌘↵** starts the step you found, from the bar or the list, the same key as "start this line".
+- **Forgiving matching, nothing to learn:** words in any order, case and accents ignored (`cafe` finds *Café*), and a word can come from a line above in the outline (`launch copy` finds *Write the copy* under *Launch*; at least one word has to be on the line itself, so a parent's name doesn't match its whole subtree). `#tag` matches a tag and its nested tags, by its start so results don't vanish mid-word. `"two words"` keeps words together. A selected word (one line, short) or the page's tag filter is carried into the search when it opens.
+- Done lines are found too (dimmed in the list): "did I already do that?" is a real question.
+- Entry points: ⌘F, Edit → Find (Find…, Search Every Page…, Find Next, Find Previous), the magnifier in the window's top bar, and a line in the `?` guide. ⇧⌘F stays Focus mode (decided earlier), which is why every-page is ⌘F twice or ⌥⌘F rather than the usual ⇧⌘F.
+- Search is view state for the session, never saved, and never changes the text. It is in the main window only; the menu bar panel has no search (it's for glancing and quick edits).
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.

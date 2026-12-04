@@ -576,6 +576,8 @@ Marketing and planning - 3
   function select(id) {
     if (!docById(id)) return;
     tagView = null; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
+    // Searching this page follows you to the next one; the every-page list steps aside for the page you picked.
+    if (find && find.all) find = null; else if (find && id !== S.current) { find.cur = -1; find.from = null; }
     S.current = id; save(); renderAll();
   }
   function newDoc(kind) {
@@ -652,13 +654,17 @@ Marketing and planning - 3
   // Show a line in its context (tag lists, backlinks): zoom out until it's visible, open its folded parents.
   function jumpTo(d, f) {
     openPage(d);
-    const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return;
+    if (unhide(d, f)) focusEditor(d, f);
+  }
+  // Makes page line f visible: out of a zoom that hides it, its folded parents opened. False if there's no such line.
+  function unhide(d, f) {
+    const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return false;
     const rg = scopeRange(L, d.zoom);
     if (d.zoom && !(rg && f > rg[2] && f <= rg[1])) setZoom(d, null);
     let open = false;
     for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
     if (open) viewChanged(d);
-    focusEditor(d, f);
+    return true;
   }
   // Every tag in use, with how many lines carry it or something nested under it.
   function tagIndex() {
@@ -706,10 +712,10 @@ Marketing and planning - 3
     return S.docs.map((d) => ({ doc: d, lines: parseLines(d.text, d.kind).filter((l) => tagHas(l.tags, tag)) })).filter((x) => x.lines.length);
   }
   // Filtering a page by a tag: the lines that carry it stay lit, with the lines they sit under and the lines under them.
-  function litLines(L, tag) {
+  const litLines = (L, tag) => litFrom(L, L.filter((l) => tagHas(l.tags, tag)));
+  function litFrom(L, lines) {
     const lit = new Set();
-    L.forEach((l) => {
-      if (!tagHas(l.tags, tag)) return;
+    lines.forEach((l) => {
       for (let i = l.line; i <= l.end; i++) lit.add(i);
       for (let a = l.parent; a >= 0; a = L[a].parent) lit.add(a);
     });
@@ -718,7 +724,7 @@ Marketing and planning - 3
   let tagFilter = null; // { docId, tag }: view state for this session, like a search
   let tagView = null; // the tag open in the main window's tag list
   function filterPage(d, tag) { tagFilter = tag ? { docId: d.id, tag } : null; editors.forEach((e) => { if (e.docId === d.id) e.layout(); }); renderAll(); }
-  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; renderAll(); $('#doc').scrollTop = 0; }
+  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; find = null; renderAll(); $('#doc').scrollTop = 0; }
   // The lines elsewhere that link to this page (or into it).
   function backlinks(d) {
     const out = [];
@@ -731,6 +737,92 @@ Marketing and planning - 3
       });
     });
     return out;
+  }
+
+  // ───────────────────────── Search ─────────────────────────
+  // ⌘F finds on this page: matching lines stay lit with what they sit under and what's under them, the rest dims
+  // (as a tag filter does), the words glow, and ↵ / ⌘G walk the matches. ⌘F again (or ⌥⌘F) looks through every
+  // page. Words match in any order, ignoring case and accents, and a word may come from a line above in the outline
+  // ("launch copy" finds "Write the copy" under "Launch"); #tag matches that tag and its nested tags; "quotes" keep
+  // words together. View state for this session, never saved (docs/PRODUCT.md "Search").
+  // find: { q, all (every page), cur (page line of the current match, or -1), sel (chosen row in the every-page list),
+  //         from: { docId, sel } (where the caret was, for Esc) }
+  let find = null;
+  // Folding keeps the length (one UTF-16 unit in, one out), so offsets in the folded text are offsets in the line.
+  const foldCh = (c) => { const f = c.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); return f.length === 1 ? f : c.toLowerCase().length === 1 ? c.toLowerCase() : c; };
+  const foldMemo = new Map();
+  function fold(s) {
+    let v = foldMemo.get(s); if (v != null) return v;
+    v = ''; for (let i = 0; i < s.length; i++) v += foldCh(s[i]);
+    if (foldMemo.size > 4000) foldMemo.clear();
+    foldMemo.set(s, v); return v;
+  }
+  // "call mom" #work later → [{ text: 'call mom' }, { tag: 'work' }, { text: 'later' }]. A tag matches by its start,
+  // so results don't vanish while you type it.
+  function findTerms(q) {
+    const out = [];
+    for (const m of String(q || '').matchAll(/"([^"]*)"?|(\S+)/g)) {
+      const s = m[1] != null ? m[1].trim() : m[2]; if (!s || s === '#') continue;
+      const tm = m[1] == null && s.match(/^#(\p{L}[\p{L}\p{N}_\/-]*)$/u);
+      out.push(tm ? { tag: tm[1].toLowerCase() } : { text: fold(s) });
+    }
+    return out;
+  }
+  const termIn = (l, hay, t) => (t.tag ? (l.tags || []).some((x) => x.startsWith(t.tag)) : hay.includes(t.text));
+  // The lines of a page that match: every word in the line or in a line it sits under, at least one in the line itself.
+  const hitMemo = new Map();
+  function findHits(d, q) {
+    const m = hitMemo.get(d.id);
+    if (m && m.text === d.text && m.q === q) return m.hits;
+    const terms = findTerms(q), L = parseLines(d.text, d.kind), raw = d.text.split('\n'), hits = [];
+    const hay = (i) => fold((raw[i] || '').trim());
+    if (terms.length) L.forEach((l) => {
+      if (l.type === 'blank') return;
+      const own = terms.map((t) => termIn(l, hay(l.line), t));
+      if (!own.some(Boolean)) return;
+      const above = (t) => { for (let a = l.parent; a >= 0; a = L[a].parent) if (termIn(L[a], hay(a), t)) return true; return false; };
+      if (terms.every((t, i) => own[i] || above(t))) hits.push(l);
+    });
+    hitMemo.set(d.id, { text: d.text, q, hits });
+    return hits;
+  }
+  // Pages whose name has every word (tags don't name pages).
+  function findPages(q) {
+    const terms = findTerms(q);
+    if (!terms.length || terms.some((t) => t.tag)) return [];
+    return S.docs.filter((d) => { const n = fold(docName(d)); return terms.every((t) => n.includes(t.text)); });
+  }
+  // Where the words are in a line's text (after its indentation): [[start, end], …], merged.
+  function hitRanges(text, terms) {
+    const h = fold(text), rs = [];
+    terms.forEach((t) => {
+      if (t.tag) { for (const m of text.matchAll(TAG_RE)) if (m[2].toLowerCase().startsWith(t.tag)) rs.push([m.index + m[1].length, m.index + m[0].length]); return; }
+      for (let i = h.indexOf(t.text); t.text && i >= 0; i = h.indexOf(t.text, i + t.text.length)) rs.push([i, i + t.text.length]);
+    });
+    rs.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    rs.forEach((r) => { const p = out[out.length - 1]; if (p && r[0] <= p[1]) p[1] = Math.max(p[1], r[1]); else out.push(r.slice()); });
+    return out;
+  }
+  // Wraps those ranges of hlLine's HTML in <mark>, split at every tag so the markup stays whole. The text (and so the
+  // editor's offsets and widths) doesn't change: an entity counts as one character.
+  function markHTML(html, rs) {
+    if (!rs.length) return html;
+    let out = '', pos = 0, r = 0, open = false;
+    for (let i = 0; i < html.length;) {
+      if (html[i] === '<') {
+        const j = html.indexOf('>', i) + 1 || html.length;
+        if (open) { out += '</mark>'; open = false; }
+        out += html.slice(i, j); i = j; continue;
+      }
+      let len = 1;
+      if (html[i] === '&') { const j = html.indexOf(';', i); if (j > i && j - i < 10) len = j - i + 1; }
+      while (r < rs.length && pos >= rs[r][1]) r++;
+      const want = r < rs.length && pos >= rs[r][0];
+      if (want !== open) { out += want ? '<mark class="hit">' : '</mark>'; open = want; }
+      out += html.slice(i, i + len); i += len; pos++;
+    }
+    return open ? out + '</mark>' : out;
   }
 
   // ───────────────────────── Markdown ─────────────────────────
@@ -1729,6 +1821,9 @@ Marketing and planning - 3
       if (c === 'exportPage') return exportPage(curDoc());
       if (c === 'exportAll') return exportAll();
       if (c === 'reveal') return revealPage();
+      // Edit → Find (the page usually handles the keys itself first).
+      if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
+      if (c === 'findNext' || c === 'findPrev') return findStep(c === 'findNext' ? 1 : -1);
       if (c === 'zoomIn' || c === 'zoomOut' || c === 'zoomReset') { if (!IS_POP) pageZoom(c === 'zoomIn' ? 1 : c === 'zoomOut' ? -1 : 0); return; }
       cmd(c);
     },
@@ -2070,6 +2165,21 @@ Marketing and planning - 3
       },
       focusEnd() { ce.focus({ preventScroll: true }); wantScroll = true; setSel(val.length); },
       focusLine(f, col) { ce.focus({ preventScroll: true }); wantScroll = true; placeCaret(f, col == null ? Infinity : col); },
+      // The selection in page terms (page line + column), and back: search remembers where you were and lands on a match.
+      selection() { if (focused()) readSel(); return selPage(); },
+      focusSel(sel) {
+        if (!ed.view || ed.view.empty || !sel) return ed.focusEnd();
+        ce.focus({ preventScroll: true }); wantScroll = true;
+        setSel(posOf(sel.f0, sel.c0), sel.f1 == null ? posOf(sel.f0, sel.c0) : posOf(sel.f1, sel.c1), sel.back);
+      },
+      // Brings page line f into view without taking the focus. False when it isn't in the view (folded, or outside the zoom).
+      showLine(f) {
+        const k = ed.view && !ed.view.empty ? ed.view.vis.indexOf(f) : -1, el = k >= 0 && ce.children[k];
+        if (!el) return false;
+        const b = el.getBoundingClientRect(), dock = ($('#dock') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height;
+        if (b.top < 120 || b.bottom > innerHeight - dock - 12) el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+        return true;
+      },
       layout() { if (ed.view) paint(); },
       // A line you arrived at (from a link, a tag or a backlink) glows once.
       flash(f) {
@@ -2100,19 +2210,25 @@ Marketing and planning - 3
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
-      const lit = tagFilter && tagFilter.docId === d.id ? litLines(L, tagFilter.tag) : null;
+      // Searching this page (the main window's ⌘F) lights what matches, like a tag filter; otherwise a tag filter does.
+      const fq = opts.find && find && !find.all ? find.q.trim() : '', hits = fq ? findHits(d, fq) : null;
+      const hitSet = hits && hits.length ? new Set(hits.map((l) => l.line)) : null, terms = hitSet ? findTerms(fq) : null;
+      const tagLit = !fq && tagFilter && tagFilter.docId === d.id ? litLines(L, tagFilter.tag) : null;
+      const lit = hitSet ? litFrom(L, hits) : tagLit;
       // While composing the browser owns the DOM; the line is read back when it's done.
       let touched = false;
       if (!composing) {
         const ls = val.split('\n');
         touched = patchMirror(ls.map((raw, k) => {
-          const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length;
-          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}`, hlLine(raw.slice(n), d.kind, est[f]) || '<br>', n];
+          const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
+          const html = hlLine(raw.slice(n), d.kind, est[f]);
+          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : ''}`,
+            (hit ? markHTML(html, hitRanges(raw.slice(n), terms)) : html) || '<br>', n];
         }));
         domVal = val;
         if (focused() && (touched || selDirty)) writeSel(); else reveal();
       }
-      renderFilter(d, L, lit);
+      renderFilter(d, L, tagLit);
       host.classList.toggle('empty', !val);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
@@ -2934,7 +3050,7 @@ Marketing and planning - 3
       nextTask, winsAnswer, syncRunFromDoc, advance, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary };
   }
 
-  const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc);
+  const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
   const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true }) : null;
 
   // ───────────────────────── Home (main window) ─────────────────────────
@@ -2975,7 +3091,8 @@ Marketing and planning - 3
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# later', 'a comment (a space after the #)')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
-      <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts, <b>⌥⌘↵</b> starts the line you're on, <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Finished early? <b>⌘D</b> (or the card's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, the dock asks if it's done. <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; ${isNative ? '<b>⌘T</b> goes back to it' : 'clicking the clock in the bar below goes back to it'}. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>`;
+      <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts, <b>⌥⌘↵</b> starts the line you're on, <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Finished early? <b>⌘D</b> (or the card's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, the dock asks if it's done. <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; ${isNative ? '<b>⌘T</b> goes back to it' : 'clicking the clock in the bar below goes back to it'}. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>
+      <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
       return `<p class="g-lead">Write your day like a list. A number after a <b>-</b> is <b>minutes</b>. Blocks run back to back, top to bottom.</p>
@@ -3020,6 +3137,171 @@ Marketing and planning - 3
     renderDock(d);
     renderBacklinks(d);
     renderTagView();
+    renderFind();
+  }
+
+  // ─── Search (main window): the bar above the page and the every-page list (the matching is in "Search") ───
+  // Psychology: looking for something is a detour from doing it. So the page never goes away while you search it (the
+  // matches light up where they live, so you keep your bearings), a miss here points at the other pages that have it
+  // instead of a dead end, Esc puts the caret right where you found it, and ⌥⌘↵ starts what you found.
+  const findInput = $('#findQ');
+  const matches = (n) => (n === 1 ? '1 match' : `${n} matches`);
+  function openFind(all) {
+    if (IS_POP || !findInput) return;
+    const d = curDoc();
+    if (!find) {
+      // A filtered page carries its tag into the search; a short selection on one line becomes the query.
+      let q = '';
+      const sel = document.activeElement === homeEd.ta ? String(getSelection()) : '';
+      if (sel && !sel.includes('\n') && sel.length <= 60) q = sel.trim();
+      else if (tagFilter && tagFilter.docId === d.id) q = `#${tagFilter.tag} `;
+      tagFilter = null; tagView = null;
+      find = { q, all: !!all, cur: -1, sel: 0, from: document.activeElement === homeEd.ta ? { docId: d.id, sel: homeEd.selection() } : null };
+      if (q && !all) find.cur = firstHit(d);
+    } else if (all != null && all !== find.all) { find.all = all; find.sel = 0; if (!all) find.cur = firstHit(d); }
+    renderAll();
+    if (!find.all && find.cur >= 0) homeEd.showLine(find.cur);
+    findInput.focus(); findInput.select();
+  }
+  // The first match at or after where you were (top of the page otherwise).
+  function firstHit(d) {
+    const hits = findHits(d, find.q.trim()); if (!hits.length) return -1;
+    const base = find.from && find.from.docId === d.id ? find.from.sel.f0 : -1, h = hits.find((l) => l.line >= base) || hits[0];
+    return h.line;
+  }
+  function closeFind(land) {
+    if (!find) return;
+    const f = find, d = curDoc(); find = null;
+    renderAll();
+    if (!land) return;
+    if (!f.all && f.cur >= 0 && findHits(d, f.q.trim()).some((l) => l.line === f.cur)) landOn(d, f.cur, f.q);
+    else if (f.from && f.from.docId === d.id) homeEd.focusSel(f.from.sel);
+    else homeEd.focusEnd();
+  }
+  // The caret goes to the end of the first match on the line, and the line glows once.
+  function landOn(d, f, q) {
+    unhide(d, f); renderAll();
+    const raw = d.text.split('\n')[f] || '', lead = raw.match(LEAD_RE)[0].length, r = hitRanges(raw.slice(lead), findTerms(q))[0];
+    homeEd.focusSel({ f0: f, c0: r ? lead + r[1] : Infinity });
+    homeEd.flash(f);
+  }
+  // ↵ / ↓ / ⌘G: the next match on the page (opening a fold or leaving a zoom to show it), or the next row in the list.
+  function findStep(dir) {
+    if (!find) return openFind(false);
+    if (find.all) { const n = $$('#findView .fv-it').length; if (n) { find.sel = (find.sel + dir + n) % n; markFindSel(true); } return; }
+    const d = curDoc(), hits = findHits(d, find.q.trim()); if (!hits.length) return;
+    let i = hits.findIndex((l) => l.line === find.cur);
+    i = i < 0 ? (dir > 0 ? 0 : hits.length - 1) : (i + dir + hits.length) % hits.length;
+    find.cur = hits[i].line;
+    unhide(d, find.cur); renderAll();
+    homeEd.showLine(find.cur);
+  }
+  // ↵ in the list opens the chosen row; ⌥⌘↵ opens it and starts it (here: starts the current match).
+  function findGo(start) {
+    if (!find) return;
+    if (find.all) {
+      const b = $$('#findView .fv-it')[find.sel]; if (!b) return;
+      if (start && b.dataset.fgo) { const [id, f] = b.dataset.fgo.split(':'); return openResult(id, +f, true); }
+      return b.click();
+    }
+    if (find.cur < 0) return start ? shake() : findStep(1);
+    closeFind(true);
+    if (start) timerCommand('startLine');
+  }
+  // A line from the every-page list: its page opens, still searched (so its other matches stay lit), caret on the line.
+  function openResult(id, f, start) {
+    const d = docById(id); if (!d || !find) return;
+    const q = find.q;
+    openPage(d);
+    find = { q, all: false, sel: 0, cur: -1, from: null };
+    const hits = findHits(d, q.trim()), line = f >= 0 ? f : hits.length ? hits[0].line : -1;
+    if (line < 0) { renderAll(); findInput.focus(); return; }
+    find.cur = line;
+    if (f >= 0) { landOn(d, line, q); if (start) timerCommand('startLine'); return; }
+    unhide(d, line); renderAll(); homeEd.showLine(line); findInput.focus();
+  }
+  function markFindSel(scroll) {
+    const its = $$('#findView .fv-it'); if (!its.length || !find) return;
+    find.sel = Math.max(0, Math.min(find.sel, its.length - 1));
+    its.forEach((b, i) => b.classList.toggle('on', i === find.sel));
+    if (scroll) its[find.sel].scrollIntoView({ block: 'nearest' });
+  }
+  function renderFind() {
+    const bar = $('#find'); if (!bar) return;
+    bar.classList.toggle('on', !!find);
+    $('#doc').classList.toggle('findall', !!find && find.all);
+    if (!find) { bar.classList.remove('hits'); setHTML('#findView', ''); return; }
+    const d = curDoc(), q = find.q.trim(), terms = findTerms(q);
+    if (findInput.value !== find.q) findInput.value = find.q;
+    findInput.placeholder = find.all ? 'Search every page' : 'Find on this page';
+    const here = terms.length ? findHits(d, q) : [];
+    const groups = terms.length ? S.docs.map((x) => ({ doc: x, lines: findHits(x, q) })).filter((g) => g.lines.length) : [];
+    const total = groups.reduce((a, g) => a + g.lines.length, 0), i = here.findIndex((l) => l.line === find.cur);
+    setText('#findN', !terms.length ? '' : find.all ? (total ? `${matches(total)} on ${plural(groups.length, 'page')}` : 'No matches')
+      : here.length ? (i >= 0 ? `${i + 1} of ${here.length}` : matches(here.length)) : 'Not on this page');
+    $('#findPage').setAttribute('aria-pressed', String(!find.all));
+    $('#findAll').setAttribute('aria-pressed', String(find.all));
+    setText('#findAllN', total ? String(total) : '');
+    // Nothing here but something elsewhere: the way there lights up.
+    $('#findAll').classList.toggle('lead', !find.all && !here.length && total > 0);
+    $$('#find [data-fd="prev"], #find [data-fd="next"]').forEach((b) => { b.disabled = find.all || !here.length; });
+    bar.classList.toggle('hits', !find.all && i >= 0);
+    if (find.all) renderFindView(d, q, terms, groups); else setHTML('#findView', '');
+  }
+  function renderFindView(d, q, terms, groups) {
+    const kind = (x) => (x.kind === 'plan' ? 'Plan' : 'Project');
+    const pageRow = (x) => `<button class="fv-it fv-page" data-fpage="${x.id}"><span class="fv-pname">${markHTML(esc(docName(x)), hitRanges(docName(x), terms))}</span><span class="fv-kind">${kind(x)}${x === d ? ' · open now' : ''}</span></button>`;
+    let h = '';
+    if (!terms.length) {
+      // Before you type: the pages you touched last, so the list is already useful as a way to switch.
+      const recent = [...S.docs].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 8);
+      h = `<div class="fv-label">Recent pages</div>${recent.map(pageRow).join('')}
+        <p class="fv-hint">Type to look through every page. Words can come in any order. <b>#tag</b> keeps to a tag, <b>"two words"</b> keeps words together.</p>`;
+    } else {
+      const pages = findPages(q);
+      if (pages.length) h += `<div class="fv-label">Pages</div>${pages.map(pageRow).join('')}`;
+      // Most recently edited first: what you're looking for is usually what you were just working on.
+      h += [...groups].sort((a, b) => (b.doc.updated || 0) - (a.doc.updated || 0)).map((g) => {
+        const raw = g.doc.text.split('\n'), MAX = 6, more = g.lines.length - MAX;
+        return `<div class="fv-group"><div class="fv-gh">${esc(docName(g.doc))}<span>${kind(g.doc)} · ${matches(g.lines.length)}</span></div>
+          ${g.lines.slice(0, MAX).map((l) => {
+            const t = (raw[l.line] || '').trim(), path = l.path.map(plainText).join(' › ');
+            return `<button class="fv-it tv-line${l.done ? ' done' : ''}" data-fgo="${g.doc.id}:${l.line}">${path ? `<span class="tv-path">${markHTML(esc(path), hitRanges(path, terms))}</span>` : ''}<span class="tv-text">${markHTML(hlLine(t, g.doc.kind), hitRanges(t, terms))}</span></button>`;
+          }).join('')}
+          ${more > 0 ? `<button class="fv-it fv-more" data-fon="${g.doc.id}">${more === 1 ? '1 more' : `${more} more`} on this page</button>` : ''}</div>`;
+      }).join('');
+      if (!pages.length && !groups.length) h += `<p class="tv-empty">Nothing matches “${esc(q)}” on any page.${terms.length > 1 ? ' Fewer words may find it.' : ''}</p>`;
+    }
+    h += `<p class="fv-keys"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> open</span><span><kbd>⌥⌘↵</kbd> start it</span><span><kbd>esc</kbd> back</span></p>`;
+    setHTML('#findView', h);
+    markFindSel(false);
+  }
+  if (!IS_POP && findInput) {
+    findInput.addEventListener('input', () => {
+      if (!find) return;
+      find.q = findInput.value; find.sel = 0;
+      // The page answers as you type: the first match from where you were becomes the current one.
+      if (!find.all) find.cur = firstHit(curDoc());
+      renderAll();
+      if (!find.all && find.cur >= 0) homeEd.showLine(find.cur);
+    });
+    findInput.addEventListener('keydown', (e) => {
+      if (!find || e.isComposing) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(true); }
+      else if (e.key === 'Enter' && mod && e.altKey) { e.preventDefault(); e.stopPropagation(); findGo(true); }
+      else if (e.key === 'Enter' && !mod && !e.altKey) { e.preventDefault(); if (find.all && !e.shiftKey) findGo(false); else findStep(e.shiftKey ? -1 : 1); }
+      else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); findStep(e.key === 'ArrowDown' ? 1 : -1); }
+    });
+    // The bar's buttons don't take the focus from the field.
+    $('#find').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    $('#find').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-fd]'); if (!b || !find) return;
+      const a = b.dataset.fd;
+      if (a === 'close') return closeFind(true);
+      if (a === 'prev' || a === 'next') return findStep(a === 'next' ? 1 : -1);
+      openFind(a === 'all');
+    });
   }
 
   // Under the page: the lines elsewhere that link here. Notes become a web you can walk through.
@@ -3729,6 +4011,7 @@ Marketing and planning - 3
     reveal: () => revealRun(),
     side: () => toggleSide(),
     closeTag: () => { tagView = null; renderAll(); },
+    find: () => openFind(false),
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
@@ -3789,6 +4072,10 @@ Marketing and planning - 3
     if ((el = t.closest('[data-theme-pick]'))) { setSetting('theme', el.dataset.themePick); return; }
     if ((el = t.closest('[data-spacing]'))) { setSetting('edSpacing', el.dataset.spacing); return; }
     if ((el = t.closest('[data-early]'))) { setSetting('earlyFinish', el.dataset.early); return; }
+    // Search results: a line (its page, searched, caret on it), "N more on this page", or a page to switch to.
+    if ((el = t.closest('[data-fgo]'))) { const [id, f] = el.dataset.fgo.split(':'); openResult(id, +f); return; }
+    if ((el = t.closest('[data-fon]'))) { openResult(el.dataset.fon, -1); return; }
+    if ((el = t.closest('[data-fpage]'))) { const d = docById(el.dataset.fpage); find = null; if (d) { openPage(d); renderAll(); focusEditor(d); } return; }
     if ((el = t.closest('[data-goto]'))) {
       const [id, f] = el.dataset.goto.split(':'), d = docById(id); if (!d) return;
       const tag = el.dataset.tagfilter;
@@ -3820,6 +4107,9 @@ Marketing and planning - 3
       return;
     }
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); return; }
+    // Search: ⌘F this page (again: every page), ⌥⌘F every page, ⌘G / ⇧⌘G the next and previous match.
+    if (mod && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openFind(e.altKey || (!!find && document.activeElement === findInput && !find.all)); return; }
+    if (mod && !e.altKey && e.code === 'KeyG') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); return; }
     // The Mac app's File menu owns these; in a browser the keys do the same.
     if (!isNative && mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); pickImport(); return; }
     if (!isNative && mod && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(curDoc()); return; }
@@ -3829,8 +4119,10 @@ Marketing and planning - 3
     // Zoom: in the Mac app (View menu keys reach the page first); a browser zooms by itself.
     if (isNative && mod && !e.altKey && /^[=+\-0]$/.test(e.key)) { e.preventDefault(); pageZoom(e.key === '0' ? 0 : e.key === '-' ? -1 : 1); return; }
     if (e.key === 'Escape' && document.body.classList.contains('side-over')) { e.preventDefault(); toggleSide(false); return; }
-    if (typing) { if (e.key === 'Escape') t.blur(); return; }
-    if (e.key === 'Escape' && tagView) { e.preventDefault(); tagView = null; renderAll(); }
+    // Esc while writing on a searched page ends the search and leaves the caret where it is.
+    if (typing) { if (e.key === 'Escape' && !e.defaultPrevented) { if (find && t === homeEd.ta) { e.preventDefault(); closeFind(false); } else t.blur(); } return; }
+    if (e.key === 'Escape' && find) { e.preventDefault(); closeFind(true); }
+    else if (e.key === 'Escape' && tagView) { e.preventDefault(); tagView = null; renderAll(); }
     else if (e.key === 'Escape' && tagFilter && tagFilter.docId === curDoc().id) { e.preventDefault(); filterPage(curDoc(), null); }
     else if (e.key === 'Escape' && focusOn(curDoc())) { e.preventDefault(); toggleFocusMode(false); }
     else if (e.key === 'Escape' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
