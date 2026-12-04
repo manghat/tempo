@@ -371,7 +371,9 @@ Marketing and planning - 3
 
   // What an editor shows of a page: the zoomed branch (dedented to the left edge) with folded children hidden.
   // `vis[k]` is the page line shown on view line k; hidden lines ride along with the visible line above them.
-  function projectView(doc) {
+  // `only` (a set of page lines, from a search) shows just those lines, folds ignored, as Dynalist does; when none of
+  // them is in the zoomed branch the view is the usual one. Hidden lines still ride with the visible line above.
+  function projectView(doc, only) {
     const raws = doc.text.split('\n'), L = parseLines(doc.text, doc.kind), folded = doc.folded || {};
     let from = 0, to = raws.length - 1, base = 0, root = -1;
     if (doc.zoom) {
@@ -382,9 +384,14 @@ Marketing and planning - 3
         base = min === Infinity ? L[root].ind + 2 : min;
       }
     }
-    const vis = [];
-    for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
-    return { root, base, from, to, vis, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
+    let vis = [];
+    if (only) {
+      for (let i = from; i <= to; i++) if (only.has(i)) vis.push(i);
+      // Lines above the first one shown stay where they are (mapEdit keeps everything before `from` untouched).
+      if (vis.length) from = vis[0]; else only = null;
+    }
+    if (!only) for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
+    return { root, base, from, to, vis, only: !!only, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
   }
   // Map an edit of the view back onto the full page. Unchanged lines keep their hidden children;
   // lines that were replaced hand theirs to the last new line, so typing never deletes what's folded away.
@@ -657,12 +664,13 @@ Marketing and planning - 3
     if (unhide(d, f)) focusEditor(d, f);
   }
   // Makes page line f visible: out of a zoom that hides it, its folded parents opened. False if there's no such line.
-  function unhide(d, f) {
+  // A searched page ignores folds, so stepping through matches (zoomOnly) leaves them as they are.
+  function unhide(d, f, zoomOnly) {
     const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return false;
     const rg = scopeRange(L, d.zoom);
     if (d.zoom && !(rg && f > rg[2] && f <= rg[1])) setZoom(d, null);
     let open = false;
-    for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
+    if (!zoomOnly) for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
     if (open) viewChanged(d);
     return true;
   }
@@ -785,6 +793,16 @@ Marketing and planning - 3
     });
     hitMemo.set(d.id, { text: d.text, q, hits });
     return hits;
+  }
+  // Searching a page filters it, like Dynalist: only the lines that match and the lines they sit under are shown.
+  // A page with no match stays whole (dimmed), so there's never an empty page to type into.
+  const searchSig = () => (find && !find.all ? find.q.trim() : '');
+  function searchOnly(d) {
+    const q = searchSig(); if (!q) return null;
+    const L = parseLines(d.text, d.kind), hits = findHits(d, q); if (!hits.length) return null;
+    const only = new Set();
+    hits.forEach((l) => { only.add(l.line); for (let a = l.parent; a >= 0 && !only.has(a); a = L[a].parent) only.add(a); });
+    return only;
   }
   // Pages whose name has every word (tags don't name pages).
   function findPages(q) {
@@ -2060,6 +2078,9 @@ Marketing and planning - 3
     let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', hoverLine = -1;
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
+    // The main window's page shows only what a search found (searchOnly); other editors show the page as it is.
+    const project = (d) => projectView(d, opts.find ? searchOnly(d) : null);
+    let filterSig = '';
     const rawLine = (view, f) => view.full.split('\n')[f] || '';
 
     // ─── The model: the view's text and selection. `domVal` is the text the DOM shows; until a paint catches up,
@@ -2137,13 +2158,17 @@ Marketing and planning - 3
       refresh() {
         const d = getDoc(); if (!d) return;
         const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}`;
-        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; ed.reproject(false); }
+        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; if (opts.find) filterSig = searchSig(); ed.reproject(false); }
         else {
           // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
           // A change from outside (the other view, another app) starts the history afresh instead.
           if (seenOutside !== outsideEdits) { seenOutside = outsideEdits; undoS = []; redoS = []; lastKind = ''; }
           else if (ed.lastFull != null && d.text !== ed.lastFull) { undoS.push({ text: ed.lastFull, sel: selPage() }); redoS = []; lastKind = ''; }
-          if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
+          // A new search (or closing it) re-filters the page even while you're in it; typing never does, so a line
+          // you're editing doesn't vanish the moment it stops matching.
+          const fs = opts.find ? searchSig() : '';
+          if (fs !== filterSig) { filterSig = fs; ed.reproject(focused()); }
+          else if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
         }
         sig = s;
         ce.dataset.ph = ed.view.root >= 0 && ed.view.empty ? COPY[d.kind].zoomPlaceholder : COPY[d.kind].placeholder;
@@ -2158,7 +2183,7 @@ Marketing and planning - 3
           const k = lineOf(s0), f = ed.view.vis[k];
           at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
         }
-        ed.view = projectView(d); ed.lastFull = d.text;
+        ed.view = project(d); ed.lastFull = d.text;
         setVal(ed.view.lines.join('\n'));
         if (at) placeCaret(at.f, at.col);
         sig = '';
@@ -2210,11 +2235,13 @@ Marketing and planning - 3
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
-      // Searching this page (the main window's ⌘F) lights what matches, like a tag filter; otherwise a tag filter does.
+      // Searching this page (the main window's ⌘F) shows only what matches and what it sits under (projectView's
+      // `only`); the lines above a match are context, quieter than the match. With nothing found here the page stays,
+      // dimmed. Otherwise a tag filter lights its lines.
       const fq = opts.find && find && !find.all ? find.q.trim() : '', hits = fq ? findHits(d, fq) : null;
       const hitSet = hits && hits.length ? new Set(hits.map((l) => l.line)) : null, terms = hitSet ? findTerms(fq) : null;
       const tagLit = !fq && tagFilter && tagFilter.docId === d.id ? litLines(L, tagFilter.tag) : null;
-      const lit = hitSet ? litFrom(L, hits) : tagLit;
+      const lit = fq ? (!hitSet ? new Set() : v.only ? null : litFrom(L, hits)) : tagLit;
       // While composing the browser owns the DOM; the line is read back when it's done.
       let touched = false;
       if (!composing) {
@@ -2222,7 +2249,7 @@ Marketing and planning - 3
         touched = patchMirror(ls.map((raw, k) => {
           const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
           const html = hlLine(raw.slice(n), d.kind, est[f]);
-          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : ''}`,
+          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
             (hit ? markHTML(html, hitRanges(raw.slice(n), terms)) : html) || '<br>', n];
         }));
         domVal = val;
@@ -2269,7 +2296,7 @@ Marketing and planning - 3
       let a = '', b = '', g = '';
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
-        if (r && r.html) a += `<div class="ans-row ${r.cls || ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
+        if (r && r.html) a += `<div class="ans-row ${r.cls || ''}${v.only && el.classList.contains('ln-ctx') ? ' ans-ctx' : ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
         if (r && r.band) b += `<div class="band ${r.band}" data-live="band" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         // Nested lines get a bullet where their text starts. Parents get one too, even at the top, since clicking
@@ -2277,10 +2304,12 @@ Marketing and planning - 3
         const atTop = l && (l.parent < 0 || l.parent === v.root);
         if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
         const x = Math.round((shown[k] ? shown[k][2] : 0) * col);
-        const shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
+        // A filtered page hides what didn't match: a parent whose children are all hidden reads as folded.
+        const hid = v.only && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
+        const shut = !!(l.kids && (v.only ? hid : folded[l.key])), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
-        g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
+        if (!v.only) g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
         if (!shut) {
           let m = k; while (m + 1 < v.vis.length && v.vis[m + 1] <= l.end) m++;
           if (m > k) { const y0 = top + el.offsetHeight, y1 = lines[m].offsetTop + lines[m].offsetHeight; g += `<span class="lg-guide" style="top:${y0}px;height:${y1 - y0}px;left:${x}px"></span>`; }
@@ -2402,7 +2431,7 @@ Marketing and planning - 3
       carryKeys(d, d.text, full, sel.pairs);
       d.text = full;
       if (sel.unfold) sel.unfold(d);
-      ed.view = projectView(d); ed.lastFull = full;
+      ed.view = project(d); ed.lastFull = full;
       setVal(ed.view.lines.join('\n'));
       const p0 = posOf(sel.f0, sel.c0);
       setSel(p0, sel.f1 == null ? p0 : posOf(sel.f1, sel.c1), sel.back);
@@ -3180,7 +3209,7 @@ Marketing and planning - 3
   }
   // The caret goes to the end of the first match on the line, and the line glows once.
   function landOn(d, f, q) {
-    unhide(d, f); renderAll();
+    unhide(d, f, !!find); renderAll(); // still searching: the filter shows it, so folds stay as they are
     const raw = d.text.split('\n')[f] || '', lead = raw.match(LEAD_RE)[0].length, r = hitRanges(raw.slice(lead), findTerms(q))[0];
     homeEd.focusSel({ f0: f, c0: r ? lead + r[1] : Infinity });
     homeEd.flash(f);
@@ -3193,7 +3222,7 @@ Marketing and planning - 3
     let i = hits.findIndex((l) => l.line === find.cur);
     i = i < 0 ? (dir > 0 ? 0 : hits.length - 1) : (i + dir + hits.length) % hits.length;
     find.cur = hits[i].line;
-    unhide(d, find.cur); renderAll();
+    unhide(d, find.cur, true); renderAll();
     homeEd.showLine(find.cur);
   }
   // ↵ in the list opens the chosen row; ⌥⌘↵ opens it and starts it (here: starts the current match).
@@ -3218,7 +3247,7 @@ Marketing and planning - 3
     if (line < 0) { renderAll(); findInput.focus(); return; }
     find.cur = line;
     if (f >= 0) { landOn(d, line, q); if (start) timerCommand('startLine'); return; }
-    unhide(d, line); renderAll(); homeEd.showLine(line); findInput.focus();
+    unhide(d, line, true); renderAll(); homeEd.showLine(line); findInput.focus();
   }
   function markFindSel(scroll) {
     const its = $$('#findView .fv-it'); if (!its.length || !find) return;
@@ -3230,7 +3259,7 @@ Marketing and planning - 3
     const bar = $('#find'); if (!bar) return;
     bar.classList.toggle('on', !!find);
     $('#doc').classList.toggle('findall', !!find && find.all);
-    if (!find) { bar.classList.remove('hits'); setHTML('#findView', ''); return; }
+    if (!find) { bar.classList.remove('hits', 'miss'); setHTML('#findView', ''); return; }
     const d = curDoc(), q = find.q.trim(), terms = findTerms(q);
     if (findInput.value !== find.q) findInput.value = find.q;
     findInput.placeholder = find.all ? 'Search every page' : 'Find on this page';
@@ -3246,33 +3275,50 @@ Marketing and planning - 3
     $('#findAll').classList.toggle('lead', !find.all && !here.length && total > 0);
     $$('#find [data-fd="prev"], #find [data-fd="next"]').forEach((b) => { b.disabled = find.all || !here.length; });
     bar.classList.toggle('hits', !find.all && i >= 0);
+    bar.classList.toggle('miss', !!terms.length && (find.all ? !total : !here.length));
     if (find.all) renderFindView(d, q, terms, groups); else setHTML('#findView', '');
   }
+  // When a page was last touched, said the way you'd say it: "just now", "12 min ago", "yesterday".
+  function ago(t) {
+    const m = Math.round((Date.now() - (t || 0)) / 60000);
+    if (!t || m < 0) return '';
+    if (m < 1) return 'just now';
+    if (m < 60) return `${m} min ago`;
+    if (m < 24 * 60) return `${Math.round(m / 60)}h ago`;
+    const days = Math.round(m / 1440);
+    return days === 1 ? 'yesterday' : days < 7 ? `${days} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  const FV_GLYPH = {
+    plan: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg>',
+    project: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="6" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="18" cy="12" r="2.3" opacity=".4"/></svg>',
+  };
+  const glyph = (x) => `<span class="fv-glyph ${x.kind}" aria-hidden="true">${FV_GLYPH[x.kind] || FV_GLYPH.project}</span>`;
   function renderFindView(d, q, terms, groups) {
     const kind = (x) => (x.kind === 'plan' ? 'Plan' : 'Project');
-    const pageRow = (x) => `<button class="fv-it fv-page" data-fpage="${x.id}"><span class="fv-pname">${markHTML(esc(docName(x)), hitRanges(docName(x), terms))}</span><span class="fv-kind">${kind(x)}${x === d ? ' · open now' : ''}</span></button>`;
+    const pageRow = (x) => `<button class="fv-it fv-page" data-fpage="${x.id}">${glyph(x)}<span class="fv-ptext"><span class="fv-pname">${markHTML(esc(docName(x)), hitRanges(docName(x), terms))}</span><span class="fv-kind">${x === d ? 'Open now' : [kind(x), ago(x.updated) && `edited ${ago(x.updated)}`].filter(Boolean).join(' · ')}</span></span></button>`;
     let h = '';
     if (!terms.length) {
       // Before you type: the pages you touched last, so the list is already useful as a way to switch.
       const recent = [...S.docs].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 8);
-      h = `<div class="fv-label">Recent pages</div>${recent.map(pageRow).join('')}
-        <p class="fv-hint">Type to look through every page. Words can come in any order. <b>#tag</b> keeps to a tag, <b>"two words"</b> keeps words together.</p>`;
+      h = `<div class="fv-label">Recent</div>${recent.map(pageRow).join('')}
+        <p class="fv-hint">Type to look through every page. Words can come in any order, and case and accents don’t matter. <code>#tag</code> keeps to a tag; <code>"two words"</code> keeps words together.</p>`;
     } else {
       const pages = findPages(q);
       if (pages.length) h += `<div class="fv-label">Pages</div>${pages.map(pageRow).join('')}`;
+      if (pages.length && groups.length) h += `<div class="fv-label" style="margin-top:20px">Lines</div>`;
       // Most recently edited first: what you're looking for is usually what you were just working on.
       h += [...groups].sort((a, b) => (b.doc.updated || 0) - (a.doc.updated || 0)).map((g) => {
         const raw = g.doc.text.split('\n'), MAX = 6, more = g.lines.length - MAX;
-        return `<div class="fv-group"><div class="fv-gh">${esc(docName(g.doc))}<span>${kind(g.doc)} · ${matches(g.lines.length)}</span></div>
-          ${g.lines.slice(0, MAX).map((l) => {
+        return `<div class="fv-group"><button class="fv-gh" data-fon="${g.doc.id}" title="Open ${esc(docName(g.doc))}, showing only what matches">${glyph(g.doc)}<b>${esc(docName(g.doc))}</b><i>${kind(g.doc)}</i><span class="fv-cnt">${matches(g.lines.length)}</span></button>
+          <div class="fv-res">${g.lines.slice(0, MAX).map((l) => {
             const t = (raw[l.line] || '').trim(), path = l.path.map(plainText).join(' › ');
             return `<button class="fv-it tv-line${l.done ? ' done' : ''}" data-fgo="${g.doc.id}:${l.line}">${path ? `<span class="tv-path">${markHTML(esc(path), hitRanges(path, terms))}</span>` : ''}<span class="tv-text">${markHTML(hlLine(t, g.doc.kind), hitRanges(t, terms))}</span></button>`;
           }).join('')}
-          ${more > 0 ? `<button class="fv-it fv-more" data-fon="${g.doc.id}">${more === 1 ? '1 more' : `${more} more`} on this page</button>` : ''}</div>`;
+          ${more > 0 ? `<button class="fv-it fv-more" data-fon="${g.doc.id}">${more === 1 ? '1 more' : `${more} more`} on this page</button>` : ''}</div></div>`;
       }).join('');
-      if (!pages.length && !groups.length) h += `<p class="tv-empty">Nothing matches “${esc(q)}” on any page.${terms.length > 1 ? ' Fewer words may find it.' : ''}</p>`;
+      if (!pages.length && !groups.length) h += `<div class="fv-empty"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8.5 10.5h4"/></svg><b>Nothing matches “${esc(q)}”</b><span>${terms.length > 1 ? 'Fewer words may find it.' : 'Try a shorter word, or part of one.'}</span></div>`;
     }
-    h += `<p class="fv-keys"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> open</span><span><kbd>⌥⌘↵</kbd> start it</span><span><kbd>esc</kbd> back</span></p>`;
+    h += `<p class="fv-keys"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> open</span><span><kbd>⌥⌘↵</kbd> start it</span><span><kbd>esc</kbd> back to the page</span></p>`;
     setHTML('#findView', h);
     markFindSel(false);
   }

@@ -984,54 +984,90 @@ body.ed-mono .lg-mirror .hl-comment { font-style: italic; }
 
 /* Search: the bar above the page (⌘F), the words it found, and the every-page list */
 .find { display: none; }
-.find.on { display: flex; align-items: center; gap: 8px; position: sticky; top: 8px; z-index: 6; margin: -8px 0 14px; padding: 5px 5px 5px 12px; border-radius: 13px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  border: 1px solid var(--line-hi); box-shadow: 0 12px 30px -20px rgb(var(--shadow) / calc(.8 * var(--shadow-k))); animation: rise .18s var(--ease); }
-.fd-icon { flex: none; color: var(--muted); }
-.fd-q { flex: 1; min-width: 60px; padding: 5px 0; border: 0; outline: none; background: none; color: var(--text); font: 15px/1.4 var(--sans); -webkit-user-select: text; user-select: text; }
+.find.on { display: flex; align-items: center; gap: 6px; position: sticky; top: 10px; z-index: 6; margin: -6px 0 16px; height: 44px; padding: 0 6px 0 14px;
+  border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid var(--line-hi); box-shadow: 0 1px 0 var(--hilite) inset, 0 14px 34px -22px rgb(var(--shadow) / calc(.9 * var(--shadow-k)));
+  transition: border-color .2s, box-shadow .2s; animation: findIn .2s var(--ease); }
+@keyframes findIn { from { opacity: 0; transform: translateY(-4px) scale(.99); } }
+.find.on:focus-within { border-color: color-mix(in srgb, var(--focus-b) 40%, var(--line-hi));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-b) 10%, transparent), 0 14px 34px -22px rgb(var(--shadow) / calc(.9 * var(--shadow-k))); }
+.fd-icon { flex: none; color: var(--faint); transition: color .2s; }
+.find:focus-within .fd-icon { color: var(--focus-ink); }
+.fd-q { flex: 1; min-width: 60px; height: 100%; padding: 0 4px 0 2px; border: 0; outline: none; background: none; color: var(--text);
+  font: 450 15px/1 var(--sans); letter-spacing: -.005em; -webkit-user-select: text; user-select: text; }
 .fd-q::placeholder { color: var(--faint); }
-.fd-n { color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.fd-esc { display: none; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
-.fd-esc kbd, .fv-keys kbd { margin: 0 3px 0 0; background: rgb(var(--ink) / .06); border-color: var(--line); color: var(--muted); }
 .fd-q:focus-visible { outline: none; }
-.find.hits .fd-esc { display: inline; }
-.fd-nav { display: flex; }
-.fd-nav button:disabled { opacity: .3; pointer-events: none; }
-.fd-scope { display: flex; flex: none; padding: 2px; border-radius: 9px; background: rgb(var(--shade) / calc(.22 * var(--shade-k))); }
-.fd-scope button { padding: 4px 9px; border-radius: 7px; font: 550 12px/1.2 var(--sans); color: var(--muted); white-space: nowrap; transition: color .2s, background .2s; }
+.fd-q::-webkit-search-cancel-button { display: none; }
+.fd-n { color: var(--muted); font: 500 12px/1 var(--sans); white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 4px; }
+.find.miss .fd-n { color: var(--faint); }
+.fd-nav { display: flex; gap: 1px; }
+.fd-nav .icon-btn { width: 26px; height: 26px; border-radius: 7px; }
+.fd-nav button:disabled { opacity: .28; pointer-events: none; }
+.fd-div { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--line-hi); }
+.fd-scope { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 9px; background: rgb(var(--shade) / calc(.2 * var(--shade-k))); box-shadow: inset 0 0 0 1px var(--line); }
+.fd-scope button { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; font: 550 12px/1 var(--sans);
+  color: var(--muted); white-space: nowrap; transition: color .15s, background .15s, box-shadow .15s; }
 .fd-scope button:hover { color: var(--text); }
-.fd-scope button[aria-pressed="true"] { background: var(--panel-hi); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
-.fd-scope span { margin-left: 5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.fd-scope button[aria-pressed="true"] { background: var(--panel-hi); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-hi), 0 1px 2px rgb(var(--shadow) / calc(.25 * var(--shadow-k))); }
+.fd-scope span { min-width: 16px; padding: 2px 5px; border-radius: 99px; font: 600 10.5px/1.1 var(--sans); text-align: center;
+  color: var(--muted); background: rgb(var(--ink) / .07); font-variant-numeric: tabular-nums; }
 .fd-scope span:empty { display: none; }
-.fd-scope button.lead, .fd-scope button.lead span { color: var(--link); }
-@container (max-width: 640px) { .find.hits .fd-esc { display: none; } }
-@container (max-width: 470px) { .fd-nav, .fd-icon { display: none; } .find.on { gap: 6px; } }
-/* A found word glows; the current match's glow is brighter. Background only, so nothing on the line moves. */
-mark.hit { color: inherit; background: color-mix(in srgb, var(--over) 24%, transparent); border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.lg-mirror .ln-cur mark.hit { background: color-mix(in srgb, var(--over) 52%, transparent); }
-:root[data-theme="light"] mark.hit { background: color-mix(in srgb, var(--over) 45%, transparent); }
-:root[data-theme="light"] .lg-mirror .ln-cur mark.hit { background: color-mix(in srgb, var(--over) 85%, transparent); }
+/* Nothing here, something elsewhere: the way there lights up. */
+.fd-scope button.lead { color: var(--link); }
+.fd-scope button.lead span { color: var(--bg); background: var(--link); animation: pop .35s var(--spring); }
+.find > .icon-btn { width: 28px; height: 28px; margin-left: 2px; }
+.doc.findall .fd-nav, .doc.findall .fd-div { display: none; }
+@container (max-width: 560px) { .fd-nav, .fd-div { display: none; } }
+@container (max-width: 430px) { .fd-icon, .fd-n { display: none; } .find.on { padding-left: 10px; } }
 
+/* A found word: a soft amber wash, the current match solid. Background and an outline shadow only, so nothing on the
+   line moves (the editor's widths must not change). */
+/* Highlights have their own inks: the theme's amber turns brown on paper, which reads badly behind text. */
+:root { --hit: #ffcf5c; --hit-soft: rgb(255 207 92 / .22); --on-hit: #1f1400; }
+:root[data-theme="light"] { --hit: #ffc93d; --hit-soft: rgb(255 214 90 / .5); --on-hit: #2a1d00; }
+mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-shadow: 0 0 0 1.5px var(--hit-soft);
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.lg-mirror .ln-cur mark.hit, .fv-it.on mark.hit { color: var(--on-hit); background: var(--hit); box-shadow: 0 0 0 1.5px var(--hit); }
+.lg-mirror .ln-cur mark.hit *, .fv-it.on mark.hit * { color: inherit; background: none; }
+/* A searched page shows only what matched and what it sits under; those parents are context, a step back. */
+.lg-mirror .ln-ctx, .lg-ans .ans-ctx { opacity: .5; }
+.ledger .lg-mirror .ln { transition: opacity .15s; }
+
+/* Every page */
 .find-view { display: none; }
 .doc.findall > :not(.find):not(.find-view) { display: none; }
-.doc.findall .find-view { display: block; padding-bottom: 40px; }
-.fv-label { font: 650 10.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin: 4px 0 6px; }
-.fv-label ~ .fv-label, .fv-page + .fv-group { margin-top: 14px; }
-.fv-it { border-radius: 10px; transition: background .15s; }
+.doc.findall .find-view { display: block; padding-bottom: 48px; animation: rise .2s var(--ease); }
+.fv-label { font: 650 10.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin: 6px 0 6px; }
+.fv-it { position: relative; border-radius: 10px; transition: background .12s; }
 .fv-it:hover { background: var(--panel); }
-.fv-it.on { background: var(--panel-hi); box-shadow: inset 0 0 0 1px var(--line); }
-.fv-page { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; margin: 0 -10px; }
-.fv-pname { font: 600 14px/1.3 var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fv-kind { flex: none; font-size: 11.5px; color: var(--faint); }
-.fv-group { padding: 12px 0 6px; border-top: 1px solid var(--line); }
-.find-view > .fv-group:first-child { border-top: 0; padding-top: 0; }
-.doc.findall .fd-nav { display: none; }
-.fv-gh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font: 600 13px/1.3 var(--sans); color: var(--text-2); }
-.fv-gh span { font-size: 11px; font-weight: 500; color: var(--faint); }
-.fv-more { display: block; width: 100%; text-align: left; padding: 6px 10px; margin: 0 -10px; font-size: 12.5px; color: var(--link); }
-.fv-hint { margin: 16px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.fv-hint b { color: var(--text-2); font: 550 12px var(--mono); }
-.fv-keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 20px 0 0; color: var(--faint); font-size: 11.5px; }
+.fv-it.on { background: var(--panel-hi); box-shadow: inset 0 0 0 1px var(--line-hi); }
+.fv-it.on::after { content: "↵"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: 500 12px/1 var(--sans); color: var(--faint); }
+.fv-page { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 9px 36px 9px 10px; margin: 0 -10px; }
+.fv-glyph { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); background: rgb(var(--ink) / .05); box-shadow: inset 0 0 0 1px var(--line); }
+.fv-glyph.plan { color: var(--focus-ink); }
+.fv-glyph.project { color: var(--break-ink); }
+.fv-ptext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fv-pname { font: 600 14px/1.25 var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-kind { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-group { margin-top: 18px; }
+.find-view > .fv-group:first-child { margin-top: 2px; }
+.fv-gh { display: flex; align-items: center; gap: 10px; width: calc(100% + 20px); text-align: left; padding: 6px 10px; margin: 0 -10px 2px; border-radius: 9px; transition: background .12s; }
+.fv-gh:hover { background: var(--panel); }
+.fv-gh b { font: 650 13.5px/1.2 var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-gh i { font: normal 500 11px/1 var(--sans); color: var(--faint); }
+.fv-gh .fv-cnt { margin-left: auto; flex: none; padding: 3px 7px; border-radius: 99px; font: 600 10.5px/1 var(--sans); color: var(--muted); background: rgb(var(--ink) / .06); font-variant-numeric: tabular-nums; }
+.fv-gh .fv-glyph { width: 22px; height: 22px; border-radius: 6px; }
+.fv-res { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
+.fv-res .tv-line { padding: 7px 36px 7px 12px; margin: 0; width: 100%; }
+.fv-res .tv-text { font-size: 13.5px; }
+.fv-more { display: block; width: 100%; text-align: left; padding: 6px 12px; margin: 0; font-size: 12.5px; color: var(--link); }
+.fv-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 20px 24px; text-align: center; color: var(--muted); font-size: 13.5px; }
+.fv-empty svg { color: var(--faint); margin-bottom: 4px; }
+.fv-empty b { color: var(--text); font-weight: 600; font-size: 15px; }
+.fv-hint { margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: rgb(var(--ink) / .025); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.fv-hint code { color: var(--text-2); font: 550 11.5px var(--mono); padding: 1px 5px; border-radius: 5px; background: rgb(var(--ink) / .06); }
+.fv-keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11.5px; }
+.fv-keys kbd { margin: 0 3px 0 0; background: rgb(var(--ink) / .06); border-color: var(--line); color: var(--muted); }
 
 /* Settings: tags */
 .tg-intro { margin: -2px 0 6px; line-height: 1.45; }
