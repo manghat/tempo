@@ -37,16 +37,16 @@
           <svg class="fd-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
           <input class="fd-q" id="findQ" type="text" placeholder="Find on this page" aria-label="Search" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">
           <span class="fd-n" id="findN" aria-live="polite"></span>
-          <span class="fd-esc"><kbd>esc</kbd> goes there</span>
           <span class="fd-nav">
             <button class="icon-btn sm" type="button" data-fd="prev" title="Previous  ⇧⌘G" aria-label="Previous match"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
             <button class="icon-btn sm" type="button" data-fd="next" title="Next  ⌘G" aria-label="Next match"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
           </span>
+          <span class="fd-div" aria-hidden="true"></span>
           <span class="fd-scope">
             <button type="button" id="findPage" data-fd="page" aria-pressed="true" title="Find on this page  ⌘F">This page</button>
             <button type="button" id="findAll" data-fd="all" aria-pressed="false" title="Search every page  ⌥⌘F">Every page<span id="findAllN"></span></button>
           </span>
-          <button class="icon-btn sm" type="button" data-fd="close" title="Close  Esc" aria-label="Close search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <button class="icon-btn sm" type="button" data-fd="close" title="Close, and go to the match  Esc" aria-label="Close search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
         <section class="find-view" id="findView" aria-label="Search results"></section>
         <div class="ledger" id="ledger"></div>
