@@ -48,7 +48,7 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 - **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (⌘-click a link to open it).
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
 - **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
-- **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`. Projects: `? left`, `? days`, `? done`, `? next`. Indented under a branch, a question answers for that branch.
+- **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`, `? wins`. Projects: `? left`, `? days`, `? done`, `? next`, `? wins`. Indented under a branch, a question answers for that branch.
 - **Tags that nest.** Type `#work/clients` and the tag sits under `#work`. The sidebar lists every tag with counts; click one for every line that has it, on every page. ⌘-click a tag in the text to show only those lines (Esc shows everything). Typing `#` suggests tags you use. `# later`, with a space, is still a comment.
 - **Wiki links.** `[[Launch]]` links to a page, `[[Launch › Pricing]]` to a line in it (it opens zoomed into that line), and `[[Pricing]]` to a line on the same page. Type `[[` for suggestions. A link to a page that doesn't exist yet is dashed and makes the page when you open it. `[label](https://…)` links to the web. Under each page, *Linked from* lists the lines elsewhere that point to it.
 - **Light or dark, and type you tune.** Settings → Theme: System, Light (warm paper) or Dark. Settings → Type: Mono, Allo or System, weight, cursor style, line spacing and letter spacing.
@@ -128,6 +128,7 @@ Every timer key has ⌘, so it works while you type. They're all in the **Timer*
 | ⌘↵ | Start the plan / next pomodoro (just the zoomed branch when zoomed); between blocks, what the dock offers (start the break, the next pomodoro) |
 | ⌥⌘↵ | Start the line the caret is on (a project step gets a pomodoro; a parent runs its steps; in a plan, the plan runs from that block) |
 | ⌘P | Pause / resume |
+| ⌘D | Done: check off the running step. Finished early, the rest of its time is yours (or the next step starts now: Settings, "When you finish early") |
 | ⌘] | Finish block |
 | ⌥⌘= | Add 5 minutes |
 | ⌥⌘P | End the timer (press twice) |

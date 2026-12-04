@@ -43,6 +43,21 @@ The owner asked: "I am thinking of getting rid of the timer page altogether and 
 - **Editing while it runs** is just the page (the drawer's job is gone).
 - "Show" (menu, notifications, ⌘T, the panel's Show) brings the window forward with the caret at the end of the running line.
 
+## Wins: finishing early, and time's up isn't done (built, Dec 2026)
+Session 11 (`docs/handoff/11-wins.md`, prototype in `prototypes/wins/`). Finishing a step early should feel like a win, and a timer running out shouldn't quietly mark a step done.
+- **Finishing early.** Checking off the running step (⌘⇧↵ on its line, typing `✓`, an edit in another app, the run card's ✓, or **⌘D** / Timer → Done from anywhere) gets a moment: a mint flash on the line, the ✓ pops, a few sparks and a soft `win` cue. The dock says "first win today", "second win today"… (counted per day across pages).
+- **Settings → When you finish early**: *Keep the time* (default) or *Roll on*.
+  - Keep the time, plan: the rest of the block is **won time** ("8 min won · yours until 3:12"). Later start times don't move. "Start X now" (⌘↵) ends it early; otherwise the next block starts when it would have.
+  - Keep the time, project: the pomodoro counts toward the step, the rest is won time. "Use them on X" spends it as bonus minutes on the next step (they don't count as a pomodoro of it); "Break now" takes the break.
+  - Roll on, plan: the next step starts now and everything moves up, with a ~9s note offering "Take N min off instead".
+  - Roll on, project: the rest goes on as bonus minutes on the next step, with "Break now instead".
+  - Under a minute left there's nothing to win; it just moves on.
+- **Shown as**: `8m early` in mint on a plan's done line; on a project, the unused pomodoros as dashed dots and `1 under`.
+- **The last minute** of a focus block: the card says "1 min left · wrapping up?", its ✓ breathes and `+5 min` appears.
+- **Time's up isn't done.** A plan block that ends unchecked asks "Time's up on X. Done?": *Done* checks it, *Not yet* offers "10 more min" (back on that step) or *Later*. Later leaves a quiet `done?` chip on the line that asks again. In a project, the break after the last pomodoro you planned for a step asks "That was the last of the N you planned for X. Is it done?": *Done*, *One more pomodoro* (raises the estimate in the text) or *Later*. A step at its estimate but unchecked is never picked as next, and never disappears. Notifications say "Time's up on X".
+- **`? wins`** (also `? saved`, `? early`): plan `2 done · 8m early`, project `3 done · 1 pomodoro under`; nothing yet says `none yet today` / `none yet`. Under a branch it answers for the branch.
+- Everywhere the run shows: the dock card, the menu bar panel, the mini timer, the menu bar countdown and notifications.
+
 ## Collapsible sidebar (decided Dec 2026)
 The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail of page rings** rather than nothing: the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
 
