@@ -291,6 +291,30 @@
       eq('tag', T.tokenAt(t, 40).value, 'work');
       eq('plain text', T.tokenAt(t, 1), null);
     });
+    // Starter tags (docs/PRODUCT.md "Tags and links": the starter set).
+    check('tags · # suggests tags in use first, then starter tags not used yet, each with its hint', ({ eq, has }) => {
+      const keep = S.docs, keepTags = S.settings.tags, keepOn = S.settings.tagStarters;
+      S.docs = [doc('plan', 'Pitch #work/clients - 30\nCall Sam #deep - 20\nInbox #waiting-room - 5')];
+      try {
+        S.settings.tags = undefined; // an old settings file: the defaults apply
+        eq('default starters', T.starterTags().map((s) => s.name), ['essential', 'quick', 'deep', 'waiting', 'someday']);
+        const all = T.tagSuggestions('');
+        eq('in use (A–Z), then unused starters (in Settings order)', all.map((x) => x.label),
+          ['#deep', '#waiting-room', '#work', '#work/clients', '#essential', '#quick', '#waiting', '#someday']);
+        has('a starter shows its hint', all.find((x) => x.label === '#quick').sub, 'pomodoro');
+        has('a used starter shows its count and hint', all[0].sub, '1 line · ');
+        eq('starts-with before contains', T.tagSuggestions('w').map((x) => x.label), ['#waiting-room', '#work', '#work/clients', '#waiting']);
+        eq('never what you already typed', T.tagSuggestions('quick').map((x) => x.label), []);
+        eq('a used starter is offered once', T.tagSuggestions('dee').map((x) => x.label), ['#deep']);
+        S.settings.tags = [{ name: '#Focus', hint: 'mine', color: 'nope' }, { name: 'two words' }, { name: 'focus' }];
+        eq('settings list is cleaned (#, case, bad names, duplicates, colour)', T.starterTags(), [{ name: 'focus', hint: 'mine', color: 'violet' }]);
+        S.settings.tagStarters = false;
+        has('sidebar hides unused starters when turned off', T.tagsHTML(), '#work');
+        eq('…no faint rows', T.tagsHTML().includes('starter'), false);
+        S.settings.tagStarters = true;
+        has('sidebar lists unused starters faintly', T.tagsHTML(), 'class="side-tag starter" data-tag="focus"');
+      } finally { S.docs = keep; S.settings.tags = keepTags; S.settings.tagStarters = keepOn; }
+    });
 
     done(results);
   });
