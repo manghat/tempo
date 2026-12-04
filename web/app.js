@@ -1432,8 +1432,13 @@ Marketing and planning - 3
   }
 
   function external(s) {
+    // Only keystrokes this view hasn't sent yet are newer than the other view's state. A focused editor alone isn't
+    // enough: the menu bar panel's editor stays document.activeElement after the panel closes, and it used to put its
+    // older copy back over everything typed in the main window (and the main window's back, ping-pong, until the
+    // main editor lost focus, e.g. on New Plan, and the old text won).
+    const hadUnsent = dirty;
     clearTimeout(saveT); dirty = false;
-    const focusedEd = editors.find((e) => document.activeElement === e.ta);
+    const focusedEd = hadUnsent ? editors.find((e) => document.activeElement === e.ta) : null;
     const wasRun = !!S.run;
     S = migrate(s);
     // The other view wrote these pages (or will); only what changes here from now on is ours to write.

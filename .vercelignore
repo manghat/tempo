@@ -1,0 +1,4 @@
+# Only the launch page is served (outputDirectory: site), so upload nothing else.
+/*
+!/site
+!/vercel.json
