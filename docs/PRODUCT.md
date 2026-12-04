@@ -85,11 +85,30 @@ The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready 
 - **`[[Page]]` links a page, `[[Page › Line]]` a line in it, `[[Line]]` a line on the same page** (owner's pick: pages and lines). Names match ignoring case, tags and spacing. Opening a line link zooms into it, like following a Dynalist item link. A link to a page that doesn't exist is drawn dashed and makes the page when opened (as a project, or a plan if the link is in a plan).
 - **Web links**: bare addresses and `[label](https://…)`; ⌘-click opens them in the browser.
 - **Opening**: ⌘-click, or the small chip that appears under the caret when it's inside a link or tag (the textarea can't take plain clicks on links without breaking editing).
-- **Typing `[[`** suggests pages and lines (Enter/Tab picks, Esc closes) and offers *New page "…"*; it inserts the shortest text that still finds the line. **Typing `#`** suggests tags in use.
+- **Typing `[[`** suggests pages and lines (Enter/Tab picks, Esc closes) and offers *New page "…"*; it inserts the shortest text that still finds the line. **Typing `#`** suggests tags in use, then the starter tags not used yet (below).
 - **Backlinks**: under each page, *Linked from N places* lists lines on other pages that link to it or into it.
 - Files stay plain Markdown: `[[…]]` and `#tags` are what Obsidian and others use too.
 
 Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); no search; tags in the menu bar panel only filter (the tag list is in the main window).
+
+### Starter tags (Dec 2026)
+The owner: "we should have a predefined list to start off with so that the user knows these are available." Five tags. They show what tags are *for* when you're planning focused work, without becoming a taxonomy. Each one answers a question you ask when choosing the next block:
+- **`#essential`**: must happen, even if the day goes sideways. The owner already uses it, and it's the first step toward "priority assignment". It answers *what can't slip?*
+- **`#quick`**: under a pomodoro, good for low-energy moments. It answers *I have 15 minutes and no energy, what fits?* It turns a slump into a small win instead of scrolling.
+- **`#deep`**: needs a long, unbroken block. It answers *what deserves my best hours?* That's the counterpart of `#quick`, and the reason Tempo exists.
+- **`#waiting`**: stuck on someone else. Naming it gets it out of your head (the Zeigarnik itch) without deleting it, and the tag view becomes a list of people to nudge.
+- **`#someday`**: not now, not forgotten. It's permission to park an idea, which keeps today's list honest.
+
+Left out: `#idea` (a note line already is one, and it overlaps `#someday`), `#urgent` (overlaps `#essential`, and urgency is better written as a time in a plan), people or contexts (personal, not starter material).
+
+Where you meet them:
+- **Typing `#`**: tags you use come first (names that start with what you typed, then names that contain it), then the starter tags you haven't used yet, each with its one-line hint.
+- **The sidebar**: under Tags, the unused starter tags are listed faintly with a count of 0, after the ones in use. Clicking one opens its tag view, which shows the hint and *Add #deep to any line…*. **Hide** next to the heading, or Settings → Tags → *Show unused tags in the sidebar*, puts them away. A used starter tag is listed like any other tag, never twice. We chose an explicit Hide over "hide after N uses": it's predictable, and five faint rows cost little.
+- **The `?` guide**: a row names the set in colour.
+- **Colour**: each starter tag has a quiet ink (rose, lime, indigo, sand, stone; violet stays the default for every other tag), with darker inks on the light theme. Nested tags take their parent's colour (`#deep/writing` is indigo). Colour is the only change, so widths don't move.
+- **Settings → Tags**: rename, recolour (click the dot), edit the hint, remove, add, *Reset to the starter set*. Stored as `settings.tags` (default in `DEFAULT_SETTINGS`). Renaming a tag there doesn't rewrite pages; the dialog says so.
+
+Starter tags have no hidden behaviour: they filter, nest and list exactly like any tag. Open question for the owner: should `#essential` lines sort first in a page filter or the tag view, or get a mark in the dock?
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
