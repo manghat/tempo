@@ -7,6 +7,7 @@ import UserNotifications
 import AVFoundation
 import Carbon.HIToolbox
 import UniformTypeIdentifiers
+import CryptoKit
 
 struct Segment {
     let startAt: Date
@@ -53,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var updateLatest = ""
     var updateError = ""
     var updateZip: URL?
+    var updateSig: URL?
     var updatePage: URL?
     var updateTimer: Timer?
     var updateMenuItem: NSMenuItem?
@@ -118,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(ticker!, forMode: .common)
         startUpdateChecks()
+        confirmUpdate()
 
         // On screen but invisible until the page says its first frame is painted ("ready"), so it never flashes empty.
         // WebKit doesn't render into a hidden window, hence alpha rather than ordering it in later. A slow load shows after 1.5s.
@@ -732,13 +735,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 }
 
 // MARK: - Updates
-// Releases are GitHub releases on manghat/tempo (made by release.sh). Tempo asks for the latest one
-// at most once a day; installing is always the user's choice. The check is a plain GET: no identifiers,
-// nothing from the user's pages. For testing, launch the binary with TEMPO_UPDATE_FEED=<url> to use another feed.
+// Releases are GitHub releases on manghat/tempo (made by release.sh). Tempo looks for the latest one at most
+// once a day; installing is always the user's choice. The check is a plain GET: no identifiers, nothing from the
+// user's pages. docs/ARCHITECTURE.md "Updates" lists what every installed copy depends on; don't change those.
+// For testing, launch the binary with TEMPO_UPDATE_FEED=<url> to use another feed.
 extension AppDelegate {
     static let releasesAPI = URL(string: "https://api.github.com/repos/manghat/tempo/releases/latest")!
     static let releasesPage = URL(string: "https://github.com/manghat/tempo/releases/latest")!
+    // A second feed on the site, in the same shape as GitHub's. Nothing is published there today; it's the way to
+    // reach installed copies if the GitHub repo or its release assets ever have to change.
+    static let mirrorFeed = URL(string: "https://tempo-xi-livid.vercel.app/latest.json")!
+    // The public half of the release signing key (mac/update-key.swift). An update installs only if Tempo.zip.sig
+    // is this key's signature of the downloaded Tempo.zip.
+    static let updatePublicKey = "L8tYcm9zXoyrgPFyE8S7bfrgPiVlaYeMjYcgNyV6jpo="
     static let lastCheckKey = "LastUpdateCheck", notifiedKey = "NotifiedUpdate"
+    // A version that can't be installed on this Mac (it needs a newer macOS, or it didn't start and was rolled
+    // back), and why. Checks treat it as current, so it isn't offered again; a later version still is.
+    static let skipKey = "SkipUpdate", skipNoteKey = "SkipUpdateNote"
 
     var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
@@ -757,11 +770,20 @@ extension AppDelegate {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
     }
 
+    // After an update the helper leaves the previous version next to this one, as Tempo.app.old, and puts it back if
+    // this one never comes up. Being up for a few seconds is the all-clear, so the old copy can go.
+    func confirmUpdate() {
+        let old = URL(fileURLWithPath: Bundle.main.bundleURL.path + ".old")
+        guard FileManager.default.fileExists(atPath: old.path) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { try? FileManager.default.removeItem(at: old) }
+    }
+
     func checkIfDue() {
         guard autoCheck, updateStatus != "checking", updateStatus != "downloading", updateStatus != "available" else { return }
         let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
         // Also re-check while a known update is still waiting, so it shows again after a relaunch.
-        let waiting = UserDefaults.standard.string(forKey: Self.notifiedKey).map { Self.isNewer($0, than: currentVersion) } ?? false
+        let d = UserDefaults.standard
+        let waiting = d.string(forKey: Self.notifiedKey).map { Self.isNewer($0, than: currentVersion) && $0 != d.string(forKey: Self.skipKey) } ?? false
         if waiting || Date().timeIntervalSince1970 - last > 20 * 3600 { checkForUpdates(manual: false) }
     }
 
@@ -770,36 +792,63 @@ extension AppDelegate {
         if updateStatus != "available" && updateStatus != "downloading" { checkForUpdates(manual: true) }
     }
 
+    struct Release { let version: String; let zip: URL; let sig: URL?; let page: URL? }
+
+    static var testFeed: Bool { ProcessInfo.processInfo.environment["TEMPO_UPDATE_FEED"] != nil }
+
+    // Reads a feed in GitHub's "latest release" shape: tag_name, html_url, assets[name, browser_download_url].
+    static func release(from data: Data?) -> Release? {
+        guard let data, let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let tag = j["tag_name"] as? String else { return nil }
+        let assets = j["assets"] as? [[String: Any]] ?? []
+        func asset(_ name: String) -> URL? {
+            (assets.first { $0["name"] as? String == name }?["browser_download_url"] as? String).flatMap(URL.init(string:))
+                .flatMap { $0.scheme == "https" || (testFeed && $0.scheme == "http") ? $0 : nil }
+        }
+        guard let zip = asset("Tempo.zip") else { return nil }
+        return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, zip: zip, sig: asset("Tempo.zip.sig"),
+                       page: (j["html_url"] as? String).flatMap(URL.init(string:)))
+    }
+
     func checkForUpdates(manual: Bool) {
         guard updateStatus != "checking", updateStatus != "downloading" else { return }
-        let feed = ProcessInfo.processInfo.environment["TEMPO_UPDATE_FEED"].flatMap(URL.init(string:)) ?? Self.releasesAPI
+        // Both feeds are asked and the newest release wins, so a stale or missing mirror changes nothing,
+        // and a GitHub that has moved on still leaves the mirror. Either way the signature decides what installs.
+        let feeds = ProcessInfo.processInfo.environment["TEMPO_UPDATE_FEED"].map { $0.split(separator: " ").compactMap { URL(string: String($0)) } }
+            ?? [Self.releasesAPI, Self.mirrorFeed]
         if manual { setUpdate("checking") }
-        var req = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("Tempo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard err == nil, (resp as? HTTPURLResponse)?.statusCode == 200, let data,
-                      let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                      let tag = j["tag_name"] as? String else {
-                    // A quiet background check that fails just tries again later.
-                    self.setUpdate(manual ? "error" : "idle", error: manual ? "Couldn't reach GitHub. Try again in a bit." : "")
-                    return
-                }
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
-                let v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-                let assets = j["assets"] as? [[String: Any]] ?? []
-                let zip = (assets.first { $0["name"] as? String == "Tempo.zip" }?["browser_download_url"] as? String).flatMap(URL.init(string:))
-                self.updatePage = (j["html_url"] as? String).flatMap(URL.init(string:)) ?? Self.releasesPage
-                guard Self.isNewer(v, than: self.currentVersion), let zip, ["https", "http"].contains(zip.scheme ?? "") else {
-                    self.setUpdate("current"); return
-                }
-                self.updateLatest = v; self.updateZip = zip
-                self.setUpdate("available")
-                self.notifyUpdate(v, banner: !manual)
+        let group = DispatchGroup()
+        var found: [Release] = []
+        for feed in feeds {
+            var req = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue("Tempo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            group.enter()
+            URLSession.shared.dataTask(with: req) { data, resp, err in
+                let r = err == nil && (resp as? HTTPURLResponse)?.statusCode == 200 ? Self.release(from: data) : nil
+                DispatchQueue.main.async { if let r { found.append(r) }; group.leave() }
+            }.resume()
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            guard let best = found.max(by: { Self.isNewer($1.version, than: $0.version) }) else {
+                // A quiet background check that fails just tries again later.
+                self.setUpdate(manual ? "error" : "idle", error: manual ? "Couldn't reach GitHub. Try again in a bit." : "")
+                return
             }
-        }.resume()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+            self.updatePage = best.page ?? Self.releasesPage
+            let d = UserDefaults.standard
+            if best.version == d.string(forKey: Self.skipKey) {
+                self.setUpdate("current", error: d.string(forKey: Self.skipNoteKey) ?? ""); return
+            }
+            guard Self.isNewer(best.version, than: self.currentVersion) else { self.setUpdate("current"); return }
+            self.updateLatest = best.version; self.updateZip = best.zip; self.updateSig = best.sig
+            self.setUpdate("available")
+            self.notifyUpdate(best.version, banner: !manual)
+            if Self.testFeed,
+               ProcessInfo.processInfo.environment["TEMPO_UPDATE_INSTALL"] == "1" { self.installUpdate() }   // testing only
+        }
     }
 
     // One banner per new version, so someone who lives in the menu bar still hears about it.
@@ -827,6 +876,8 @@ extension AppDelegate {
         for w in views { w.evaluateJavaScript("window.Tempo && window.Tempo.update && window.Tempo.update(\(s))", completionHandler: nil) }
     }
 
+    enum Staged { case ready(URL), failed(String), unsupported(String) }
+
     func installUpdate() {
         guard updateStatus == "available", let zip = updateZip else { return }
         let fm = FileManager.default, dest = Bundle.main.bundleURL
@@ -837,24 +888,40 @@ extension AppDelegate {
             NSWorkspace.shared.open(updatePage ?? Self.releasesPage); return
         }
         let expect = updateLatest
+        let unsigned = "This download isn't signed by Tempo, so it wasn't installed. Get Tempo from the release page."
+        guard let sigURL = updateSig else { setUpdate("available", error: unsigned); return }
         setUpdate("downloading")
-        URLSession.shared.downloadTask(with: zip) { [weak self] tmp, resp, err in
-            // `tmp` is deleted when this handler returns, so unpack it here.
-            var staged: URL?
-            if let self, let tmp, err == nil, (resp as? HTTPURLResponse)?.statusCode == 200 { staged = self.stage(tmp, version: expect) }
+        let done: (Staged) -> Void = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
-                guard let staged else {
-                    self.setUpdate("available", error: "The download didn't work. Try again, or get it from the release page.")
-                    return
+                switch result {
+                case .ready(let app): self.relaunch(into: app, version: expect)
+                case .failed(let why): self.setUpdate("available", error: why)
+                case .unsupported(let why):
+                    UserDefaults.standard.set(expect, forKey: Self.skipKey)
+                    UserDefaults.standard.set(why, forKey: Self.skipNoteKey)
+                    self.updateLatest = ""; self.setUpdate("current", error: why)
                 }
-                self.relaunch(into: staged)
             }
+        }
+        let failed = Staged.failed("The download didn't work. Try again, or get it from the release page.")
+        URLSession.shared.dataTask(with: sigURL) { [weak self] sigData, sresp, serr in
+            guard let self, serr == nil, (sresp as? HTTPURLResponse)?.statusCode == 200, let sigData else { done(failed); return }
+            URLSession.shared.downloadTask(with: zip) { tmp, resp, err in
+                // `tmp` is deleted when this handler returns, so unpack it here.
+                guard let tmp, err == nil, (resp as? HTTPURLResponse)?.statusCode == 200 else { done(failed); return }
+                done(self.stage(tmp, signature: sigData, version: expect) ?? .failed(unsigned))
+            }.resume()
         }.resume()
     }
 
-    // Unzips the download and checks it really is a Tempo of the expected version, intact.
-    func stage(_ zip: URL, version: String) -> URL? {
+    // Checks the download is signed with the release key, then unzips it and checks it really is a Tempo of the
+    // expected version, intact, that runs on this Mac. Nil means the signature didn't match.
+    func stage(_ zip: URL, signature: Data, version: String) -> Staged? {
+        guard let zipData = try? Data(contentsOf: zip), let keyData = Data(base64Encoded: Self.updatePublicKey),
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData),
+              let sig = Data(base64Encoded: String(decoding: signature, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
+              key.isValidSignature(sig, for: zipData) else { return nil }
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("TempoUpdate-\(UUID().uuidString)", isDirectory: true)
         let z = dir.appendingPathComponent("Tempo.zip"), app = dir.appendingPathComponent("Tempo.app")
@@ -865,10 +932,20 @@ extension AppDelegate {
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               info["CFBundleShortVersionString"] as? String == version,
               runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]) else {
-            try? fm.removeItem(at: dir); return nil
+            try? fm.removeItem(at: dir)
+            return .failed("The download didn't work. Try again, or get it from the release page.")
         }
         try? fm.removeItem(at: z)
-        return app
+        // A version that needs a newer macOS would be swapped in and then refuse to open.
+        if let min = info["LSMinimumSystemVersion"] as? String {
+            let p = min.split(separator: ".").map { Int($0) ?? 0 }
+            let need = OperatingSystemVersion(majorVersion: p.first ?? 0, minorVersion: p.count > 1 ? p[1] : 0, patchVersion: p.count > 2 ? p[2] : 0)
+            if !ProcessInfo.processInfo.isOperatingSystemAtLeast(need) {
+                try? fm.removeItem(at: dir)
+                return .unsupported("Tempo \(version) needs macOS \(min) or later. You have the latest Tempo for this Mac.")
+            }
+        }
+        return .ready(app)
     }
 
     func runTool(_ path: String, _ args: [String]) -> Bool {
@@ -878,23 +955,33 @@ extension AppDelegate {
         do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
     }
 
-    // A small shell helper waits for Tempo to quit (state is saved on the way out), swaps the bundle,
-    // and opens the new one. If the swap fails it puts the old app back.
-    func relaunch(into app: URL) {
+    // A small shell helper waits for Tempo to quit (state is saved on the way out), swaps the bundle, and opens the
+    // new one. The old one stays as Tempo.app.old until the new one has been up a few seconds (confirmUpdate);
+    // if the new one never comes up, the helper puts the old one back, opens it, and skips that version from then on.
+    func relaunch(into app: URL, version: String) {
         let script = """
         while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
         /bin/rm -rf "$2.old"
         if /bin/mv "$2" "$2.old"; then
-          if /bin/mv "$3" "$2"; then /bin/rm -rf "$2.old"; else /bin/mv "$2.old" "$2"; fi
-        fi
-        /usr/bin/xattr -dr com.apple.quarantine "$2" 2>/dev/null
-        /usr/bin/open "$2"
+          if /bin/mv "$3" "$2"; then
+            /usr/bin/xattr -dr com.apple.quarantine "$2" 2>/dev/null
+            /usr/bin/open "$2"
+            i=0; while [ -e "$2.old" ] && [ $i -lt 60 ]; do /bin/sleep 0.5; i=$((i+1)); done
+            if [ -e "$2.old" ] && ! /usr/bin/pgrep -f "$2/Contents/MacOS/Tempo" >/dev/null; then
+              /bin/rm -rf "$2" && /bin/mv "$2.old" "$2"
+              /usr/bin/defaults write "$7" SkipUpdate -string "$5"
+              /usr/bin/defaults write "$7" SkipUpdateNote -string "Tempo $5 didn't start on this Mac, so Tempo went back to $6."
+              /usr/bin/open "$2"
+            fi
+          else /bin/mv "$2.old" "$2"; /usr/bin/open "$2"; fi
+        else /usr/bin/open "$2"; fi
         /bin/rm -rf "$4"
         """
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = ["-c", script, "tempo-update", String(getpid()), Bundle.main.bundleURL.path, app.path,
-                       app.deletingLastPathComponent().path]
+                       app.deletingLastPathComponent().path, version, currentVersion,
+                       Bundle.main.bundleIdentifier ?? "app.tempo.timer"]
         do { try p.run() } catch {
             setUpdate("available", error: "Tempo couldn't restart itself. Get the update from the release page."); return
         }

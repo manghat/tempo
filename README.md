@@ -41,6 +41,8 @@ Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
 
 Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
 
+Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/tempo/update-signing.key` (see `mac/update-key.swift`), and Tempo 2.5 and later install only updates carrying that signature. Keep a copy of the key somewhere safe: without it, installed copies can't be updated.
+
 **Your pages** are Markdown files, one per page, in iCloud Drive's `Tempo` folder, so they sync between your Macs (`~/Documents/Tempo/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Tempo straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
 ## What's in it

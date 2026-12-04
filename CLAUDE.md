@@ -25,5 +25,6 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 - Test in a browser first: `python3 -m http.server 4190 -d .` then open `/web/` (main window) and `/web/?view=pop` (menu bar panel at 360px wide). Browsers cache aggressively; use a new port or a `?v=` query after CSS/JS edits.
 - After JS edits run `node --check web/app.js`.
 - Don't screenshot the whole screen when testing the native app (it captures the owner's other windows); capture a window by id (`screencapture -l<id>`).
+- Releases are signed with `~/.config/tempo/update-signing.key` (`mac/update-key.swift`). Never regenerate or replace it, and don't change what installed copies depend on (docs/ARCHITECTURE.md "Updates").
 - Keep it dependency-free. No frameworks, no bundler.
 - Copy: plain, warm, short. No exclamation marks, no emoji in UI chrome.
