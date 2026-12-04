@@ -157,7 +157,7 @@ The feed is GitHub's `releases/latest` for `manghat/tempo` (the releases `releas
 - **Homebrew**: the cask has `auto_updates true`, so `brew upgrade` leaves a self-updated copy alone (`brew upgrade --greedy` still works).
 
 ## Sounds
-`node mac/make-sounds.mjs web/sounds` regenerates `{bowl,kalimba,glass,tide}-{focus,break,done,warn}.m4a` and `amb-{brown,rain,waves}.m4a` (AAC via `afconvert`). Native plays them with AVAudioPlayer; ambience uses `setVolume(_:fadeDuration:)`.
+`node mac/make-sounds.mjs web/sounds` regenerates `{bowl,kalimba,glass,tide}-{focus,break,done,warn,win}.m4a` and `amb-{brown,rain,waves}.m4a` (AAC via `afconvert`). Native plays them with AVAudioPlayer; ambience uses `setVolume(_:fadeDuration:)`.
 
 ## Styles
 `styles.css` is ordered: tokens, buttons, shell/sidebar (rail and narrow overlay), syntax colours, dots, popover, settings, motion, guide, ledger, compact ledger, timer notes/peek, popover fold. Main-window ledger sizing uses container queries on `.doc`; compact ledgers set their own `--fs/--lh/--ans-w`.

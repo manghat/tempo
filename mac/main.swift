@@ -278,6 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Start This Line", #selector(menuStartLine), "\r", [.command, .option]),
             .separator(),
             mi("Pause / Resume", #selector(menuToggle), "p"),
+            mi("Done", #selector(menuDone), "d"),
             mi("Finish Block", #selector(menuSkip), "]"),
             mi("Add 5 Minutes", #selector(menuAdd5), "=", [.command, .option]),
             mi("Restart Block", #selector(menuRestart)),
@@ -346,6 +347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     @objc func menuToggle() { send("toggle") }
     @objc func menuSkip() { send("skip") }
+    // Checks off the running step (finishing early is a win); the page does it in the text.
+    @objc func menuDone() { send("done") }
     @objc func menuStart() { showWindow(); send("start") }
     @objc func menuStartLine() { showWindow(); send("startLine") }
     @objc func menuAdd5() { send("add5") }
