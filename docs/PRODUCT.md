@@ -58,6 +58,9 @@ The owner found the earlier "budget, never an override" rule produced numbers th
 ## Launch page (built, Nov 2026)
 `site/` is a single static page to introduce Tempo: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
 
+## Try it in the browser (built, Dec 2026)
+The owner asked for "a web version of the app … where data is stored in local storage so that the user can actually experience the app before downloading." The site serves the whole app at `/app/` (the same `web/` code, copied in at deploy), with the sample plan and project on first visit. The hero leads with *Try it in your browser* next to *Get it for Mac*; the app's header says pages stay in this browser and links back to the Mac app. Moving to the Mac app is Export all, then Import. No account, no sync, no tracking.
+
 ## Updates (built, Nov 2026)
 Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
 

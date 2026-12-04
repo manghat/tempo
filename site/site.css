@@ -362,3 +362,18 @@ h3 { margin: 0; font: 650 19px/1.2 var(--display); letter-spacing: -0.015em; }
 .get-cmd { max-width: 640px; margin: 22px auto 0; text-align: left; user-select: all; }
 .get-steps ul { margin: 0; padding-left: 18px; display: grid; gap: 10px; }
 .get-steps a, .get-facts a { color: inherit; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+
+/* ───────────── Try it ───────────── */
+.ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.btn {
+  display: inline-flex; align-items: center; padding: 13px 20px; border-radius: 99px; text-decoration: none;
+  font: 600 15px/1 var(--display); letter-spacing: -0.01em; color: var(--text);
+  background: var(--panel-hi); border: 1px solid var(--line-hi); transition: transform .2s, background .2s, box-shadow .25s;
+}
+.btn:hover { background: rgba(255, 246, 232, .1); transform: translateY(-1px); }
+.btn-main {
+  color: #1a120c; border-color: transparent; background: linear-gradient(135deg, var(--focus-a), var(--focus-b));
+  box-shadow: 0 12px 30px -14px rgba(255, 118, 87, .7);
+}
+.btn-main:hover { background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); box-shadow: 0 16px 36px -12px rgba(255, 118, 87, .8); }
+.cta-note { margin: 12px 0 0; color: var(--faint); font-size: 13.5px; }

@@ -3133,7 +3133,23 @@ Marketing and planning - 3
     if (document.querySelector('[data-armed]') || editors.some((e) => document.activeElement === e.ta)) return;
     renderAll();
   }, 30000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && PRIMARY && S.run && S.run.phase === 'running') advance(); });
+  // A browser tab that's been hidden a while gets its repeating timers run about once a minute (Chrome's intensive
+  // throttling), so a block could end, and chime, up to a minute late. One timeout aimed at the block's end, set
+  // when the tab hides, isn't held back like that. The Mac app voices block ends natively.
+  let wakeT;
+  function armWake() {
+    clearTimeout(wakeT);
+    const r = S.run;
+    if (isNative || !PRIMARY || !document.hidden || !r || r.phase !== 'running') return;
+    wakeT = setTimeout(() => {
+      if (S.run && S.run.phase === 'running' && Date.now() >= S.run.segStart + segTotal()) advance();
+      armWake();
+    }, Math.max(0, remainingMs()) + 40);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && PRIMARY && S.run && S.run.phase === 'running') advance();
+    armWake();
+  });
   // Browser: keep two tabs (e.g. ?view=pop) in sync.
   if (!isNative) window.addEventListener('storage', (e) => { if (e.key === STORE && e.newValue) { try { external(JSON.parse(e.newValue)); } catch (err) {} } });
 })();
