@@ -522,14 +522,15 @@ Marketing and planning - 3
   // ───────────────────────── Syntax colour ─────────────────────────
   const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
   const unesc = (h) => h.replace(/&(amp|lt|gt|quot|#39);/g, (_, c) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[c]));
-  // Links, web addresses and tags in escaped text. Colour and underline only, so the mirror keeps the textarea's widths.
+  // Links, web addresses and tags in escaped text. A link's markup (`[[ ]]`, and a web link's `[ ](address)`) is wrapped in
+  // .hl-mk, hidden until the caret is in the link (the editor adds .open), so a link reads as its label.
   // A link to a page that doesn't exist yet is drawn dashed: opening it makes the page.
   const decorate = (html) => linkify(html
-    .replace(WIKI_RE, (m, t) => `<span class="hl-wiki${resolveLink(unesc(t)) ? '' : ' missing'}">${m}</span>`)
-    .replace(MDLINK_RE, (m, a, u) => `<span class="hl-mdl">[<span class="hl-link">${a}</span>](<span class="hl-url">${u}</span>)</span>`))
-    .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag">#${t}</span>`);
+    .replace(WIKI_RE, (m, t) => `<span class="hl-wiki${resolveLink(unesc(t)) ? '' : ' missing'}"><span class="hl-mk">[[</span>${t}<span class="hl-mk">]]</span></span>`)
+    .replace(MDLINK_RE, (m, a, u) => `<span class="hl-mdl"><span class="hl-mk">[</span><span class="hl-link">${a}</span><span class="hl-mk">](<span class="hl-url">${u}</span>)</span></span>`))
+    .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`); // data-t: Settings → Tags tints
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
-  // reads as the total, which is in the answer column. Colour and underline only: widths must match the textarea.
+  // reads as the total, which is in the answer column.
   function hlLine(raw, kind, estimate) {
     const t = raw.trim();
     if (!t) return esc(raw);
@@ -693,8 +694,6 @@ Marketing and planning - 3
       .map((s) => `[data-t="${s.name}"],[data-t^="${s.name}/"]{--tag:var(--tc-${s.color})}`).join('\n');
     if (el.textContent !== css) el.textContent = css;
   }
-  // Marks the tags in hlLine's output with data-t, for the places outside the editor that show lines (tag view, guide).
-  const tintTags = (html) => html.replace(/<span class="hl-tag">#([^<]*)<\/span>/g, (m, t) => `<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`);
   // The lines carrying a tag, page by page.
   function tagged(tag) {
     return S.docs.map((d) => ({ doc: d, lines: parseLines(d.text, d.kind).filter((l) => tagHas(l.tags, tag)) })).filter((x) => x.lines.length);
@@ -992,6 +991,7 @@ Marketing and planning - 3
   // from a copy (both there).
   let diskNames = null;
   function applyDisk(changed, removed) {
+    outsideEdits++;
     let touched = false;
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
     (changed || []).forEach((f) => {
@@ -1477,6 +1477,7 @@ Marketing and planning - 3
     // older copy back over everything typed in the main window (and the main window's back, ping-pong, until the
     // main editor lost focus, e.g. on New Plan, and the old text won).
     const hadUnsent = dirty;
+    outsideEdits++;
     clearTimeout(saveT); dirty = false;
     const focusedEd = hadUnsent ? editors.find((e) => document.activeElement === e.ta) : null;
     const wasRun = !!S.run;
@@ -1610,6 +1611,8 @@ Marketing and planning - 3
 
   // ───────────────────────── Editors ─────────────────────────
   const editors = [];
+  // Bumped when pages change outside this window (the other view, another app): ⌘Z never undoes someone else's edit.
+  let outsideEdits = 0;
   function zoomOutOf(doc) {
     const L = parseLines(doc.text, doc.kind), r = L.findIndex((l) => l.type !== 'blank' && l.key === doc.zoom);
     setZoom(doc, r >= 0 && L[r].parent >= 0 ? L[L[r].parent].key : null);
@@ -1651,7 +1654,7 @@ Marketing and planning - 3
   // ───────────────────────── Ledger (the one editor, used everywhere) ─────────────────────────
   // Numi-style: you write on the left, Tempo answers on the same line on the right.
   // Any line without a time is a note; lines starting with ? are questions; indentation nests (docs/OUTLINE.md).
-  // The textarea shows a *view* of the page (zoomed branch, folded children hidden); edits are mapped back onto the full text.
+  // The editor shows a *view* of the page (zoomed branch, folded children hidden); edits are mapped back onto the full text.
   // Used by the main window, the timer's edit drawer and the menu bar panel ({ compact: true }).
   // Folding and zoom are view state shared by every editor of a page.
   function viewChanged(doc) {
@@ -1675,33 +1678,43 @@ Marketing and planning - 3
     }
   }
 
-  // Where a character of a mirror line is drawn: { x, y, h } relative to the text column, or null.
-  // At the end of a line (off = length) it's the right edge of the last character. The mirror's text is
-  // the textarea's text character for character (an empty line holds one zero-width space).
+  // Where a character of a page line is drawn: { x, y, h, w, end, ch } relative to `origin`. `off` counts the line's own
+  // text (indentation is padding, not characters). Hidden markup (the [[ ]] of a closed link) has no box, so the next
+  // visible character is used, or the right edge of the last one; an empty line falls back to its text start.
+  let glyphH = 0;
   function charBox(el, off, origin) {
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let n, seen = 0, last = null, node = null, at = 0, end = false;
-    while ((n = w.nextNode())) {
-      if (!n.data.length) continue;
-      if (off < seen + n.data.length) { node = n; at = off - seen; break; }
-      seen += n.data.length; last = n;
-    }
-    if (!node) { if (!last) return null; node = last; at = last.data.length - 1; end = true; }
-    const code = node.data.charCodeAt(at);
-    if (end && at > 0 && code >= 0xdc00 && code <= 0xdfff) at--; // keep surrogate pairs whole
-    let to = at + 1; if (!end && code >= 0xd800 && code <= 0xdbff && to < node.data.length) to++;
-    const r = document.createRange(); r.setStart(node, at); r.setEnd(node, Math.min(to, node.data.length));
-    const rs = r.getClientRects(), b = end ? rs[rs.length - 1] : rs[0];
-    if (!b) return null;
-    return { x: (end ? b.right : b.left) - origin.left, y: b.top - origin.top, h: b.height, w: b.width, end };
+    const ts = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) if (n.data.length) ts.push(n);
+    const r = document.createRange();
+    const box = (node, at, end) => {
+      if (end && at > 0 && node.data.charCodeAt(at) >= 0xdc00 && node.data.charCodeAt(at) <= 0xdfff) at--; // keep surrogate pairs whole
+      const code = node.data.charCodeAt(at); let to = at + 1;
+      if (code >= 0xd800 && code <= 0xdbff && to < node.data.length) to++;
+      r.setStart(node, at); r.setEnd(node, to);
+      const rs = r.getClientRects(), b = end ? rs[rs.length - 1] : rs[0];
+      if (!b || !b.height) return null;
+      glyphH = b.height;
+      return { x: (end ? b.right : b.left) - origin.left, y: b.top - origin.top, h: b.height, w: end ? 0 : b.width, end, ch: end ? '' : node.data.slice(at, to) };
+    };
+    const shown = (node) => node.parentElement.getClientRects().length > 0;
+    off = Math.max(0, off);
+    let i = 0, seen = 0;
+    while (i < ts.length && off >= seen + ts[i].data.length) { seen += ts[i].data.length; i++; }
+    for (let j = i, at = off - seen; j < ts.length; j++, at = 0) if (shown(ts[j])) { const b = box(ts[j], at, false); if (b) return b; }
+    for (let j = Math.min(i, ts.length - 1); j >= 0; j--) if (shown(ts[j])) { const b = box(ts[j], j === i ? Math.max(0, off - seen - 1) : ts[j].data.length - 1, true); if (b) return b; }
+    const er = el.getBoundingClientRect(), cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight) || er.height, h = glyphH || lh * 0.6;
+    return { x: er.left - origin.left + parseFloat(cs.paddingLeft), y: er.top - origin.top + (lh - h) / 2, h, w: 0, end: true, ch: '' };
   }
 
   function makeLedger(host, getDoc, opts = {}) {
     if (!host) return null;
     host.classList.add('ledger');
     if (opts.compact) host.classList.add('compact');
+    // The page itself is editable: one div per view line, its indentation drawn as padding so a wrapped line hangs
+    // under its own text. The text lives in a model (`val`: the view, leading indentation as tabs, as projectView makes
+    // it); the browser never edits the DOM (beforeinput is cancelled) except while composing (IME, dictation).
     host.innerHTML = `<div class="lg-bands" aria-hidden="true"></div>
-      <div class="lg-text"><div class="lg-mirror" aria-hidden="true"></div><div class="lg-gut"></div><textarea spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Plan text"></textarea><div class="lg-caret" aria-hidden="true"></div></div>
+      <div class="lg-text"><div class="lg-mirror" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Plan text" spellcheck="false" autocorrect="off" autocapitalize="off" translate="no"></div><div class="lg-gut"></div><div class="lg-caret" aria-hidden="true"></div></div>
       <div class="lg-ans"></div>`;
     // Above the page when zoomed: breadcrumbs, then the zoomed line as an editable heading with its total.
     const crumbs = document.createElement('div'); crumbs.className = 'lg-zoom';
@@ -1717,40 +1730,116 @@ Marketing and planning - 3
     const zPath = crumbs.querySelector('.zc-path'), zOut = crumbs.querySelector('.zc-out'), zTitle = crumbs.querySelector('.zc-title'), zAns = crumbs.querySelector('.zc-ans');
     zTitle.setAttribute('contenteditable', 'plaintext-only');
     if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
-    const ta = host.querySelector('textarea'), mirror = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
+    const ce = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
     const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
-    let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', pending = null, hoverLine = -1;
+    let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', hoverLine = -1;
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
     const rawLine = (view, f) => view.full.split('\n')[f] || '';
+
+    // ─── The model: the view's text and selection. `domVal` is the text the DOM shows; until a paint catches up,
+    // the DOM is never read and the selection is written once it has (selDirty). ───
+    let val = '', s0 = 0, s1 = 0, back = false, starts = null, domVal = null, selDirty = false, composing = false, wantScroll = false;
+    function lineStarts() { if (!starts) { starts = [0]; for (let i = val.indexOf('\n'); i >= 0; i = val.indexOf('\n', i + 1)) starts.push(i + 1); } return starts; }
+    const lineOf = (pos) => { const s = lineStarts(); let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= pos) lo = m; else hi = m - 1; } return lo; };
+    const lineStart = (k) => { const s = lineStarts(); return k < s.length ? s[k] : val.length; };
+    const lineEnd = (k) => { const s = lineStarts(); return k + 1 < s.length ? s[k + 1] - 1 : val.length; };
+    const leadAt = (k) => { const a = lineStart(k), e = lineEnd(k); let n = 0; while (a + n < e && (val[a + n] === '\t' || val[a + n] === ' ')) n++; return n; };
+    const focused = () => document.activeElement === ce;
+    // The few places that think in textarea terms (selected lines, Tab after a name, suggestions) read the model through this.
+    const ta = { get value() { return val; }, get selectionStart() { return s0; }, get selectionEnd() { return s1; }, setSelectionRange(a, b) { setSel(a, b); } };
+    function setVal(v) { if (v !== val) { val = v; starts = null; } s0 = Math.min(s0, v.length); s1 = Math.min(s1, v.length); }
+    // A caret can't sit inside indentation (there are no characters there to sit between): it goes to where the text starts.
+    const clampLead = (p) => { const k = lineOf(p), t = lineStart(k) + leadAt(k); return p < t ? t : p; };
+    function setSel(a, b = a, bk = false) {
+      a = clampLead(Math.max(0, Math.min(val.length, a))); b = clampLead(Math.max(0, Math.min(val.length, b)));
+      if (a > b) { [a, b] = [b, a]; bk = !bk; }
+      s0 = a; s1 = b; back = bk && a !== b;
+      if (domVal === val && focused() && !composing) writeSel();
+      else { selDirty = true; if (domVal !== val) requestAnimationFrame(() => { if (domVal !== val && ed.view) paint(); }); }
+      scheduleCaret();
+    }
+    function domPoint(p) {
+      const k = lineOf(p), el = ce.children[k]; if (!el) return [ce, 0];
+      const o = p - lineStart(k) - leadAt(k); if (o <= 0) return [el, 0];
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n, seen = 0, last = null;
+      while ((n = w.nextNode())) { if (o <= seen + n.data.length) return [n, o - seen]; seen += n.data.length; last = n; }
+      return last ? [last, last.data.length] : [el, 0];
+    }
+    function modelPoint(node, off) {
+      if (!node || !ce.contains(node)) return null;
+      if (node === ce) { const n = ce.children.length; return !n ? 0 : off >= n ? val.length : lineStart(off) + leadAt(off); }
+      let el = node; while (el.parentNode !== ce) el = el.parentNode;
+      const k = Array.prototype.indexOf.call(ce.children, el), r = document.createRange();
+      r.setStart(el, 0); r.setEnd(node, off);
+      return Math.min(lineEnd(k), lineStart(k) + leadAt(k) + r.toString().length);
+    }
+    function writeSel() {
+      selDirty = false; reveal(); // open the link first, so the caret isn't put inside text that isn't shown
+      const [an, ao] = domPoint(back ? s1 : s0), [fn, fo] = domPoint(back ? s0 : s1), s = getSelection();
+      if (s.rangeCount && s.anchorNode === an && s.anchorOffset === ao && s.focusNode === fn && s.focusOffset === fo) return;
+      s.setBaseAndExtent(an, ao, fn, fo);
+    }
+    function readSel() {
+      if (domVal !== val || selDirty || composing) return false;
+      const s = getSelection(); if (!s.rangeCount || !ce.contains(s.anchorNode) || !ce.contains(s.focusNode)) return false;
+      const a = modelPoint(s.anchorNode, s.anchorOffset), f = modelPoint(s.focusNode, s.focusOffset);
+      s0 = Math.min(a, f); s1 = Math.max(a, f); back = f < a;
+      return true;
+    }
+    // A link shows as its label; its brackets (and a web link's address) come back while the caret is in it.
+    // Only a class changes, so the text nodes, and the caret in them, stay put.
+    let openEl = null;
+    function reveal() {
+      let el = null;
+      if (focused() && domVal === val && !composing) {
+        const p = back ? s0 : s1, k = lineOf(p), c = p - lineStart(k), line = val.slice(lineStart(k), lineEnd(k));
+        if (line.includes('[')) {
+          const toks = [...line.matchAll(WIKI_RE), ...line.matchAll(MDLINK_RE)].sort((x, y) => x.index - y.index);
+          const i = toks.findIndex((m) => c >= m.index && c <= m.index + m[0].length);
+          if (i >= 0 && ce.children[k]) el = ce.children[k].querySelectorAll('.hl-wiki, .hl-mdl')[i] || null;
+        }
+      }
+      if (el === openEl) return;
+      if (openEl) openEl.classList.remove('open');
+      openEl = el; if (el) el.classList.add('open');
+    }
+
     const ed = {
-      ta, docId: null, view: null, lastFull: null,
+      ta: ce, docId: null, view: null, lastFull: null,
+      // The page line the caret is on (⌥⌘↵ starts it), or -1 when the page isn't focused.
+      caretLine() { if (!focused() || !ed.view || ed.view.empty) return -1; const f = ed.view.vis[caretLine()]; return f == null ? -1 : f; },
       refresh() {
         const d = getDoc(); if (!d) return;
         const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}`;
-        const focused = document.activeElement === ta;
-        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; ed.reproject(false); }
-        else if (focused ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused);
+        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; ed.reproject(false); }
+        else {
+          // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
+          // A change from outside (the other view, another app) starts the history afresh instead.
+          if (seenOutside !== outsideEdits) { seenOutside = outsideEdits; undoS = []; redoS = []; lastKind = ''; }
+          else if (ed.lastFull != null && d.text !== ed.lastFull) { undoS.push({ text: ed.lastFull, sel: selPage() }); redoS = []; lastKind = ''; }
+          if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
+        }
         sig = s;
-        ta.placeholder = ed.view.root >= 0 && ed.view.empty ? COPY[d.kind].zoomPlaceholder : COPY[d.kind].placeholder;
+        ce.dataset.ph = ed.view.root >= 0 && ed.view.empty ? COPY[d.kind].zoomPlaceholder : COPY[d.kind].placeholder;
         paint();
       },
       // Show the page again from scratch (after a fold, zoom or an edit made elsewhere), keeping the caret on its line.
-      reproject(keepCaret = document.activeElement === ta) {
+      reproject(keepCaret = focused()) {
         const d = doc(); if (!d) return;
         let at = null;
         if (keepCaret && ed.view && !ed.view.empty) {
-          const k = lineOf(ta.selectionStart), f = ed.view.vis[k];
-          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, ta.selectionStart - lineStart(k)) };
+          readSel();
+          const k = lineOf(s0), f = ed.view.vis[k];
+          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
         }
         ed.view = projectView(d); ed.lastFull = d.text;
-        const v = ed.view.lines.join('\n');
-        if (ta.value !== v) ta.value = v;
+        setVal(ed.view.lines.join('\n'));
         if (at) placeCaret(at.f, at.col);
         sig = '';
       },
-      focusEnd() { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); },
-      focusLine(f, col) { ta.focus(); placeCaret(f, col == null ? Infinity : col); },
+      focusEnd() { ce.focus({ preventScroll: true }); wantScroll = true; setSel(val.length); },
+      focusLine(f, col) { ce.focus({ preventScroll: true }); wantScroll = true; placeCaret(f, col == null ? Infinity : col); },
       layout() { if (ed.view) paint(); },
       // A line you arrived at (from a link, a tag or a backlink) glows once.
       flash(f) {
@@ -1761,18 +1850,18 @@ Marketing and planning - 3
         if (host.offsetParent === null) return; // hidden (e.g. the drawer while closed)
         [host, crumbs].forEach((el) => { el.classList.remove('z-in', 'z-out'); void el.offsetWidth; el.classList.add('z-' + dir); });
       },
+      // tests/editor.html reads the model through this.
+      model: () => (readSel(), { value: val, start: s0, end: s1, back }),
+      select: (a, b = a) => setSel(a, b),
     };
     [host, crumbs].forEach((el) => el.addEventListener('animationend', (e) => { if (e.target === el) el.classList.remove('z-in', 'z-out'); }));
-    const lineOf = (pos) => ta.value.slice(0, pos).split('\n').length - 1;
-    const lineStart = (k) => { let i = 0; for (let n = 0; n < k; n++) i = ta.value.indexOf('\n', i) + 1; return i; };
-    // Put the caret on page line f (or the nearest visible line above it), at a page column.
-    function placeCaret(f, col) {
-      const v = ed.view; if (v.empty) return ta.setSelectionRange(0, 0);
-      let k = 0; v.vis.forEach((x, i) => { if (x <= f) k = i; });
-      const s = lineStart(k), len = v.lines[k].length;
-      const c = v.vis[k] === f ? Math.max(0, Math.min(len, toViewCol(rawLine(v, f), v.base, col))) : len;
-      ta.setSelectionRange(s + c, s + c);
+    // The view position of page line f (or the nearest visible line above it) at a page column.
+    function posOf(f, col) {
+      const v = ed.view; let k = 0; v.vis.forEach((x, i) => { if (x <= f) k = i; });
+      const len = (v.lines[k] || '').length;
+      return lineStart(k) + Math.max(0, Math.min(len, v.vis[k] === f ? toViewCol(rawLine(v, f), v.base, col) : len));
     }
+    const placeCaret = (f, col) => setSel(posOf(f, col));
 
     function paint() {
       const d = doc(); if (!d || !ed.view) return;
@@ -1782,50 +1871,66 @@ Marketing and planning - 3
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
       prevDone = doneNow;
       const lit = tagFilter && tagFilter.docId === d.id ? litLines(L, tagFilter.tag) : null;
-      patchMirror(v.lines.map((raw, k) => {
-        const f = v.empty ? -1 : v.vis[k];
-        return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}`, hlLine(raw, d.kind, est[f]) || '​'];
-      }));
+      // While composing the browser owns the DOM; the line is read back when it's done.
+      let touched = false;
+      if (!composing) {
+        const ls = val.split('\n');
+        touched = patchMirror(ls.map((raw, k) => {
+          const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length;
+          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}`, hlLine(raw.slice(n), d.kind, est[f]) || '<br>', n];
+        }));
+        domVal = val;
+        if (focused() && (touched || selDirty)) writeSel(); else reveal();
+      }
       renderFilter(d, L, lit);
-      host.classList.toggle('empty', !ta.value);
+      host.classList.toggle('empty', !val);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
       layoutAnswers(d, L);
       renderCrumbs(d, L);
       scheduleCaret();
     }
-    // Rewrites only the mirror lines that changed ([class, html] each), so a keystroke lays out one line, not the page.
+    // Rewrites only the lines that changed ([class, html, indent] each), so a keystroke lays out one line, not the page.
+    // Says whether any line's text was rewritten (which loses the DOM selection).
     function patchMirror(rows) {
-      const old = shown, els = mirror.children, div = ([c, h]) => `<div class="${c}">${h}</div>`;
+      const old = shown, els = ce.children, div = ([c, h, n]) => `<div class="${c}" style="--n:${n}">${h}</div>`;
       shown = rows;
+      if (els.length !== old.length) { ce.innerHTML = rows.map(div).join(''); return true; }
       if (rows.length === old.length) {
-        rows.forEach(([c, h], k) => { if (c !== old[k][0]) els[k].className = c; if (h !== old[k][1]) els[k].innerHTML = h; });
-        return;
+        let touched = false;
+        rows.forEach(([c, h, n], k) => {
+          const o = old[k];
+          if (c !== o[0]) els[k].className = c;
+          if (n !== o[2]) els[k].style.setProperty('--n', n);
+          if (h !== o[1]) { els[k].innerHTML = h; touched = true; }
+        });
+        return touched;
       }
       // Lines added or removed: replace the middle, between what's unchanged above and below.
-      const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+      const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
       let p = 0; while (p < old.length && p < rows.length && same(old[p], rows[p])) p++;
       let q = 0; while (q < old.length - p && q < rows.length - p && same(old[old.length - 1 - q], rows[rows.length - 1 - q])) q++;
       for (let k = old.length - q - 1; k >= p; k--) els[k].remove();
       const html = rows.slice(p, rows.length - q).map(div).join('');
-      if (html) (els[p] ? els[p].insertAdjacentHTML('beforebegin', html) : mirror.insertAdjacentHTML('beforeend', html));
+      if (html) (els[p] ? els[p].insertAdjacentHTML('beforebegin', html) : ce.insertAdjacentHTML('beforeend', html));
+      return true;
     }
     function layoutAnswers(d, L) {
-      const v = ed.view, rows = ledgerRows(d), lines = mirror.children, folded = d.folded || {};
-      const outlined = host.classList.contains('outlined'), origin = textEl.getBoundingClientRect();
-      // Leading tabs have a fixed width, so every line indented the same starts at the same x: measure each depth once.
-      const xs = new Map(), textX = (el, n) => { if (!xs.has(n)) { const box = charBox(el, n, origin); xs.set(n, box && Math.round(box.x)); } return xs.get(n); };
+      const v = ed.view, rows = ledgerRows(d), lines = ce.children, folded = d.folded || {};
+      const outlined = host.classList.contains('outlined');
+      // A line's text starts after its indentation, which is padding of a fixed width per level (0.8em a column).
+      const col = parseFloat(getComputedStyle(ce).fontSize) * 0.8;
       let a = '', b = '', g = '';
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
         if (r && r.html) a += `<div class="ans-row ${r.cls || ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
         if (r && r.band) b += `<div class="band ${r.band}" data-live="band" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
-        // Nested lines get a bullet, placed where their text starts (measured, so any font works). Parents get one
-        // too, even at the top, since clicking it opens them; top-level lines with nothing under them stay bare.
+        // Nested lines get a bullet where their text starts. Parents get one too, even at the top, since clicking
+        // it opens them; top-level lines with nothing under them stay bare.
         const atTop = l && (l.parent < 0 || l.parent === v.root);
         if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
-        const x = textX(el, v.lines[k].match(LEAD_RE)[0].length); if (x == null) continue;
+        const x = Math.round((shown[k] ? shown[k][2] : 0) * col);
         const shut = !!(l.kids && folded[l.key]), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
@@ -1857,7 +1962,7 @@ Marketing and planning - 3
       const s = zoomSummary(d, L, v.root);
       if (s !== lastSum) { zAns.innerHTML = s; lastSum = s; }
     }
-    function caretLine() { return lineOf(ta.selectionStart); }
+    function caretLine() { return lineOf(s1); }
     // The answer on the caret's line stands out; so does the fold chevron on the line under the pointer.
     function mark(box, cls, sel) {
       const was = box.querySelector('.' + cls); if (was) was.classList.remove(cls);
@@ -1865,34 +1970,37 @@ Marketing and planning - 3
     }
     const caretRow = () => caret >= 0 && `.ans-row[data-i="${caret}"]`, hoverFold = () => hoverLine >= 0 && `.lg-fold[data-k="${hoverLine}"]`;
     function markCaret() {
-      const c = document.activeElement === ta ? caretLine() : -1;
+      const c = focused() ? caretLine() : -1;
       if (c !== caret) { caret = c; mark(ans, 'caret', caretRow()); }
     }
 
-    // ─── The caret: drawn from the mirror, as tall as the letters (not the 36px line), with a calm blink that waits while you type ───
-    let caretRaf = 0, blinkT = 0, caretAt = '', composing = false;
+    // ─── The caret: drawn from the page, as tall as the letters (not the 36px line), with a calm blink that waits while you type ───
+    let caretRaf = 0, blinkT = 0, caretAt = '';
     function drawCaret() {
       caretRaf = 0;
-      const on = document.activeElement === ta && document.hasFocus() && ta.selectionStart === ta.selectionEnd && !composing && !!ed.view;
-      const pos = on ? ta.selectionStart : 0, k = on ? lineOf(pos) : -1, el = on ? mirror.children[k] : null;
-      const box = el && charBox(el, pos - lineStart(k), textEl.getBoundingClientRect());
+      const on = focused() && document.hasFocus() && s0 === s1 && !composing && !!ed.view && domVal === val;
+      const k = on ? lineOf(s0) : -1, el = on ? ce.children[k] : null;
+      const box = el && charBox(el, s0 - lineStart(k) - leadAt(k), textEl.getBoundingClientRect());
       host.classList.toggle('caret-on', !!box);
       if (!box) { caretAt = ''; return; }
       const dpr = window.devicePixelRatio || 1, snap = (n) => Math.round(n * dpr) / dpr;
       // Block, hollow and underline cover the character after the caret (Rex/Ghostty's default is a block);
       // the block shows that character in the background colour. The bar sits before it, trimmed to the letters.
       const style = CARETS.includes(S.settings.caret) ? S.settings.caret : 'block', bar = style === 'bar';
-      const ch = box.end ? '' : ta.value[pos] || '', glyph = style === 'block' && ch !== '\t' ? ch : '';
+      const glyph = style === 'block' ? box.ch : '';
       const h = snap(bar ? box.h * 0.84 : box.h), x = snap(bar ? box.x - 1 : box.x), y = snap(box.y + (box.h - h) / 2);
-      const w = bar ? 2 : snap(box.end || ch === '\t' || !box.w ? emW() : box.w), at = `${style}|${x}|${y}|${h}|${w}|${glyph}`;
-      if (at === caretAt) return;
-      caretAt = at;
-      caretEl.className = `lg-caret c-${style}${caretEl.classList.contains('blink') ? ' blink' : ''}`;
-      caretEl.textContent = glyph;
-      Object.assign(caretEl.style, { transform: `translate(${x}px, ${y}px)`, height: `${h}px`, width: `${w}px`, lineHeight: `${h}px` });
-      wake();
+      const w = bar ? 2 : snap(box.end || !box.w ? emW() : box.w), at = `${style}|${x}|${y}|${h}|${w}|${glyph}`;
+      if (at !== caretAt) {
+        caretAt = at;
+        caretEl.className = `lg-caret c-${style}${caretEl.classList.contains('blink') ? ' blink' : ''}`;
+        caretEl.textContent = glyph;
+        Object.assign(caretEl.style, { transform: `translate(${x}px, ${y}px)`, height: `${h}px`, width: `${w}px`, lineHeight: `${h}px` });
+        wake();
+      }
+      // An edit we made (the browser didn't) keeps the caret on screen.
+      if (wantScroll) { wantScroll = false; caretEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     }
-    // The width of one character where there's none to measure (line ends, tabs): a space in the page's font.
+    // The width of one character where there's none to measure (line ends): a digit in the page's font.
     let emCache = '';
     function emW() {
       const k = getComputedStyle(textEl).font; if (emCache.startsWith(k + '|')) return +emCache.slice(k.length + 1);
@@ -1902,84 +2010,149 @@ Marketing and planning - 3
     // Solid while you type or move, blinking once you pause.
     function wake() { caretEl.classList.remove('blink'); clearTimeout(blinkT); blinkT = setTimeout(() => caretEl.classList.add('blink'), 550); }
     const scheduleCaret = () => { if (!caretRaf) caretRaf = requestAnimationFrame(drawCaret); };
-    ['focus', 'blur', 'select', 'mouseup', 'keyup'].forEach((ev) => ta.addEventListener(ev, scheduleCaret));
-    ta.addEventListener('keydown', () => { wake(); scheduleCaret(); });
-    ta.addEventListener('mousedown', () => requestAnimationFrame(scheduleCaret));
-    document.addEventListener('selectionchange', () => { if (document.activeElement === ta) scheduleCaret(); });
+    ['focus', 'blur', 'mouseup', 'keyup'].forEach((ev) => ce.addEventListener(ev, scheduleCaret));
+    ce.addEventListener('mousedown', () => requestAnimationFrame(scheduleCaret));
+    document.addEventListener('selectionchange', () => {
+      if (!focused()) return;
+      if (readSel()) { reveal(); markCaret(); }
+      scheduleCaret();
+    });
     window.addEventListener('focus', scheduleCaret); window.addEventListener('blur', scheduleCaret);
-    ta.addEventListener('compositionstart', () => { composing = true; host.classList.add('composing'); drawCaret(); });
-    ta.addEventListener('compositionend', () => { composing = false; host.classList.remove('composing'); scheduleCaret(); });
 
-    // Typing: map the visible text back onto the full page.
-    ta.addEventListener('input', () => {
+    // ─── Editing: every change goes through replace() (or setPage() for a whole new page), with our own undo ───
+    // Typing in a row is one undo step (until you pause or move); each structural edit is its own step.
+    let undoS = [], redoS = [], lastKind = '', lastAt = 0, lastEnd = -1, seenOutside = 0;
+    const selPage = () => {
+      const v = ed.view; if (!v || v.empty) return { f0: 0, c0: 0 };
+      const a = lineOf(s0), b = lineOf(s1), col = (k, p) => toPageCol(rawLine(v, v.vis[k]), v.base, p - lineStart(k));
+      return { f0: v.vis[a], c0: col(a, s0), f1: v.vis[b], c1: col(b, s1), back };
+    };
+    function record(kind) {
       const d = doc(); if (!d) return;
-      let full;
-      if (pending) { full = pending.full; ed.view = pending.view; pending = null; }
-      else { const m = mapEdit(ed.view, ta.value.split('\n')); full = m.full; ed.view = m.view; }
-      ed.lastFull = full;
-      onDocText(d, full);
+      const now = Date.now(), merge = (kind === 'type' || kind === 'del') && kind === lastKind && now - lastAt < 1500 && s0 === s1 && s0 === lastEnd;
+      if (!merge) { undoS.push({ text: d.text, sel: selPage() }); if (undoS.length > 500) undoS.shift(); }
+      redoS = []; lastKind = kind; lastAt = now;
+    }
+    function commit(d) {
+      const m = mapEdit(ed.view, val.split('\n'));
+      ed.view = m.view; ed.lastFull = m.full;
+      onDocText(d, m.full);
       ed.lastFull = d.text;
-      markCaret();
-    });
-    ['keyup', 'click', 'focus', 'blur'].forEach((ev) => ta.addEventListener(ev, markCaret));
-    ta.addEventListener('blur', () => {
-      if (S.run && S.run.docId === ed.docId) flushRunSync();
-      // Once you stop typing, the view settles (e.g. a line typed under a folded parent folds away).
-      setTimeout(() => { if (document.activeElement !== ta && doc()) { sig = ''; ed.refresh(); } }, 0);
-    });
-
-    // The textarea holds tabs for indentation; the clipboard gets the page's spaces, and pasted indentation becomes tabs.
-    const inLead = (s, i) => { for (let j = i - 1; j >= 0 && s[j] !== '\n'; j--) if (s[j] !== ' ' && s[j] !== '\t') return false; return true; };
-    function copySel(e) {
-      const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value; if (a === b || !e.clipboardData) return false;
-      let s = ''; for (let i = a; i < b; i++) s += v[i] === '\t' && inLead(v, i) ? ' ' : v[i];
-      e.preventDefault(); e.clipboardData.setData('text/plain', s); return true;
+      if (domVal !== val) paint();
+      afterEdit();
     }
-    ta.addEventListener('copy', copySel);
-    ta.addEventListener('cut', (e) => { if (copySel(e)) insert(''); });
-    ta.addEventListener('paste', (e) => {
-      const t = e.clipboardData && e.clipboardData.getData('text/plain');
-      if (!t || !/(^|\n)[ \t]/.test(t)) return;
-      e.preventDefault();
-      const first = inLead(ta.value, ta.selectionStart);
-      insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'));
-    });
-
-    // ─── Structural edits: computed on the full page, applied through the textarea so ⌘Z still works ───
-    function selLines() {
-      const v = ta.value, a = lineOf(ta.selectionStart); let e = ta.selectionEnd;
-      if (e > ta.selectionStart && v[e - 1] === '\n') e--;
-      return [a, lineOf(e)];
+    function afterEdit() { wantScroll = true; markCaret(); scheduleCaret(); wake(); requestAnimationFrame(() => { updateAc(); updateChip(); }); }
+    // Replace view text [a, b) and put the caret after it.
+    function replace(a, b, text, kind = 'edit') {
+      const d = doc(); if (!d || composing || !ed.view) return;
+      record(kind);
+      setVal(val.slice(0, a) + text + val.slice(b));
+      s0 = s1 = lastEnd = clampLead(a + text.length); back = false; selDirty = true;
+      commit(d);
     }
-    // Type through the browser's own editing so ⌘Z keeps working. An empty replacement is a delete.
-    function insert(text) {
-      const ok = text ? document.execCommand('insertText', false, text) : ta.selectionStart === ta.selectionEnd || document.execCommand('delete');
-      if (!ok) {
-        ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
-        ta.dispatchEvent(new Event('input'));
-      }
-    }
-    // Swap in a new full page: replace only the part of the view that changed, then select page positions.
-    function applyFull(d, full, sel) {
+    const insert = (text, kind) => replace(s0, s1, text, kind);
+    // Swap in a new full page (a structural edit, or undo), then select page positions.
+    function setPage(d, full, sel) {
       carryKeys(d, d.text, full, sel.pairs);
       d.text = full;
       if (sel.unfold) sel.unfold(d);
-      const nv = projectView(d), nt = nv.lines.join('\n'), old = ta.value, raws = full.split('\n');
-      let a = 0; while (a < old.length && a < nt.length && old[a] === nt[a]) a++;
-      let b = 0; while (b < old.length - a && b < nt.length - a && old[old.length - 1 - b] === nt[nt.length - 1 - b]) b++;
-      pending = { full, view: nv };
-      ta.focus(); ta.setSelectionRange(a, old.length - b);
-      const ins = nt.slice(a, nt.length - b);
-      if (ins) insert(ins); else if (a < old.length - b) document.execCommand('delete');
-      if (pending) { ta.value = nt; ta.dispatchEvent(new Event('input')); }
-      const pos = (f, col) => { let k = 0; nv.vis.forEach((x, i) => { if (x <= f) k = i; }); let s = 0; for (let n = 0; n < k; n++) s += nv.lines[n].length + 1; return s + Math.max(0, Math.min(nv.lines[k].length, nv.vis[k] === f ? toViewCol(raws[f] || '', nv.base, col) : Infinity)); };
-      const s0 = pos(sel.f0, sel.c0), s1 = sel.f1 == null ? s0 : pos(sel.f1, sel.c1);
-      ta.setSelectionRange(s0, s1);
-      markCaret(); scheduleCaret();
+      ed.view = projectView(d); ed.lastFull = full;
+      setVal(ed.view.lines.join('\n'));
+      const p0 = posOf(sel.f0, sel.c0);
+      setSel(p0, sel.f1 == null ? p0 : posOf(sel.f1, sel.c1), sel.back);
+      lastEnd = s1;
+      onDocText(d, full);
+      ed.lastFull = d.text;
+      if (domVal !== val) paint();
+      afterEdit();
+    }
+    function applyFull(d, full, sel) { record('struct'); setPage(d, full, sel); }
+    function undo(redo) {
+      const d = doc(), from = redo ? redoS : undoS, to = redo ? undoS : redoS, s = from.pop(); if (!d || !s) return;
+      to.push({ text: d.text, sel: selPage() }); lastKind = '';
+      closeAc(); setPage(d, s.text, s.sel);
+    }
+    const prevPos = (p) => { if (p <= 0) return 0; const c = val.charCodeAt(p - 1); return c >= 0xdc00 && c <= 0xdfff && p > 1 ? p - 2 : p - 1; };
+    const nextPos = (p) => { if (p >= val.length) return p; const c = val.charCodeAt(p); return c >= 0xd800 && c <= 0xdbff ? p + 2 : p + 1; };
+
+    // The browser asks before every change; we make it on the model instead.
+    ce.addEventListener('beforeinput', (e) => {
+      const t = e.inputType;
+      if (composing || e.isComposing || /Composition/.test(t)) return; // the browser types while composing (compositionend reads it back)
+      e.preventDefault();
+      if (domVal !== val || !ed.view) return;
+      readSel();
+      const target = () => {
+        const r = e.getTargetRanges && e.getTargetRanges()[0]; if (!r) return null;
+        const a = modelPoint(r.startContainer, r.startOffset), b = modelPoint(r.endContainer, r.endOffset);
+        return a == null || b == null ? null : [Math.min(a, b), Math.max(a, b)];
+      };
+      if (t === 'insertText' || t === 'insertReplacementText') {
+        const data = e.data != null ? e.data : e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';
+        if (!data) return;
+        if (/[\r\n]/.test(data)) return pasteText(data);
+        const r = t === 'insertReplacementText' && target();
+        return r ? replace(r[0], r[1], data) : insert(data, 'type');
+      }
+      if (t === 'insertParagraph' || t === 'insertLineBreak') return enterKey();
+      if (t === 'historyUndo' || t === 'historyRedo') return undo(t === 'historyRedo');
+      if (t.startsWith('delete') && t !== 'deleteByDrag' && t !== 'deleteByCut') {
+        let r = target();
+        if (!r || r[0] === r[1]) r = s0 !== s1 ? [s0, s1] : /Backward/.test(t) ? [prevPos(s0), s0] : [s0, nextPos(s0)];
+        if (r[0] !== r[1]) replace(r[0], r[1], '', 'del');
+      }
+      // Pasting has its own event; dropping and formatting don't apply to a plain-text page.
+    });
+    // IME and dictation: the browser edits the line itself; when it's done, the line is read back into the model.
+    let compK = -1;
+    ce.addEventListener('compositionstart', () => {
+      readSel(); record('ime'); lastKind = 'ime';
+      composing = true; compK = lineOf(s1); host.classList.add('composing'); closeAc(); drawCaret();
+    });
+    ce.addEventListener('compositionend', () => setTimeout(endComposition, 0));
+    function endComposition() {
+      if (!composing) return;
+      composing = false; host.classList.remove('composing');
+      const d = doc(), el = ce.children[compK]; if (!d || !el) return;
+      const s = getSelection(), body = el.textContent.replace(/ /g, ' ').replace(/\n/g, '');
+      let off = body.length;
+      if (s.rangeCount && el.contains(s.focusNode)) { const r = document.createRange(); r.setStart(el, 0); r.setEnd(s.focusNode, s.focusOffset); off = Math.min(body.length, r.toString().length); }
+      const a = lineStart(compK) + leadAt(compK);
+      shown[compK] = ['', '', -1]; domVal = null; // the browser changed this line: draw it again
+      setVal(val.slice(0, a) + body + val.slice(lineEnd(compK)));
+      s0 = s1 = lastEnd = a + off; back = false; selDirty = true;
+      commit(d);
+    }
+
+    // The clipboard gets the page's two-space indentation; pasted indentation becomes the view's tabs. Plain text only.
+    const inLead = (s, i) => { for (let j = i - 1; j >= 0 && s[j] !== '\n'; j--) if (s[j] !== ' ' && s[j] !== '\t') return false; return true; };
+    // A selection that ends where a line's text starts (⇧↓ from a line start) doesn't take that line's indentation along.
+    const selText = () => { let s = ''; for (let i = s0; i < s1; i++) s += val[i] === '\t' && inLead(val, i) ? ' ' : val[i]; return s.replace(/\n +$/, '\n'); };
+    function pasteText(t) {
+      const first = inLead(val, s0);
+      insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'), 'paste');
+    }
+    ce.addEventListener('copy', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); e.clipboardData.setData('text/plain', selText()); });
+    ce.addEventListener('cut', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); e.clipboardData.setData('text/plain', selText()); replace(s0, s1, '', 'cut'); });
+    ce.addEventListener('paste', (e) => { e.preventDefault(); readSel(); const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t) pasteText(t); });
+
+    ce.addEventListener('blur', () => {
+      reveal();
+      if (S.run && S.run.docId === ed.docId) flushRunSync();
+      // Once you stop typing, the view settles (e.g. a line typed under a folded parent folds away).
+      setTimeout(() => { if (!focused() && doc()) { sig = ''; ed.refresh(); } }, 0);
+    });
+    ['keyup', 'click', 'focus', 'blur'].forEach((ev) => ce.addEventListener(ev, markCaret));
+
+    // ─── Structural edits: computed on the full page, then swapped in (setPage) as one undo step ───
+    function selLines() {
+      const a = lineOf(s0); let e = s1;
+      if (e > s0 && val[e - 1] === '\n') e--;
+      return [a, lineOf(e)];
     }
     const selFull = () => {
-      const v = ed.view, a = lineOf(ta.selectionStart), b = lineOf(ta.selectionEnd);
-      return { fa: v.vis[a], ca: toPageCol(rawLine(v, v.vis[a]), v.base, ta.selectionStart - lineStart(a)), fb: v.vis[b], cb: toPageCol(rawLine(v, v.vis[b]), v.base, ta.selectionEnd - lineStart(b)) };
+      const v = ed.view, a = lineOf(s0), b = lineOf(s1);
+      return { fa: v.vis[a], ca: toPageCol(rawLine(v, v.vis[a]), v.base, s0 - lineStart(a)), fb: v.vis[b], cb: toPageCol(rawLine(v, v.vis[b]), v.base, s1 - lineStart(b)) };
     };
     // Tab / ⇧Tab: the line and everything under it.
     function indentOp(dir, stripSep) {
@@ -1998,7 +2171,7 @@ Marketing and planning - 3
       if (!tops.length && !stripSep) return;
       const full = raws.join('\n'), cut = (f, c) => c + (shift.get(f) || 0);
       applyFull(d, full, {
-        f0: sf.fa, c0: stripSep ? Infinity : cut(sf.fa, sf.ca), f1: sf.fb, c1: stripSep ? Infinity : cut(sf.fb, sf.cb),
+        f0: sf.fa, c0: stripSep ? Infinity : cut(sf.fa, sf.ca), f1: sf.fb, c1: stripSep ? Infinity : cut(sf.fb, sf.cb), back,
         // Indenting under a folded line opens it, so the line doesn't vanish.
         unfold: (dd) => { const L2 = parseLines(dd.text, dd.kind); tops.forEach((f) => { const p = L2[f].parent; if (p >= 0 && dd.folded) delete dd.folded[L2[p].key]; }); },
       });
@@ -2011,7 +2184,7 @@ Marketing and planning - 3
       const m = moveBlock(d.text, d.kind, f, dir, v.from, v.to); if (!m) return;
       const off = m.at - f, inBlock = (x) => x >= f && x <= L[f].end;
       applyFull(d, m.text, {
-        f0: sf.fa + off, c0: sf.ca + m.shift, f1: inBlock(sf.fb) ? sf.fb + off : sf.fa + off, c1: (inBlock(sf.fb) ? sf.cb : sf.ca) + m.shift,
+        f0: sf.fa + off, c0: sf.ca + m.shift, f1: inBlock(sf.fb) ? sf.fb + off : sf.fa + off, c1: (inBlock(sf.fb) ? sf.cb : sf.ca) + m.shift, back,
         pairs: m.order.map((o, n) => [o, n]),
         unfold: (dd) => { if (m.unfold && dd.folded) delete dd.folded[m.unfold]; },
       });
@@ -2022,26 +2195,26 @@ Marketing and planning - 3
       const [a, b] = selLines(), sf = selFull(), fs = [];
       for (let k = a; k <= b; k++) fs.push(v.vis[k]);
       const m = toggleChecks(d.text, d.kind, fs); if (!m) return;
-      applyFull(d, m.text, { f0: sf.fa, c0: sf.ca + (m.delta.get(sf.fa) || 0), f1: sf.fb, c1: sf.cb + (m.delta.get(sf.fb) || 0) });
+      applyFull(d, m.text, { f0: sf.fa, c0: sf.ca + (m.delta.get(sf.fa) || 0), f1: sf.fb, c1: sf.cb + (m.delta.get(sf.fb) || 0), back });
     }
     function tabKey(alt) {
-      const v = ta.value, st = ta.selectionStart, en = ta.selectionEnd;
+      const v = val, st = s0, en = s1;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), atEnd = st === en && !v.slice(st, le).trim();
-      if (!alt && st === en && !line.trim()) return insert('\t\t'); // one level: two columns, shown as tabs
+      if (!alt && st === en && !line.trim()) return insert('\t\t', 'struct'); // one level: two columns, shown as tabs
       if (!alt && atEnd && /\S\s+[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return indentOp(1, true);
       // Tab after a name inserts " - " (the fastest way to type "Task - 20").
-      if (!alt && atEnd && !/[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return insert(line.endsWith(' ') ? '- ' : ' - ');
+      if (!alt && atEnd && !/[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return insert(line.endsWith(' ') ? '- ' : ' - ', 'struct');
       indentOp(1);
     }
     function enterKey() {
-      const v = ta.value, st = ta.selectionStart, en = ta.selectionEnd;
+      const v = val, st = s0, en = s1;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), lead = line.match(/^[ \t]*/)[0];
       // Enter on an empty indented line steps it out a level.
-      if (st === en && !line.trim() && lead) { ta.setSelectionRange(ls, ls + lead.length); return insert(lead.slice(2)); } // each leading character is one column
-      // Caret before the text: open a sibling above.
-      if (st === en && st <= ls + lead.length && line.trim()) { ta.setSelectionRange(ls, ls); insert(lead + '\n'); const c = ls + lead.length * 2 + 1; return ta.setSelectionRange(c, c); }
+      if (st === en && !line.trim() && lead) return replace(ls, ls + lead.length, lead.slice(2), 'struct'); // each leading character is one column
+      // Caret before the text: open a sibling above, and keep the caret on the text.
+      if (st === en && st <= ls + lead.length && line.trim()) { replace(ls, ls, lead + '\n', 'struct'); return setSel(ls + lead.length * 2 + 1); }
       let nl = lead;
       const atEnd = st === en && !v.slice(st, le).trim(), k = lineOf(st), d = doc();
       if (atEnd && d && !ed.view.empty) {
@@ -2051,19 +2224,53 @@ Marketing and planning - 3
       }
       const bm = line.slice(lead.length).replace(DONE_RE, '').match(/^([-*•])\s+\S/);
       if (bm && nl === lead) nl += bm[1] + ' ';
-      insert('\n' + nl);
+      // Splitting before a space starts the new line on the word (a leading space would read as indentation).
+      let to = en; while (to < le && (v[to] === ' ' || v[to] === '\t')) to++;
+      replace(st, to, '\n' + nl, 'struct');
+    }
+    // Backspace at the start of a line's text: an empty line goes (the caret ends up at the end of the line above),
+    // an indented line steps out a level first, and a line at the left edge joins the one above.
+    function backspaceKey() {
+      const k = lineOf(s0), body = lineStart(k) + leadAt(k);
+      if (s0 !== body) return false; // inside the text: the browser's own deletion (by character, word or line)
+      if (lineEnd(k) === body && k > 0) { replace(lineEnd(k - 1), lineEnd(k), '', 'struct'); return true; }
+      if (leadAt(k) > 0) { const d = doc(), was = d.text; indentOp(-1); if (doc().text !== was) return true; }
+      if (k > 0) replace(lineEnd(k - 1), body, '', 'struct');
+      return true;
+    }
+    // Delete at the end of a line joins the next one (its indentation goes).
+    function deleteKey() {
+      const k = lineOf(s0);
+      if (s0 !== lineEnd(k) || k + 1 >= lineStarts().length) return false;
+      replace(lineEnd(k), lineStart(k + 1) + leadAt(k + 1), '', 'struct');
+      return true;
+    }
+    // ⌘← / Home: to where the words start (after a ✓), then before the ✓. On a wrapped line's later rows, to the
+    // start of that row, as everywhere on the Mac. ⌘→ / End: the end of the row.
+    const rowY = (k, p) => { const b = charBox(ce.children[k], p - lineStart(k) - leadAt(k), textEl.getBoundingClientRect()); return b ? b.y + b.h / 2 : 0; };
+    function lineBoundary(dir, extend) {
+      const from = back ? s0 : s1, anchor = back ? s1 : s0, k = lineOf(from), body = lineStart(k) + leadAt(k);
+      const dm = val.slice(body, lineEnd(k)).match(DONE_RE), words = body + (dm ? dm[0].length : 0);
+      const g = ce.children[k], lh = g ? parseFloat(getComputedStyle(g).lineHeight) || 30 : 30;
+      if (dir < 0 && Math.abs(rowY(k, from) - rowY(k, body)) < lh / 2) {
+        const to = from > words ? words : body;
+        return setSel(extend ? anchor : to, to);
+      }
+      const s = getSelection(); if (!s.modify) return;
+      s.modify(extend ? 'extend' : 'move', dir < 0 ? 'backward' : 'forward', 'lineboundary');
+      readSel(); reveal(); scheduleCaret();
     }
     // Zoom into a line: it becomes the page's heading and only what's under it is left. The caret goes to the top.
     function openLine(l) {
       const d = doc(); if (!d || !l || l.type === 'blank') return;
       setZoom(d, l.key);
-      ta.focus({ preventScroll: true });
-      const e1 = ta.value.indexOf('\n'), c = e1 < 0 ? ta.value.length : e1; ta.setSelectionRange(c, c);
+      ce.focus({ preventScroll: true });
+      const e1 = val.indexOf('\n'); setSel(e1 < 0 ? val.length : e1);
       if (crumbs.getBoundingClientRect().top < 0) crumbs.scrollIntoView({ block: 'start' });
     }
     function zoomIn() {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
-      openLine(parseLines(d.text, d.kind)[v.vis[lineOf(ta.selectionStart)]]);
+      openLine(parseLines(d.text, d.kind)[v.vis[lineOf(s1)]]);
     }
     function zoomOut() {
       const d = doc(), v = ed.view; if (!d || v.root < 0) return;
@@ -2071,23 +2278,34 @@ Marketing and planning - 3
       setZoom(d, root.parent >= 0 ? L[root.parent].key : null);
       ed.focusLine(v.root, Infinity);
     }
-    ta.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
+    ce.addEventListener('keydown', (e) => {
+      if (e.isComposing || composing) return;
+      wake(); scheduleCaret();
+      readSel();
       if (acOpen() && !e.altKey && /^(Enter|Tab|Escape|ArrowUp|ArrowDown)$/.test(e.key)) return; // the suggestions take these
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = e.metaKey || e.ctrlKey, plain = !mod && !e.altKey && !e.shiftKey;
+      if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); e.stopPropagation(); return undo(e.shiftKey); }
       if (e.key === 'Tab' && !mod) { e.preventDefault(); return e.shiftKey ? indentOp(-1) : tabKey(e.altKey); }
-      if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
+      if (e.altKey && e.shiftKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
       if (mod && e.shiftKey && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); return checkOp(); }
       if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
       // ⌘[ goes back up a level (⌘] is Finish Block in the Mac menu).
       if (mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
-      if (e.key === 'Enter' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); return enterKey(); }
+      if (e.key === 'Enter' && plain) { e.preventDefault(); return enterKey(); }
+      if (e.key === 'Backspace' && plain && s0 === s1) { if (backspaceKey()) e.preventDefault(); return; }
+      if (e.key === 'Delete' && plain && s0 === s1) { if (deleteKey()) e.preventDefault(); return; }
+      if ((e.key === 'Home' && !mod && !e.altKey) || (e.key === 'ArrowLeft' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(-1, e.shiftKey); }
+      if ((e.key === 'End' && !mod && !e.altKey) || (e.key === 'ArrowRight' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(1, e.shiftKey); }
+      // ↑ on the first row of a zoomed page goes up into its heading.
+      if (e.key === 'ArrowUp' && plain && ed.view.root >= 0 && s0 === s1 && lineOf(s0) === 0 && Math.abs(rowY(0, s0) - rowY(0, leadAt(0))) < 4) {
+        e.preventDefault(); zTitle.focus(); const r = document.createRange(); r.selectNodeContents(zTitle); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      }
     });
     // A bullet opens its line as a page (Dynalist); the chevron beside a parent's bullet folds it (so does ⌥-click).
     gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul, .lg-fold')) e.preventDefault(); });
     // Pressing a button in the answer column mustn't blur the page: the blur re-renders the column,
     // which replaced the button under the pointer before mouseup, so split, dots and play missed the click.
-    ans.addEventListener('mousedown', (e) => { if (e.target.closest('button') && document.activeElement === ta) e.preventDefault(); });
+    ans.addEventListener('mousedown', (e) => { if (e.target.closest('button') && focused()) e.preventDefault(); });
     gut.addEventListener('click', (e) => {
       const b = e.target.closest('.lg-bul, .lg-fold'); if (!b) return;
       const d = doc(), L = parseLines(d.text, d.kind), l = L[ed.view.vis[+b.dataset.k]]; if (!l) return;
@@ -2096,7 +2314,7 @@ Marketing and planning - 3
     });
     // The fold chevron shows while the pointer is on its line.
     const lineAtY = (y) => {
-      const o = textEl.getBoundingClientRect(), ls = mirror.children;
+      const o = textEl.getBoundingClientRect(), ls = ce.children;
       for (let k = 0; k < ls.length; k++) { const t = o.top + ls[k].offsetTop; if (y >= t && y < t + ls[k].offsetHeight) return k; }
       return -1;
     };
@@ -2126,7 +2344,7 @@ Marketing and planning - 3
       if (e.isComposing) return;
       if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
-        ta.focus({ preventScroll: true }); ta.setSelectionRange(0, 0);
+        ce.focus({ preventScroll: true }); setSel(0);
       }
     });
     zTitle.addEventListener('paste', (e) => {
@@ -2134,16 +2352,27 @@ Marketing and planning - 3
       e.preventDefault(); document.execCommand('insertText', false, t.replace(/\s+/g, ' '));
     });
     zTitle.addEventListener('blur', () => { lastTitle = ''; const d = doc(); if (d && ed.view) renderCrumbs(d, parseLines(d.text, d.kind)); });
-    // ─── Links and tags: ⌘-click opens, a chip under the caret opens too, [[ and # suggest ───
+    // ─── Links and tags: a closed link opens with a click, ⌘-click opens anything, a chip under the caret opens too, [[ and # suggest ───
     function openToken(t) {
       const d = doc(); if (!t || !d) return;
       if (t.kind === 'url') openURL(t.value);
       else if (t.kind === 'wiki') openLink(t.value, d);
       else if (t.kind === 'tag') filterPage(d, tagFilter && tagFilter.docId === d.id && tagFilter.tag === t.value ? null : t.value);
     }
-    ta.addEventListener('click', (e) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const t = tokenAt(ta.value, ta.selectionStart); if (t) { e.preventDefault(); openToken(t); }
+    const posAt = (x, y) => {
+      let n, o;
+      if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (!r) return null; n = r.startContainer; o = r.startOffset; }
+      else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (!p) return null; n = p.offsetNode; o = p.offset; }
+      return domVal === val ? modelPoint(n, o) : null;
+    };
+    // A link that shows only its label is a link: a plain click follows it (as in Dynalist). Once the caret is in it
+    // (arrow in, or click beside it) its brackets show and a click edits; ⌘-click always opens.
+    ce.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.shiftKey || e.altKey) return;
+      const cmd = e.metaKey || e.ctrlKey;
+      if (!cmd && !e.target.closest('.hl-wiki:not(.open), .hl-mdl:not(.open) .hl-link')) return;
+      const p = posAt(e.clientX, e.clientY), t = p == null ? null : tokenAt(val, p);
+      if (t) { e.preventDefault(); openToken(t); }
     });
     function renderFilter(d, L, lit) {
       filt.classList.toggle('on', !!lit);
@@ -2153,7 +2382,7 @@ Marketing and planning - 3
       filt.innerHTML = `<span class="lf-tag">#${esc(tagFilter.tag)}</span><span class="lf-n">${n ? plural(n, 'line') : 'Nothing here yet'}</span>
         ${IS_POP ? '' : `<button class="link-btn" data-lf="all">Every page</button>`}<button class="link-btn" data-lf="clear" title="Show everything (Esc)">Show everything</button>`;
     }
-    filt.addEventListener('mousedown', (e) => { if (e.target.closest('button') && document.activeElement === ta) e.preventDefault(); });
+    filt.addEventListener('mousedown', (e) => { if (e.target.closest('button') && focused()) e.preventDefault(); });
     filt.addEventListener('click', (e) => {
       const b = e.target.closest('[data-lf]'); if (!b || !tagFilter) return;
       const tag = tagFilter.tag, d = doc();
@@ -2161,17 +2390,17 @@ Marketing and planning - 3
     });
 
     let chipTok = null;
-    const below = (pos) => { const k = lineOf(pos), el = mirror.children[k]; return el && charBox(el, pos - lineStart(k), textEl.getBoundingClientRect()); };
+    const below = (pos) => { const k = lineOf(pos), el = ce.children[k]; return el && domVal === val && charBox(el, pos - lineStart(k) - leadAt(k), textEl.getBoundingClientRect()); };
     function placeUnder(el, pos) {
       const b = below(pos); if (!b) return false;
       el.style.left = `${Math.max(0, Math.min(b.x, textEl.clientWidth - el.offsetWidth))}px`; el.style.top = `${b.y + b.h + 4}px`;
       return true;
     }
     function updateChip() {
-      const on = document.activeElement === ta && ta.selectionStart === ta.selectionEnd && !acOpen();
-      const t = on ? tokenAt(ta.value, ta.selectionStart) : null;
+      const on = focused() && s0 === s1 && !acOpen() && !composing;
+      const t = on ? tokenAt(val, s0) : null;
       // Only once the caret is inside the token (not just touching its end while you type it).
-      chipTok = t && ta.selectionStart > t.start && ta.selectionStart < t.end ? t : null;
+      chipTok = t && s0 > t.start && s0 < t.end ? t : null;
       chip.classList.toggle('on', !!chipTok);
       if (!chipTok) return;
       const d = doc(), r = chipTok.kind === 'wiki' ? resolveLink(chipTok.value, d) : null;
@@ -2185,7 +2414,7 @@ Marketing and planning - 3
     chip.addEventListener('mousedown', (e) => e.preventDefault());
     chip.addEventListener('click', () => { const t = chipTok; chip.classList.remove('on'); openToken(t); });
 
-    // Suggestions: [[ lists pages and lines, # lists tags in use.
+    // Suggestions: [[ lists pages and lines, # lists tags in use (from tagIndex(), outside the editor).
     let ac = null; // { kind, start, items, i }
     const acOpen = () => !!ac && acEl.classList.contains('on');
     function acItems(kind, q) {
@@ -2193,7 +2422,7 @@ Marketing and planning - 3
       const fits = (s) => words.every((w) => s.includes(w));
       if (kind === 'tag') return tagSuggestions(q);
       const pages = S.docs.filter((x) => fits(norm(docName(x)))).map((x) => ({ insert: docName(x), label: docName(x), sub: x.kind === 'plan' ? 'Plan' : 'Project', page: true, rank: norm(docName(x)).startsWith(nq) ? 0 : 1 }));
-      const lines = [], here = ed.view && !ed.view.empty ? ed.view.vis[lineOf(ta.selectionStart)] : -1;
+      const lines = [], here = ed.view && !ed.view.empty ? ed.view.vis[lineOf(s0)] : -1;
       if (words.length) {
         [d, ...S.docs.filter((x) => x !== d)].forEach((x) => parseLines(x.text, x.kind).forEach((l) => {
           if (!linkable(l) || l.type === 'comment' || lines.length > 60 || (x === d && l.line === here)) return;
@@ -2206,9 +2435,9 @@ Marketing and planning - 3
       return out;
     }
     function updateAc() {
-      const st = ta.selectionStart;
-      if (document.activeElement !== ta || st !== ta.selectionEnd || composing) return closeAc();
-      const before = ta.value.slice(ta.value.lastIndexOf('\n', st - 1) + 1, st);
+      const st = s0;
+      if (!focused() || st !== s1 || composing) return closeAc();
+      const before = val.slice(val.lastIndexOf('\n', st - 1) + 1, st);
       let m = before.match(/\[\[([^[\]\n]*)$/), kind = 'wiki', start;
       if (m) start = st - m[0].length;
       else if ((m = before.match(/(?:^|[\s(])#(\p{L}[\p{L}\p{N}_/-]*)$/u))) { kind = 'tag'; start = st - m[1].length - 1; }
@@ -2224,13 +2453,14 @@ Marketing and planning - 3
     function closeAc() { ac = null; acEl.classList.remove('on'); }
     function acPick(i) {
       const x = ac && ac.items[i]; if (!x) return;
-      const st = ta.selectionStart, after = ta.value.slice(st, st + 2);
-      if (ac.kind === 'wiki') { ta.setSelectionRange(ac.start, after === ']]' ? st + 2 : st); insert(`[[${x.insert}]]`); }
-      else { ta.setSelectionRange(ac.start, st); insert(x.insert + (/^\s/.test(ta.value.slice(st)) || st === ta.value.length ? '' : ' ')); }
+      const st = s0, start = ac.start, kind = ac.kind;
+      closeAc();
+      if (kind === 'wiki') replace(start, val.slice(st, st + 2) === ']]' ? st + 2 : st, `[[${x.insert}]]`);
+      else replace(start, st, x.insert + (/^\s/.test(val.slice(st)) || st === val.length ? '' : ' '));
       closeAc();
     }
     acEl.addEventListener('mousedown', (e) => { e.preventDefault(); const it = e.target.closest('.ac-it'); if (it) acPick(+it.dataset.i); });
-    ta.addEventListener('keydown', (e) => {
+    ce.addEventListener('keydown', (e) => {
       if (!acOpen() || e.isComposing) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault(); e.stopImmediatePropagation();
@@ -2239,19 +2469,22 @@ Marketing and planning - 3
       } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); acPick(ac.i); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeAc(); }
     });
-    // Suggestions come up while you type; clicking or arrowing into a link or tag shows the chip instead.
-    ta.addEventListener('input', () => requestAnimationFrame(() => { updateAc(); updateChip(); }));
-    ta.addEventListener('mouseup', () => requestAnimationFrame(() => { closeAc(); updateChip(); }));
-    ta.addEventListener('focus', () => requestAnimationFrame(updateChip));
-    ta.addEventListener('keyup', (e) => {
+    // Suggestions come up while you type (afterEdit); clicking or arrowing into a link or tag shows the chip instead.
+    ce.addEventListener('mouseup', () => requestAnimationFrame(() => { closeAc(); updateChip(); }));
+    ce.addEventListener('focus', () => requestAnimationFrame(updateChip));
+    ce.addEventListener('keyup', (e) => {
       if (acOpen() && /^(Arrow(Up|Down)|Enter|Tab|Escape|Shift|Meta|Control|Alt)$/.test(e.key)) return;
       if (/^(Arrow|Home|End|Page)/.test(e.key)) closeAc();
       requestAnimationFrame(updateChip);
     });
-    ta.addEventListener('blur', () => { closeAc(); chip.classList.remove('on'); });
+    ce.addEventListener('blur', () => { closeAc(); chip.classList.remove('on'); });
     // Re-measure after a resize, on the next frame (painting inside the callback can resize the ledger again).
     let roRaf = 0;
-    if (window.ResizeObserver) new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }).observe(host);
+    // The page is watched as well as the editor: a line that wraps differently (a font arriving) moves the lines
+    // under it without changing the editor's size, which is held by its minimum height.
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }); ro.observe(host); ro.observe(ce); }
+    // Below the last line is still the page: a click there puts the caret at the end.
+    textEl.addEventListener('mousedown', (e) => { if (e.target === textEl && e.button === 0) { e.preventDefault(); ed.focusEnd(); } });
     editors.push(ed);
     return ed;
   }
@@ -2423,7 +2656,8 @@ Marketing and planning - 3
   if (/[?&]test\b/.test(location.search)) {
     window.TempoTest = { state: () => S, parseLines, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
-      tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML() };
+      tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
+      editors, curDoc: () => curDoc(), select: (id) => select(id) };
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc);
@@ -2452,7 +2686,7 @@ Marketing and planning - 3
   // so they always match the current pomodoro length.
   function guideHTML(kind) {
     const pomo = S.settings.pomo;
-    const row = (code, read) => `<div class="g-row"><code>${tintTags(hlLine(code, kind))}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
+    const row = (code, read) => `<div class="g-row"><code>${(hlLine(code, kind))}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
     const starters = starterTags(), eg = starters.find((s) => s.name === 'deep') || starters[0];
     const startRow = starters.length ? row(`Rewrite onboarding #${eg.name}`, `tags to start with: ${starters.map((s) => `<span class="g-tag" data-t="${esc(s.name)}" title="${esc(s.hint)}">#${esc(s.name)}</span>`).join(' ')}. Type # to pick one, or make up your own. Settings → Tags changes the list`) : '';
     const plan = (code) => parse(code, 'plan')[0];
@@ -2467,7 +2701,7 @@ Marketing and planning - 3
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# later', 'a comment (a space after the #)')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
-      <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts, <b>⌥⌘↵</b> starts the line you're on, <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; <b>⌘T</b> goes back to it. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>`;
+      <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts, <b>⌥⌘↵</b> starts the line you're on, <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; ${isNative ? '<b>⌘T</b> goes back to it' : 'clicking the clock in the bar below goes back to it'}. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
       return `<p class="g-lead">Write your day like a list. A number after a <b>-</b> is <b>minutes</b>. Blocks run back to back, top to bottom.</p>
@@ -2539,7 +2773,7 @@ Marketing and planning - 3
       ${!n ? `<p class="tv-empty">Add <span class="tv-eg" data-t="${esc(tagView)}">#${esc(tagView)}</span> to any line, in a plan or a project, and it shows up here.</p>` : ''}
       ${kids.length ? `<div class="tv-kids">${kids.map(([t, c]) => `<button class="tv-kid" data-tag="${esc(t)}" data-t="${esc(t)}">#${esc(t)} <span>${c}</span></button>`).join('')}</div>` : ''}
       ${groups.map((g) => `<div class="tv-page"><button class="tv-pname" data-goto="${g.doc.id}:-1" data-tagfilter="${esc(tagView)}">${esc(docName(g.doc))}<span>${g.doc.kind === 'plan' ? 'Plan' : 'Project'}</span></button>
-        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${tintTags(hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind))}</span></button>`).join('')}</div>`).join('')}`);
+        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${(hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind))}</span></button>`).join('')}</div>`).join('')}`);
   }
 
   // The bar along the bottom: the running block (or what's next between blocks), a summary of this page, and the
@@ -2820,6 +3054,8 @@ Marketing and planning - 3
   // Every timer key has ⌘: with the page as the timer you're almost always typing. The Mac app's Timer and View
   // menus list the same keys; the page sees them first and handles them, so each fires once.
   function timerKey(e) {
+    // Off a Mac (the browser trial on the site) Ctrl+Enter starts, as ⌘↵ does here.
+    if (!isNative && e.ctrlKey && !e.metaKey && e.key === 'Enter' && !e.shiftKey) return e.altKey ? 'startLine' : 'start';
     if (!e.metaKey) return null;
     const a = e.altKey, s = e.shiftKey, k = e.code;
     if (e.key === 'Enter' && !s) return a ? 'startLine' : 'start';
@@ -2848,7 +3084,7 @@ Marketing and planning - 3
     if (!isActive(r)) return betweenHTML(r, doc, 'dock', !away);
     const seg = segInfo(), paused = r.phase === 'paused', path = (seg.path || []).join(' › ');
     return `<div class="dock-run${seg.isBreak ? ' b' : ''}${paused ? ' paused' : ''}">
-        <button class="dr-clock" data-act="reveal" title="Go to the running line  ⌘T">${ringSVG('dr-ring')}
+        <button class="dr-clock" data-act="reveal" title="Go to the running line${isNative ? '  ⌘T' : ''}">${ringSVG('dr-ring')}
           <span class="dr-time"><b data-live="clock"></b><span>${paused ? 'Paused' : `until ${fmtTime(Date.now() + remainingMs())}`}</span></span></button>
         <button class="dr-text" data-act="reveal" title="${esc(path ? `${path} › ${seg.title}` : seg.title)}"><span class="dr-eye">${runEyebrow(r, doc, seg)}${away}</span><span class="dr-title">${esc(seg.title)}</span></button>
         <span class="dr-ctl">

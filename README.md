@@ -47,7 +47,7 @@ Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/t
 
 ## What's in it
 
-- **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (⌘-click a link to open it).
+- **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (click a link to open it).
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
 - **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
 - **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`. Projects: `? left`, `? days`, `? done`, `? next`. Indented under a branch, a question answers for that branch.
@@ -110,7 +110,11 @@ Launch the website - 3h
 
 | | |
 |---|---|
-| Enter | New line at the same depth. On an open parent, its first child. On an empty indented line, steps out a level. |
+| Enter | New line at the same depth. On an open parent, its first child. On an empty indented line, steps out a level. At the very start of a line, opens a line above and leaves the caret on your text. |
+| Backspace at the start of a line | An indented line steps out a level first; at the left edge it joins the line above. An empty line goes, and the caret lands at the end of the line above. |
+| Delete at the end of a line | Joins the next line. |
+| ⌘← / Home, ⌘→ / End | To where the line's words start (after the indentation and any `✓`; press again for before the `✓`) / to its end. On a wrapped line, to the start or end of that row. Add ⇧ to select. |
+| ↑ / ↓ | By visual row, keeping the column, past folded lines. |
 | Tab / ⇧Tab | Indent / outdent the line and everything under it. Works on a selection. Tab right after a bare name types ` - ` instead; press Tab again to turn it into an indent. ⌥Tab always indents. |
 | ⌥⇧↑ / ⌥⇧↓ | Move the line with its children past the sibling above or below. At the first or last child, it moves out of its parent (or into the neighbouring branch). |
 | Click a bullet, or ⌘. | Open that line as its own page: only it is on the page, and Start runs only it. |
@@ -119,7 +123,9 @@ Launch the website - 3h
 | ⌘+ / ⌘- / ⌘0 | Zoom the window in / out / back to 100% (also in View). |
 | ⌘⇧↵ | Check off / uncheck. |
 
-⌘Z undoes all of these. Folding and zoom are view state; they never change the text.
+⌘Z undoes all of these, one step each (a run of typing is one step); ⌘⇧Z redoes. Folding and zoom are view state; they never change the text.
+
+Wrapped lines hang under their own text at every depth. `[[Links]]` and `[label](https://…)` show as their label until the caret is in them; click one to open it (⌘-click opens anything, links and tags alike, even with the caret inside).
 
 ## Keys
 

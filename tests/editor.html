@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Tempo: editor keys</title>
+  <style>
+    body { font: 13px/1.5 -apple-system, system-ui, sans-serif; background: #0e0d0c; color: #f4eee6; margin: 24px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p { color: #8d867c; margin: 0 0 16px; }
+    table { border-collapse: collapse; width: 100%; }
+    td { padding: 4px 8px; border-top: 1px solid rgba(255, 240, 220, .08); vertical-align: top; }
+    td:first-child { width: 22px; }
+    .ok { color: #4fd8aa; } .bad { color: #ff7657; }
+    code { color: #c9c1b6; white-space: pre-wrap; }
+    iframe { position: fixed; left: 0; top: 0; width: 1100px; height: 800px; opacity: 0; pointer-events: none; border: 0; }
+  </style>
+</head>
+<body>
+  <h1>Editor keys</h1>
+  <p>Drives the real editor (web/?test, in a hidden frame) with the keys from docs/OUTLINE.md "Interactions" and checks the page text and the caret. Keys go through the editor's own handlers (keydown, then beforeinput as the browser would send it), so this checks Tempo's behaviour, not the browser's caret movement; ↑/↓ by visual row are the browser's and are checked by hand. Serve the repo root (<code>python3 -m http.server 4301 -d .</code>) and open <code>/tests/editor.html</code>; results are left in <code>window.__results</code>.</p>
+  <p id="sum">Running…</p>
+  <table id="out"></table>
+  <iframe id="app" src="../web/?test"></iframe>
+  <script src="editor.js"></script>
+</body>
+</html>
