@@ -122,13 +122,17 @@ The dock (`1 / 8 pomodoros`, `3h 20m · 3 blocks`), the sidebar subtitle (`1 of 
 
 | | |
 |---|---|
-| **Enter** | New line at the same depth (a sibling). On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. |
+| **Enter** | New line at the same depth (a sibling); mid-line it splits the line there. On a parent with its children showing, the new line is its first child. On an empty indented line, Enter steps it out a level instead. At the very start of a line it opens a line above and leaves the caret on the text. |
+| **Backspace / Delete** | Backspace at the start of an indented line steps it (and everything under it) out a level; at the left edge it joins the line above. On an empty line it removes it and lands at the end of the line above. Delete at the end of a line joins the next. Hidden (folded) lines stay attached to the line they were under. |
+| **⌘← / Home, ⌘→ / End** | To where the words start (after indentation and `✓ `; again for before the `✓`) / to the end. On a wrapped line, the start or end of that row. ⇧ selects. |
+| **↑ / ↓** | By visual row inside a wrapped line, keeping the column; folded lines are skipped. |
 | **Tab / ⇧Tab** | Indent / outdent the line *and everything under it*. Works on a selection. Tab at the end of a name with no number still types ` - ` (decided earlier; the fastest way to write `Task - 20`). Press Tab again straight away and the ` - ` turns into an indent instead. ⌥Tab always indents. (⌘] is taken by Finish Block in the Mac menu.) |
 | **⌥⇧↑ / ⌥⇧↓** | Move the line with its children past the sibling above or below. At the first (or last) child it leaves its parent: into the end of the branch above (or the start of the branch below) when that one has children, otherwise out, next to its parent. It never turns a plain step into a branch (Tab does that), and it never leaves a zoomed branch. Logged pomodoros move with it. |
 | **Click a bullet, or ⌘.** | Open that line as its own page (zoom in), like following a link in Dynalist. Only what's under it is on the page; its name sits above as an editable heading with its total, with breadcrumbs back up. Nested lines and parents have bullets; top-level lines with nothing under them don't. |
 | **⌘[, ⌘⇧., Esc (when not typing), ‹ or the breadcrumbs** | Go back up a level. |
 | **Chevron beside a parent's bullet** (shows on hover), or ⌥-click a bullet | Fold or unfold. A folded parent's bullet gets a ring and still shows its total. |
 | **⌘⇧↵** | Check off / uncheck. |
+| **⌘Z / ⌘⇧Z** | Undo / redo: a run of typing is one step, each structural edit its own. |
 
 Folding and zoom are view state, not plan data (`doc.folded`, `doc.zoom`), so they persist per page but never touch the text. Every editor of a page (main window, timer drawer, menu bar panel) shares them. Edits made while folded or zoomed are mapped back onto the full text: hidden lines always stay attached to the line they were under, and never get deleted by typing over their parent.
 

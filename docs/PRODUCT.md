@@ -48,7 +48,7 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 The owner found the earlier "budget, never an override" rule produced numbers that contradicted the text (`Development - 2` next to `1/5`) or vanished (`Marketing plan - 2` with one step of 1 showed `0/1`). Full case table and reasoning: `docs/OUTLINE.md` ("How numbers relate up the tree", "Roll-up, case by case"). Decisions:
 - **In a project, a parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the project.
 - The part not split into steps yet shows as a quiet **`N spare`** on the parent's row; clicking it opens a line for the next step at the end of the branch. Steps adding up to more show **`N over`** in gold. Narrow answer columns (menu bar panel, drawer) show just the number in a dashed outline, and `+N` in gold.
-- In the text, a parent's own number reads as an **estimate**: muted with a dotted underline (gold when over). Colour and underline only, so the textarea and mirror stay aligned in any font.
+- In the text, a parent's own number reads as an **estimate**: muted with a dotted underline (gold when over). Colour and underline only.
 - **Projects** don't run spare pomodoros; they count in totals and `? left`, and a branch with some left isn't done (no early celebration) until you add steps or check it off. When nothing is left to start, the dock says *Add a step to start*.
 - **Plans** only run steps. A parent's spare time is shown but not scheduled, so later start times move up as you split. (Owner's call, Dec 2026; 2.2 ran it as a block.) The word is "spare" (owner's call; was "unplanned").
 - Page totals (dock, sidebar, `? left` / `? done` / `? finish`, zoom heading) all come from the same roll-up, so the top-level rows add up to them.
@@ -78,13 +78,23 @@ The owner asked: "We should be able to export and import as markdown files (and 
 - **Theme** (Settings → Theme, Dec 2026): System, Light, Dark. Dark stays the default. Light is warm paper (`#faf7f2`), not stark white; accent fills stay bright and accent *text* uses darker inks so it reads on paper. System follows macOS live.
 - **Line spacing** (Compact / Regular / Airy: 0.86×, 1×, 1.18× the line height) and **letter spacing** (−0.04em to +0.10em) under Settings → Type, so the page can be tuned "until it feels like yours" (owner's words).
 
+## Writing feels like Dynalist (Dec 2026)
+The owner: "Keyboard functionality while editing. This really feels broken … when I do cmd + left it goes to the start of the line instead of the start of the bullet", "The lines wrap and make a mess, we need to maintain indentation", and "Linked stuff still shows as `[[linked]]`". All three came from the page being a transparent textarea over a coloured copy. The page itself is now editable (one line per row, indentation as a margin), and Tempo makes every edit. Studied against Dynalist (`docs/handoff/08-editor.REPORT.md`). Decisions:
+- **Wrapped lines hang under their own text** at every depth, in every font and editor (the menu bar panel included).
+- **⌘← / Home go to where the words start**: after the indentation and after a `✓ ` (again: before the `✓`). ⌘→ / End go to the end. On a wrapped line's later rows they go to that row's start and end, as everywhere on the Mac (Dynalist does the same). The caret can't sit inside indentation.
+- **Backspace at the start of an indented line steps it out a level first**, then joins the line above (Workflowy's way; Dynalist joins straight away: open question). On an empty line it removes it and lands at the end of the line above. Delete at the end joins the next line.
+- **Enter at the very start** opens a line above and keeps the caret on your text (Dynalist moves the caret to the new empty line).
+- **Undo is Tempo's own**: a run of typing is one step, each structural edit (Tab, Enter, a move, a check) is its own step, so Tab then ⇧Tab undoes one at a time in Safari too. ⌘⇧Z redoes. An edit arriving from another app or the other view starts the history afresh, so ⌘Z never undoes someone else's change.
+- **Links show as their label** and open with a click (see "Tags and links").
+- Kept from before: ⌥⇧↑/↓ moves lines (Dynalist uses ⌘↑/↓, which on the Mac is the start and end of the page, so Tempo keeps them), ⌘↵ starts, ⌘⇧↵ checks, ⌘. zooms, ⌘[ / Esc go back.
+
 ## Tags and links (built, Dec 2026)
 The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready to browse) and "wiki links … exactly like Dynalist, so notes become a web you can walk through". This reverses the earlier "Not doing: links, tags" line in `docs/OUTLINE.md`. Decisions (owner's picks where noted):
 - **`#word` is a tag anywhere in a line** (owner's pick); the line stays a task or note. A `#` before a space, digit or another `#` is still a comment, which matches Markdown headings. `Issue #12` isn't a tag. A task's name in the timer and dock drops its tags; the text and the line's key keep them.
 - **Browse both ways** (owner: "both"): the sidebar lists every tag, nested by `/` with counts; clicking one shows every tagged line across pages (sub-tags as chips), and clicking a line opens its page filtered to that tag with the line glowing. In the text, ⌘-click a tag (or the chip under the caret) filters the page: tagged lines, what they sit under and what's under them stay lit, the rest dims. A bar above the page offers *Every page* and *Show everything*; Esc clears it. Filtering is view state for the session, never saved. A parent tag covers its children.
 - **`[[Page]]` links a page, `[[Page › Line]]` a line in it, `[[Line]]` a line on the same page** (owner's pick: pages and lines). Names match ignoring case, tags and spacing. Opening a line link zooms into it, like following a Dynalist item link. A link to a page that doesn't exist is drawn dashed and makes the page when opened (as a project, or a plan if the link is in a plan).
 - **Web links**: bare addresses and `[label](https://…)`; ⌘-click opens them in the browser.
-- **Opening**: ⌘-click, or the small chip that appears under the caret when it's inside a link or tag (the textarea can't take plain clicks on links without breaking editing).
+- **Opening**: a link shows as its label (`[[Launch]]` reads *Launch*, `[docs](https://…)` reads *docs*) and a plain click opens it, as in Dynalist. Put the caret in it (arrow in, or click just beside it) and its brackets come back so you can edit it; there a click edits and ⌘-click opens. Tags open with ⌘-click or the chip that appears under the caret inside a link or tag. (Dec 2026; before, links showed their brackets and only ⌘-click opened them.)
 - **Typing `[[`** suggests pages and lines (Enter/Tab picks, Esc closes) and offers *New page "…"*; it inserts the shortest text that still finds the line. **Typing `#`** suggests tags in use.
 - **Backlinks**: under each page, *Linked from N places* lists lines on other pages that link to it or into it.
 - Files stay plain Markdown: `[[…]]` and `#tags` are what Obsidian and others use too.
@@ -93,10 +103,8 @@ Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); no
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
-- Wrapped lines in narrow editors wrap to the left edge, not under their indent (a textarea limit; still true after the Dec 2026 editor pass).
 - Sounds were designed in code; the owner hasn't given feedback on them yet.
 - Not yet verified in the native app: waiting for a block to end naturally, the floating mini timer, ⌃⌥Space, ambience, and the save-on-quit flush (added in the Nov 2026 review; compiled, not exercised).
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
-- In Safari/WKWebView, ⌘Z after Tab then ⇧Tab undoes both (WebKit groups back-to-back edits into one undo step). One structural edit at a time undoes on its own.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
