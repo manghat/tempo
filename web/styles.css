@@ -1013,6 +1013,7 @@ body.ed-mono .lg-mirror .hl-comment { font-style: italic; }
 .dock-run.won .dr-text { flex: 1 1 220px; min-width: 150px; }
 .dock-run.won .dr-eye { color: var(--break-ink); }
 .dock:has(.dock-run.won) .dock-sum span { display: none; }
+.dock:has(.dock-run.won) .dock-sum b { white-space: nowrap; }
 .dock-run.won { flex: 0 1 auto; }
 .dock-run.won .primary.small { max-width: 300px; }
 .dock-run.won .dr-text { cursor: default; }
