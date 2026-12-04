@@ -2494,7 +2494,7 @@ Marketing and planning - 3
     syncNameInput($('#docName'), d);
     setText('#docKind', d.kind === 'plan' ? 'Day plan · numbers are minutes' : 'Project · numbers are pomodoros');
     const show = S.settings.guide || !d.text.trim();
-    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}` : '';
+    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
     if (lastGuide !== gk) {
       lastGuide = gk;
       $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
