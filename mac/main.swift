@@ -9,6 +9,22 @@ import Carbon.HIToolbox
 import UniformTypeIdentifiers
 import CryptoKit
 
+// TEMPO_TRACE=1 prints launch milestones in ms since the process started, or since TEMPO_TRACE_T0 (seconds since
+// 1970) when that's set, so a launch through `open` counts from the click (mac/bench-launch.sh reads them).
+let traceOn = ProcessInfo.processInfo.environment["TEMPO_TRACE"] != nil
+let processStart: Date = {
+    if let t0 = ProcessInfo.processInfo.environment["TEMPO_TRACE_T0"].flatMap(Double.init) { return Date(timeIntervalSince1970: t0) }
+    var kp = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    guard sysctl(&mib, 4, &kp, &size, nil, 0) == 0 else { return Date() }
+    let t = kp.kp_proc.p_starttime
+    return Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_usec) / 1e6)
+}()
+func trace(_ what: @autoclosure () -> String) {
+    guard traceOn else { return }
+    print(String(format: "trace %7.1f %@", Date().timeIntervalSince(processStart) * 1000, what())); fflush(stdout)
+}
+
 struct Segment {
     let startAt: Date
     let endAt: Date
@@ -72,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var scanWork: DispatchWorkItem?
 
     var latestState: String?
+    var statusKey = ""          // what the menu bar item last drew (refreshStatus)
     var pipOn = false
     var savedFrame: NSRect?
     // The main window's zoom (View menu). The page keeps it in settings and sends it here; the mini timer stays at 100%.
@@ -104,14 +121,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        trace("didFinishLaunching")
         latestState = try? String(contentsOf: stateURL, encoding: .utf8)
         // Start in the saved theme, so the page's "system" check (prefers-color-scheme) is right on first paint.
         if let s = latestState?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: s) as? [String: Any],
            let t = (o["settings"] as? [String: Any])?["theme"] as? String { theme = t }
         NSApp.appearance = appearance(for: theme)
         setupPages()
+        trace("pages read")
         buildMainMenu()
+        trace("menu built")
         buildWindow()
+        trace("window built")
         buildStatusItem()
         registerHotKey()
 
@@ -120,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
 
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        ticker!.tolerance = 0.05 // lets macOS line its wakeups up with others'; cues still land within ~0.3s
         RunLoop.main.add(ticker!, forMode: .common)
         startUpdateChecks()
         confirmUpdate()
@@ -128,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         // WebKit doesn't render into a hidden window, hence alpha rather than ordering it in later. A slow load shows after 1.5s.
         window.alphaValue = 0
         showWindow()
+        trace("window ordered in")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finishLaunch() }
     }
 
@@ -136,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         guard !launched else { return }
         launched = true
         window.alphaValue = 1
+        trace("visible")
         load(popWeb, pop: true) // the menu bar panel loads second, so it doesn't slow the main window
     }
 
@@ -187,7 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func load(_ w: WKWebView, pop: Bool) {
         injectState(w)
         let url = URL(string: webDir.appendingPathComponent("index.html").absoluteString + (pop ? "?view=pop" : ""))!
-        w.loadFileURL(url, allowingReadAccessTo: webDir)
+        trace(pop ? "pop load start" : "main load start")
+        w.loadFileURL(url, allowingReadAccessTo: webDir) // the first load in a process asks the font server (see Launch)
+        trace(pop ? "pop load returned" : "main load returned")
     }
 
     func injectState(_ w: WKWebView) {
@@ -451,7 +477,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Web view plumbing
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { injectState(w); w.reload() }
-    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { pushUpdate(to: w) }
+    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) { trace(w === popWeb ? "pop committed" : "main committed") }
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        trace(w === popWeb ? "pop loaded" : "main loaded")
+        pushUpdate(to: w)
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = action.request.url, url.scheme == "http" || url.scheme == "https" {
@@ -504,6 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
             }
         case "ready":
+            if traceOn, let t = body["t"] as? [String: Any] { trace("ready  page: " + t.keys.sorted().map { "\($0)=\(t[$0]!)" }.joined(separator: " ")) }
             if message.webView === webView { finishLaunch() }
         case "zoom":
             if message.webView !== popWeb, let z = body["level"] as? Double { zoomLevel = CGFloat(min(max(z, 0.5), 2)); applyZoom() }
@@ -640,29 +671,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             rem = pausedRemaining; total = pausedTotal; active = true
         }
         if !active {
+            guard statusKey != "idle|\(phase)" else { return }
+            statusKey = "idle|\(phase)"
             b.image = phase == "ready" ? symbol("checkmark.circle") : markImage(0.75, track: false)
             b.attributedTitle = NSAttributedString(string: "")
             b.toolTip = phase == "ready" ? "Ready for the next one" : phase == "done" ? "Plan complete" : "Tempo"
             return
         }
+        let tip = "\(t) · \(clock(rem)) left"
+        if b.toolTip != tip { b.toolTip = tip }
         let f = max(0, min(1, rem / total))
-        var img: NSImage? = nil
+        var glyph: ((Double) -> NSImage)? = nil
         var txt = ""
         var font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         var baseline: CGFloat = 0
         switch barStyle {
         case "minutes": txt = rem < 60 ? "<1m" : "\(Int(ceil(rem / 60)))m"
-        case "pie": img = pieImage(f)
-        case "bar": img = barImage(f)
+        case "pie": glyph = pieImage
+        case "bar": glyph = barImage
         case "dots":
             let n = max(0, min(5, Int(ceil(f * 5))))
             txt = String(repeating: "●", count: n) + String(repeating: "○", count: 5 - n)
             font = NSFont.systemFont(ofSize: 8.5); baseline = 1.5
         case "moon": txt = ["🌑", "🌘", "🌗", "🌖", "🌕"][Int((f * 4).rounded())]
         case "words": txt = words(f, rem); font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        case "icon": img = markImage(f, track: true)
+        case "icon": glyph = { self.markImage($0, track: true) }
         default: txt = clock(rem)
         }
+        // The tick runs 4 times a second but the item changes about once a second (a drawn glyph, in steps of 1/200).
+        // Redrawing it when nothing changed kept Tempo at ~3% CPU for as long as a block ran.
+        let key = "\(phase)|\(barStyle)|\(barTitle)|\(t)|\(brk)|\(txt)|\(glyph == nil ? -1 : Int((f * 200).rounded()))"
+        guard key != statusKey else { return }
+        statusKey = key
+        var img = glyph?(f)
         if phase == "paused" { img = symbol("pause.circle") }
         else if brk && img == nil { img = symbol("cup.and.saucer") }
         var parts: [NSAttributedString] = []
@@ -675,7 +716,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         parts.forEach { s.append($0) }
         b.image = img
         b.attributedTitle = s
-        b.toolTip = "\(t) · \(clock(rem)) left"
     }
 
     func words(_ f: Double, _ rem: Double) -> String {
@@ -1400,6 +1440,7 @@ extension AppDelegate {
     }
 }
 
+trace("main")
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

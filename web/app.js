@@ -1,6 +1,7 @@
 /* Tempo — type your plan, then follow it. */
 (() => {
   'use strict';
+  const T_SCRIPT = performance.now(); // launch timing, sent with 'ready' (TEMPO_TRACE=1 prints it)
 
   // ───────────────────────── Environment ─────────────────────────
   const IS_POP = new URLSearchParams(location.search).get('view') === 'pop';
@@ -4193,13 +4194,12 @@ Marketing and planning - 3
       $$('[data-live]').forEach((el) => {
         const k = el.dataset.live;
         if (k === 'clock') setTextEl(el, clock);
-        else if (k === 'track') el.style.width = `${frac * 100}%`;
         else if (k === 'pnring') el.style.strokeDashoffset = String(2 * Math.PI * 22 * frac);
         else if (k === 'band') el.style.setProperty('--p', `${frac * 100}%`);
-        else if (k === 'runbar') { el.style.width = `${frac * 100}%`; el.classList.toggle('b', !!segInfo().isBreak); }
+        else if (k === 'runbar') { el.style.transform = `scaleX(${frac})`; el.classList.toggle('b', !!segInfo().isBreak); }
       });
     }
-    else { const rb = $('#runbar'); if (rb) rb.style.width = '0'; }
+    else { const rb = $('#runbar'); if (rb) rb.style.transform = ''; }
     if (!IS_POP) renderTitle();
     if (!isNative) ambienceTick();
   }
@@ -4237,7 +4237,11 @@ Marketing and planning - 3
   // panel doesn't: its copy would overwrite the main window's and race it for the files.
   if (PRIMARY) save();
   // The Mac app shows the window once this first frame (in its font) is on screen, never an empty one.
-  if (!IS_POP) document.fonts.ready.then(() => requestAnimationFrame(() => native({ type: 'ready' })));
+  const T_BOOTED = performance.now();
+  if (!IS_POP) document.fonts.ready.then(() => { const T_FONTS = performance.now(); requestAnimationFrame(() => {
+    const ms = (v) => Math.round(v), nav = performance.getEntriesByType('navigation')[0] || {};
+    native({ type: 'ready', t: { html: ms(nav.responseEnd || 0), script: ms(T_SCRIPT), booted: ms(T_BOOTED), fonts: ms(T_FONTS), frame: ms(performance.now()) } });
+  }); });
 
   // The card changes shape at a few moments mid-block: the last minute, and a roll-on note running out.
   let moment = '';
