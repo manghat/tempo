@@ -735,7 +735,8 @@ body.pip .mini { display: flex; flex-direction: column; align-items: center; jus
 .mn-ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 250 25cqi/1 var(--display); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
 body.pip .pn-msg { width: 100%; text-align: left; }
 
-.runbar { position: fixed; top: 0; left: 0; height: 2px; width: 0; z-index: 40; background: linear-gradient(90deg, var(--focus-a), var(--focus-b)); transition: width .3s linear; pointer-events: none; }
+/* Scaled, not resized: a width transition re-laid out the page every frame for as long as a block ran. */
+.runbar { position: fixed; top: 0; left: 0; height: 2px; width: 100%; transform: scaleX(0); transform-origin: left; z-index: 40; background: linear-gradient(90deg, var(--focus-a), var(--focus-b)); transition: transform .3s linear; pointer-events: none; }
 .runbar.b { background: linear-gradient(90deg, var(--break-a), var(--break-b)); }
 
 @container (max-width: 680px) {
