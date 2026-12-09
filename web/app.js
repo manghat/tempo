@@ -40,6 +40,8 @@ Marketing and planning - 3
     font: 'mono', edWeight: 400, alloRound: 50, zoom: 1, caret: 'block',
     // Theme (system follows macOS), line spacing and letter spacing (hundredths of an em).
     theme: 'dark', edSpacing: 'regular', edTrack: 0,
+    // The menu bar panel: 'glass' lets the desktop through (macOS vibrancy), 'solid' is opaque like the window.
+    popStyle: 'glass',
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
     // Focus mode when a run starts (Settings → Timer): 'last' keeps whatever ⇧⌘F last set, 'on' always, 'off' never.
@@ -1656,16 +1658,78 @@ Marketing and planning - 3
       return commit();
     }
     if (!a) return;
+    if (act === 'notyet') { if (S.run && S.run.ask) S.run.ask.stage = 'more'; else if (askView) askView.stage = 'more'; return commit(); }
+    answerLine(a.doc.id, a.key, act === 'onemore' ? 'more' : act);
+  }
+  const askOpenOn = (doc, key) => { const a = activeAsk(); return !!a && a.doc.id === doc.id && a.key === key; };
+  // Ten more minutes on a plan block needs the run to be that plan's (it goes back to the block).
+  const canMoreTime = (doc) => !!S.run && S.run.docId === doc.id && S.run.kind === 'plan';
+  // Answer a line's "done?" straight from the line, whether or not the timer is asking about it right now.
+  // done checks it off (with the moment); more plans one more pomodoro, or in a plan gives it 10 more minutes; later lets it be.
+  function answerLine(docId, key, act) {
+    const doc = docById(docId); if (!doc) return;
+    const l = parseLines(doc.text, doc.kind).find((x) => x.type === 'task' && x.key === key); if (!l) return;
+    const mine = askOpenOn(doc, key);
+    if (act === 'ask') return askAct('again', { dataset: { docid: docId, key } });
+    if (act === 'later') { if (mine) clearAsk(); return commit(); }
     if (act === 'done') {
-      const m = toggleChecks(a.doc.text, a.kind, [a.line.line]); clearAsk();
-      winTally(); cueFired('win', true); celebrateKey(a.doc, a.key);
-      if (m) onDocText(a.doc, m.text);
+      if (l.done) return;
+      if (mine) clearAsk();
+      const m = toggleChecks(doc.text, doc.kind, [l.line]);
+      winTally(); cueFired('win', true); celebrateKey(doc, key);
+      if (m) onDocText(doc, m.text);
       return commit();
     }
-    if (act === 'notyet') { if (S.run && S.run.ask) S.run.ask.stage = 'more'; else if (askView) askView.stage = 'more'; return commit(); }
-    if (act === 'later') { clearAsk(); return commit(); }
-    if (act === 'onemore') { clearAsk(); bumpEstimate(a.doc.id, a.key); return commit(); }
-    if (act === 'more') return moreTime(a.doc, a.key);
+    if (act === 'more') {
+      if (doc.kind === 'plan') return canMoreTime(doc) ? moreTime(doc, key) : shake();
+      if (mine) clearAsk();
+      bumpEstimate(doc.id, key); return commit();
+    }
+  }
+  // A step that's had its time (a plan block that ran out, a project step at its estimate) but isn't checked: it asks.
+  function isDue(doc, l) {
+    if (!l || l.type !== 'task' || l.done) return false;
+    if (doc.kind === 'project') return !isOpen(doc, l);
+    const P = planSchedule(doc), i = P.tasks.findIndex((x) => x.line === l.line), r = S.run;
+    const log = r && r.docId === doc.id && r.kind === 'plan' && r.log ? r.log : [];
+    return i >= 0 && !!planDue(doc, l, i, P, log);
+  }
+  // ⌘T with a question open: the page goes to its line and the question takes the keys (Y, +, Esc).
+  function revealAsk() {
+    const a = activeAsk(); if (!a || IS_POP) return false;
+    showLine(a.doc, a.line.line);
+    renderAll();
+    requestAnimationFrame(() => focusAsk(a.doc.id, a.key));
+    return true;
+  }
+  function focusAsk(docId, key, which = 'done') {
+    const q = document.querySelector(`#ledger .aq[data-docid="${docId}"][data-key="${CSS.escape(key)}"]`); if (!q) return;
+    const b = q.querySelector(`[data-aq="${which}"]`) || q.querySelector('.aq-b'); if (!b) return;
+    b.focus({ preventScroll: true });
+    const rb = b.getBoundingClientRect();
+    if (rb.top < 80 || rb.bottom > innerHeight - 140) b.closest('.ans-row').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  // The question on the line, from the keyboard: answer it, then the caret goes back to that line.
+  function pillKey(q, act) {
+    const { docid, key } = q.dataset, doc = docById(docid);
+    if (act === 'more' && !q.querySelector('[data-aq="more"]')) return shake();
+    answerLine(docid, key, act);
+    const l = doc && parseLines(doc.text, doc.kind).find((x) => x.type === 'task' && x.key === key);
+    if (l && homeEd && doc.id === S.current) homeEd.focusLine(l.line);
+  }
+  // A due line's answer: "done?" at rest. Hover it, or put the caret on it, and the answers slide out beside it;
+  // while the timer asks, the line glows amber and they're already out. See docs/PRODUCT.md, "Answering on the line".
+  function askPill(doc, l) {
+    const open = askOpenOn(doc, l.key), plan = doc.kind === 'plan', more = !plan || canMoreTime(doc);
+    const at = `data-docid="${doc.id}" data-key="${esc(l.key)}"`;
+    const b = (act, cls, label, title, k) => `<button class="aq-b ${cls}" data-aq="${act}" ${at} title="${title}">${label}<kbd class="aq-k">${k}</kbd></button>`;
+    return `<span class="aq${open ? ' open' : ''}" ${at}>`
+      + `<button class="aq-q" data-aq="ask" ${at} tabindex="-1" title="${plan ? 'Time\'s up. Is it done?' : 'That was the last pomodoro you planned. Is it done?'}">${open && plan ? 'time\'s up' : 'done?'}${open && !IS_POP ? '<kbd class="aq-hint">⌘T</kbd>' : ''}</button>`
+      + `<span class="aq-acts"><span class="aq-in">`
+      + b('done', 'aq-yes', '✓ done', 'Done, check it off  (Y, or ⌘⇧↵ on the line)', 'Y')
+      + (more ? b('more', 'aq-more', plan ? '+10 min' : '+1', plan ? 'Not yet: ten more minutes on it now  (+)' : 'Not yet: plan one more pomodoro  (+)', '+') : '')
+      + (open ? b('later', 'aq-later', 'later', 'Ask me later  (Esc)', 'esc') : '')
+      + '</span></span></span>';
   }
   // "10 more min": the run goes back to that step for ten minutes; the rest of the plan waits, then carries on.
   function moreTime(doc, key) {
@@ -1780,7 +1844,7 @@ Marketing and planning - 3
       title: seg ? seg.title : '', isBreak: !!(seg && seg.isBreak),
       remaining: remainingMs(), total: active ? segTotal() : 0,
       timeline: timeline(),
-      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate },
+      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass' },
     });
   }
 
@@ -2316,7 +2380,12 @@ Marketing and planning - 3
           if (m > k) { const y0 = top + el.offsetHeight, y1 = lines[m].offsetTop + lines[m].offsetHeight; g += `<span class="lg-guide" style="top:${y0}px;height:${y1 - y0}px;left:${x}px"></span>`; }
         }
       }
-      if (a !== lastAns) { ans.innerHTML = a; lastAns = a; mark(ans, 'caret', caretRow()); }
+      if (a !== lastAns) {
+        // An answer focused from the keyboard (⌘T) keeps the focus when the column is redrawn under it.
+        const fo = ans.contains(document.activeElement) && document.activeElement.dataset.aq ? document.activeElement : null;
+        ans.innerHTML = a; lastAns = a; mark(ans, 'caret', caretRow());
+        if (fo) { const n = ans.querySelector(`.aq-b[data-aq="${fo.dataset.aq}"][data-key="${CSS.escape(fo.dataset.key)}"]`) || ans.querySelector(`.aq[data-key="${CSS.escape(fo.dataset.key)}"] .aq-b`); if (n) n.focus({ preventScroll: true }); }
+      }
       if (b !== lastBands) { bands.innerHTML = b; lastBands = b; }
       if (g !== lastGut) { gut.innerHTML = g; lastGut = g; mark(gut, 'hov', hoverFold()); }
       renderTick();
@@ -2645,7 +2714,7 @@ Marketing and planning - 3
       setZoom(d, l.key);
       ce.focus({ preventScroll: true });
       const e1 = val.indexOf('\n'); setSel(e1 < 0 ? val.length : e1);
-      if (crumbs.getBoundingClientRect().top < 0) crumbs.scrollIntoView({ block: 'start' });
+      if (crumbs.getBoundingClientRect().top < 60) crumbs.scrollIntoView({ block: 'start' });
     }
     function zoomIn() {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
@@ -2666,7 +2735,13 @@ Marketing and planning - 3
       if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); e.stopPropagation(); return undo(e.shiftKey); }
       if (e.key === 'Tab' && !mod) { e.preventDefault(); return e.shiftKey ? indentOp(-1) : tabKey(e.altKey); }
       if (e.altKey && e.shiftKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
-      if (mod && e.shiftKey && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); return checkOp(); }
+      if (mod && e.shiftKey && e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation();
+        // On a line that's asking "done?", this is the answer: checked, with the moment.
+        const d = doc(), a = lineOf(s0), f = !ed.view.empty && a === lineOf(s1) ? ed.view.vis[a] : -1, l = d && f >= 0 ? parseLines(d.text, d.kind)[f] : null;
+        if (l && isDue(d, l)) return answerLine(d.id, l.key, 'done');
+        return checkOp();
+      }
       if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
       // ⌘[ goes back up a level (⌘] is Finish Block in the Mac menu).
       if (mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
@@ -2966,12 +3041,12 @@ Marketing and planning - 3
   function planDue(doc, l, i, P, log) {
     if (l.isBreak || !(P.finished || (P.live && i < P.idx))) return null;
     const e = tookOf(log, l.key); if (!e) return null;
-    const a = activeAsk(), asking = a && a.doc.id === doc.id && a.key === l.key;
-    return { html: `${asking ? '<span class="a-tu"><i></i>time\'s up</span>' : `<button class="a-ask" data-act="askAgain" data-key="${esc(l.key)}" data-docid="${doc.id}" title="Is it done?">done?</button><span class="a-tu"><i></i></span>`}<span class="a-d">${fmtDur(e.mins)}</span>`, cls: 'due' };
+    const open = askOpenOn(doc, l.key);
+    return { html: `${askPill(doc, l)}<span class="a-d a-due">${fmtDur(e.mins)}</span>`, cls: 'due' + (open ? ' asking' : ''), band: open ? 'ask' : '' };
   }
   // A project step that's complete: checked off (unused pomodoros dashed, "1 under" in mint), or at its estimate and asking.
   function projDoneTail(doc, l, d) {
-    if (!l.done) return `<button class="a-ask" data-act="askAgain" data-key="${esc(l.key)}" data-docid="${doc.id}" title="That was the last pomodoro you planned. Is it done?">done?</button><span class="a-d a-due">${d}/${l.count}</span>`;
+    if (!l.done) return `${askPill(doc, l)}<span class="a-d a-due">${d}/${l.count}</span>`;
     const under = Math.max(0, l.count - d);
     return `${under ? `<span class="a-early" title="Finished under the estimate">${under} under</span>` : '<span class="a-slot"></span>'}<span class="a-d a-ok">${d}/${l.count} ✓</span>`;
   }
@@ -3047,8 +3122,9 @@ Marketing and planning - 3
         ? `<button class="a-live" data-act="openFocus" title="Open timer"><span data-live="clock"></span></button>`
         : complete ? projDoneTail(doc, l, d)
         : `<button class="a-play" data-start="${esc(l.key)}" data-docid="${doc.id}" title="Start a pomodoro on this" aria-label="Start ${esc(l.title)}">${ICON.playS}</button><span class="a-d">${d}/${l.count}</span>`;
-      const cls = (working ? 'now' : complete ? 'done' : '') + (nx && nx.line === l.line ? ' next' : '');
-      out[l.line] = { html: `${!complete && !working && l.count > 4 ? splitBtn(doc, l) : ''}<span class="a-dots">${dots}</span>${tail}`, cls, band: working ? 'now' : '' };
+      const asking = complete && !l.done && askOpenOn(doc, l.key);
+      const cls = (working ? 'now' : complete ? (l.done ? 'done' : 'due') : '') + (asking ? ' asking' : '') + (nx && nx.line === l.line ? ' next' : '');
+      out[l.line] = { html: `${!complete && !working && l.count > 4 ? splitBtn(doc, l) : ''}<span class="a-dots">${dots}</span>${tail}`, cls, band: working ? 'now' : asking ? 'ask' : '' };
     });
     return out;
   }
@@ -3529,18 +3605,21 @@ Marketing and planning - 3
   }
   // Bring the running line into view: on its page, outside a zoom that hides it, its folded parents open.
   // `caret` also puts the caret at the end of it (launch, ⌘T), so typing carries on right there.
+  // Make a page's line visible in the main window: its page, out of a zoom that hides it, its parents unfolded.
+  function showLine(doc, f) {
+    if (tagView || S.current !== doc.id) { tagView = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
+    if (f < 0) return;
+    const L = parseLines(doc.text, doc.kind), rg = doc.zoom ? scopeRange(L, doc.zoom) : null;
+    if (doc.zoom && !(rg && f >= rg[2] && f <= rg[1])) setZoom(doc, null);
+    let open = false;
+    for (let a = L[f].parent; a >= 0; a = L[a].parent) if (doc.folded && doc.folded[L[a].key]) { delete doc.folded[L[a].key]; open = true; }
+    if (open) viewChanged(doc);
+  }
   function revealRun(caret) {
     const r = S.run; if (IS_POP || !r) return;
     const doc = docById(r.docId); if (!doc) return;
-    if (tagView || S.current !== doc.id) { tagView = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
     const f = runTaskLine(r, doc);
-    if (f >= 0) {
-      const L = parseLines(doc.text, doc.kind), rg = doc.zoom ? scopeRange(L, doc.zoom) : null;
-      if (doc.zoom && !(rg && f >= rg[2] && f <= rg[1])) setZoom(doc, null);
-      let open = false;
-      for (let a = L[f].parent; a >= 0; a = L[a].parent) if (doc.folded && doc.folded[L[a].key]) { delete doc.folded[L[a].key]; open = true; }
-      if (open) viewChanged(doc);
-    }
+    showLine(doc, f);
     renderAll();
     if (caret && f >= 0) homeEd.focusLine(f);
     requestAnimationFrame(() => scrollToRun());
@@ -3549,7 +3628,7 @@ Marketing and planning - 3
   function scrollToRun() {
     const el = $('#ledger [data-act="openFocus"]'); if (!el) return;
     const b = el.getBoundingClientRect(), dock = $('#dock').getBoundingClientRect().height;
-    if (b.top < 70 || b.bottom > innerHeight - dock - 12) el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+    if (b.top < 120 || b.bottom > innerHeight - dock - 12) el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
   }
   // A calm "it's started" when a block begins (the old timer's ring jump): the running line's band and the dock
   // breathe out once, and the line comes into view unless you're typing somewhere on the page.
@@ -3655,7 +3734,8 @@ Marketing and planning - 3
     if (c === 'toggle') return S.run && S.run.phase === 'ready' ? readyPrimary() : cmd('toggle');
     if (c === 'end') return endRun();
     if (c === 'focusMode') return toggleFocusMode();
-    if (c === 'show') return IS_POP ? native({ type: 'openApp', focus: true }) : revealRun(true);
+    // With a question open on a line, ⌘T goes to it (focused, so Y / + / Esc answer); otherwise to the running line.
+    if (c === 'show') return IS_POP ? native({ type: 'openApp', focus: true }) : revealAsk() || revealRun(true);
     if (c === 'sidebar') return toggleSide();
     cmd(c);
   }
@@ -3745,11 +3825,14 @@ Marketing and planning - 3
       </div>`;
   }
 
+  const askInline = (a) => !IS_POP && !tagView && S.current === a.doc.id && homeEd.view && !homeEd.view.empty && homeEd.view.vis.includes(a.line.line);
   // Notes that ride on top of the card: the time's-up question, and (roll on) what just happened with a way back.
   function notesHTML(where) {
     const pop = where === 'pop', r = S.run, a = activeAsk(); let out = '';
     const btn = (act, label, cls = 'rn-btn') => `<button class="${cls}" data-act="${act}">${label}</button>`;
-    if (a) {
+    // In the main window the question is asked on its line when that line is on the page you're looking at
+    // (askPill); the dock only carries it when the line is somewhere else.
+    if (a && !(where === 'dock' && askInline(a))) {
       const t = `<b>${esc(a.line.title)}</b>`;
       if (a.kind === 'project') {
         out += `<div class="run-note ask"><span class="rn-msg">That was the last of the <b>${a.line.count}</b> you planned for ${t}. Is it done?</span><span class="rn-act">${btn('askDone', '✓ Done', 'rn-chip')}${btn('askOneMore', pop ? 'One more' : 'One more pomodoro')}${btn('askLater', 'Later')}</span></div>`;
@@ -3860,10 +3943,29 @@ Marketing and planning - 3
     renderPickers();
   }
   // Tell the native popover how tall to be, whenever the content changes size.
-  if (IS_POP && window.ResizeObserver) new ResizeObserver(() => {
-    const h = Math.ceil($('#pop').getBoundingClientRect().height);
+  // The panel fits the screen: its header, timer, dock and footer always show, and only the page scrolls (in .p-edit).
+  // So it asks for its natural height (as if the page didn't scroll); the shell caps that at the screen's height.
+  function popSize() {
+    const pop = $('#pop'), ed = pop.querySelector('.p-edit');
+    // #pop fills the window, so measure down to the footer's bottom (plus padding), with the page at its full height.
+    const foot = pop.lastElementChild.getBoundingClientRect().bottom - pop.getBoundingClientRect().top;
+    const h = Math.ceil(foot + parseFloat(getComputedStyle(pop).paddingBottom) + ed.scrollHeight - ed.clientHeight);
     if (Math.abs(h - lastPopH) > 1) { lastPopH = h; native({ type: 'size', h }); }
-  }).observe($('#pop'));
+    popFade();
+  }
+  // When the page scrolls, its edges fade where there's more above or below.
+  function popFade() {
+    const ed = $('#pop .p-edit'), over = ed.scrollHeight - ed.clientHeight > 2;
+    ed.style.setProperty('--ed-h', ed.scrollHeight + 'px');
+    ed.classList.toggle('scrolls', over);
+    ed.classList.toggle('down', over && ed.scrollTop > 2);
+    ed.classList.toggle('end', over && ed.scrollTop >= ed.scrollHeight - ed.clientHeight - 2);
+  }
+  if (IS_POP && window.ResizeObserver) {
+    const ro = new ResizeObserver(popSize);
+    [...$('#pop').children, $('#popEditor')].forEach((el) => ro.observe(el));
+    $('#pop .p-edit').addEventListener('scroll', popFade, { passive: true });
+  }
   function popNowHTML() {
     const r = S.run, notes = notesHTML('pop'); if (!r) return notes;
     const doc = docById(r.docId);
@@ -3905,6 +4007,7 @@ Marketing and planning - 3
   function applyTheme() {
     const t = S.settings.theme || 'dark', on = t === 'system' ? (darkMQ.matches ? 'dark' : 'light') : t;
     if (document.documentElement.dataset.theme !== on) document.documentElement.dataset.theme = on;
+    document.body.classList.toggle('pop-solid', S.settings.popStyle === 'solid');
     if (sentTheme !== t) { sentTheme = t; native({ type: 'theme', theme: t }); }
   }
   (darkMQ.addEventListener ? darkMQ.addEventListener('change', applyTheme) : darkMQ.addListener(applyTheme));
@@ -3942,15 +4045,17 @@ Marketing and planning - 3
   // ───────────────────────── Pickers & settings ─────────────────────────
   // The menu bar panel's own two rows, and Settings' pickers while Settings is open (nowhere else: they're
   // rebuilt on every change, and the font samples would load every font).
+  const popStyles = (sm) => [['glass', 'Glass'], ['solid', 'Solid']].map(([id, name]) => `<button class="amb ${sm ? 'sm' : ''}" data-pop-style="${id}" aria-pressed="${(S.settings.popStyle || 'glass') === id}" type="button">${name}</button>`).join('');
   function renderPickers() {
     const s = S.settings;
     const bar = BAR_STYLES.map((b) => `<button class="bp" data-bar="${b.id}" aria-pressed="${s.barStyle === b.id}" type="button"><span class="bp-prev">${b.prev}</span><span class="bp-name">${b.name}</span></button>`).join('');
     const ambs = (sm) => AMBS.map((a) => `<button class="amb ${sm ? 'sm' : ''}" data-amb="${a.id}" aria-pressed="${s.ambience === a.id}" type="button">${a.name}</button>`).join('');
-    if (IS_POP) { setHTML('#pBar', bar); setHTML('#pAmb', ambs(true)); $('#pBarTitle').checked = !!s.barTitle; }
+    if (IS_POP) { setHTML('#pBar', bar); setHTML('#pAmb', ambs(true)); setHTML('#pStyle', popStyles(true)); $('#pBarTitle').checked = !!s.barTitle; }
     if (!$('#settings').open) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
     setHTML('#setFocusStart', [['last', 'As last time'], ['on', 'Always'], ['off', 'Never']].map(([id, name]) => `<button class="amb" data-focus-start="${id}" aria-pressed="${(s.focusStart || 'last') === id}" type="button">${name}</button>`).join(''));
+    setHTML('#setPopStyle', popStyles());
     setHTML('#setTheme', THEMES.map((x) => `<button class="amb" data-theme-pick="${x.id}" aria-pressed="${(s.theme || 'dark') === x.id}" type="button">${x.name}</button>`).join(''));
     setHTML('#setSpacing', SPACINGS.map((x) => `<button class="amb" data-spacing="${x.id}" aria-pressed="${(s.edSpacing || 'regular') === x.id}" type="button">${x.name}</button>`).join(''));
     const tr = $('#sTrack'); if (document.activeElement !== tr) tr.value = +s.edTrack || 0;
@@ -4107,6 +4212,7 @@ Marketing and planning - 3
       if (i >= n) { const p = document.querySelector(`.dot[data-docid="${d.id}"][data-key="${CSS.escape(k)}"][data-i="${i}"]`); if (p) p.classList.add('pop'); }
       return;
     }
+    if ((el = t.closest('[data-aq]'))) { answerLine(el.dataset.docid, el.dataset.key, el.dataset.aq); return; }
     if ((el = t.closest('.dot-add'))) { bumpEstimate(el.dataset.docid, el.dataset.key); return; }
     if ((el = t.closest('[data-split]'))) { splitTask(el.dataset.docid, +el.dataset.split, el.closest('.ledger'), !!el.dataset.end); return; }
     if ((el = t.closest('[data-start]'))) { startPomodoro(el.dataset.docid, el.dataset.start, el); return; }
@@ -4116,6 +4222,7 @@ Marketing and planning - 3
     if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
     if ((el = t.closest('[data-caret]'))) { setSetting('caret', el.dataset.caret); return; }
     if ((el = t.closest('[data-focus-start]'))) { setSetting('focusStart', el.dataset.focusStart); return; }
+    if ((el = t.closest('[data-pop-style]'))) { setSetting('popStyle', el.dataset.popStyle); return; }
     if ((el = t.closest('[data-theme-pick]'))) { setSetting('theme', el.dataset.themePick); return; }
     if ((el = t.closest('[data-spacing]'))) { setSetting('edSpacing', el.dataset.spacing); return; }
     if ((el = t.closest('[data-early]'))) { setSetting('earlyFinish', el.dataset.early); return; }
@@ -4141,6 +4248,14 @@ Marketing and planning - 3
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
     if ($('#settings').open) return;
+    // The question on a line, focused (⌘T): Y done, + not yet, Esc later, ←/→ between its answers.
+    const q = t.closest && t.closest('.aq');
+    if (q && !mod && !e.altKey) {
+      const k = e.key.toLowerCase(), bs = [...q.querySelectorAll('.aq-b')], i = bs.indexOf(t);
+      const act = k === 'y' || k === 'd' ? 'done' : k === '+' || k === '=' || k === 'm' ? 'more' : k === 'escape' || k === 'l' ? 'later' : null;
+      if (act) { e.preventDefault(); return pillKey(q, act); }
+      if (k === 'arrowleft' || k === 'arrowright' || k === 'tab') { e.preventDefault(); const n = bs[(i + (k === 'arrowleft' || e.shiftKey ? -1 : 1) + bs.length) % bs.length]; if (n) n.focus(); return; }
+    }
     // ⌘[ goes back up a level, from anywhere (the editor handles it itself while you type).
     if (mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     const tk = timerKey(e);

@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var warnOn = true
     var barStyle = "clock"
     var barTitle = false
+    // The menu bar panel: "glass" (macOS vibrancy) or "solid". popWant is the height its content asks for.
+    var popStyle = "glass"
+    var popWant: CGFloat = 560
 
     // Updates (see the Updates extension at the bottom)
     var autoCheck = true
@@ -386,10 +389,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if popover.isShown { popover.performClose(nil); return }
         guard let b = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
+        fitPopover(screen: b.window?.screen)
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        applyPopStyle()
         popover.contentViewController?.view.window?.makeKey()
         popWeb.window?.makeFirstResponder(popWeb)
         send("popShown", to: popWeb)
+    }
+    // The panel is as tall as its content, up to the screen under the menu bar (less a margin for the arrow and
+    // the Dock); past that the page scrolls inside it, so its footer (Settings, Quit) always shows.
+    func fitPopover(screen: NSScreen? = nil) {
+        guard let popover else { return }
+        let sc = screen ?? statusItem.button?.window?.screen ?? NSScreen.main
+        let cap = max(320, (sc?.visibleFrame.height ?? 800) - 24)
+        let H = min(max(popWant, 160), cap)
+        if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
+    }
+    // Solid: the popover's own backdrop (including its arrow) becomes opaque, matching the page painted over it.
+    // Glass: macOS's usual popover material. The effect views belong to the popover's frame, found once it's shown.
+    var popMaterials: [ObjectIdentifier: (NSVisualEffectView.Material, NSVisualEffectView.State)] = [:]
+    func applyPopStyle() {
+        guard let frame = popWeb?.window?.contentView?.superview else { return }
+        let solid = popStyle == "solid"
+        var views: [NSVisualEffectView] = [], stack: [NSView] = [frame]
+        while let v = stack.popLast() { if let e = v as? NSVisualEffectView { views.append(e) }; if v !== popWeb { stack += v.subviews } }
+        for e in views {
+            let id = ObjectIdentifier(e)
+            if popMaterials[id] == nil { popMaterials[id] = (e.material, e.state) }
+            let was = popMaterials[id]!
+            // Inactive, a material draws its flat, opaque fill instead of blurring what's behind the window.
+            e.material = solid ? .windowBackground : was.0
+            e.state = solid ? .inactive : was.1
+        }
     }
     @objc func menuToggle() { send("toggle") }
     @objc func menuSkip() { send("skip") }
@@ -529,10 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case "focusMode":
             if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
         case "size":
-            if let h = body["h"] as? Double {
-                let H = CGFloat(min(max(h, 160), 700))
-                if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
-            }
+            if let h = body["h"] as? Double { popWant = CGFloat(h); fitPopover() }
         case "ready":
             if traceOn, let t = body["t"] as? [String: Any] { trace("ready  page: " + t.keys.sorted().map { "\($0)=\(t[$0]!)" }.joined(separator: " ")) }
             if message.webView === webView { finishLaunch() }
@@ -564,6 +592,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             barStyle = s["barStyle"] as? String ?? "clock"
             barTitle = s["barTitle"] as? Bool ?? false
             autoCheck = s["autoUpdate"] as? Bool ?? true
+            let ps = s["popStyle"] as? String ?? "glass"
+            if ps != popStyle { popStyle = ps; applyPopStyle() }
         }
         let raw = body["timeline"] as? [[String: Any]] ?? []
         timeline = raw.compactMap { d in

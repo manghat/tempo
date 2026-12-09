@@ -192,8 +192,23 @@ kbd {
 .top {
   display: flex; align-items: center; gap: 4px;
   padding: 12px var(--pad) 14px; max-width: 1560px; margin: 0 auto;
+  /* Pinned: the brand, the sidebar button, search and settings stay put while the page scrolls under them.
+     Painted like the page (its colour and the same fixed glow), so it reads as the page, not a bar. */
+  position: sticky; top: 0; z-index: 8; box-sizing: border-box; height: var(--top-h);
+  background-color: var(--bg); background-attachment: fixed;
+  background-image:
+    radial-gradient(60vw 40vh at 15% -10%, color-mix(in srgb, var(--focus-a) 7%, transparent), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 0%, color-mix(in srgb, var(--focus-b) 4.5%, transparent), transparent 70%);
 }
-.brand { margin-right: auto; margin-left: 6px; display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--round); letter-spacing: -0.02em; }
+/* A soft edge where the page slides under the bar. */
+.top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; pointer-events: none; background: linear-gradient(var(--bg), transparent); }
+:root { --top-h: 60px; }
+html { scroll-padding-top: calc(var(--top-h) + 12px); }
+/* Brand, then the sidebar toggle at the sidebar's right edge (in line with its + buttons). */
+.top-start { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 236px; margin-right: auto; transition: width .2s var(--ease); }
+body.side-hidden .top-start { width: auto; }
+@media (max-width: 780px) { .top-start { width: auto; } }
+.brand { margin-left: 6px; display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--round); letter-spacing: -0.02em; }
 .top-end { display: flex; align-items: center; gap: 10px; min-width: 0; }
 /* Browser only: where the pages live, and the way to the Mac app. */
 .trial { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); min-width: 0; }
@@ -217,7 +232,13 @@ kbd {
 }
 
 /* ───────────────────────── Sidebar ───────────────────────── */
-.side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.side { position: sticky; top: var(--top-h); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The sidebar holds still while the page scrolls: it's never taller than the window, and if its list is longer
+   it scrolls on its own (no scrollbar, and the page doesn't move with it). */
+@media (min-width: 781px) {
+  .side { max-height: calc(100vh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 12px; box-sizing: border-box; }
+  .side::-webkit-scrollbar { display: none; }
+}
 .side-label {
   display: flex; justify-content: space-between; align-items: center;
   font: 650 10.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
@@ -258,7 +279,7 @@ kbd {
 .side-update:hover { background: color-mix(in srgb, var(--focus-b) 12%, transparent); color: var(--text); }
 
 /* The sidebar folds into a rail of page rings (⌘\): the page gets the width, the rings keep where you are. */
-.side-btn { margin-left: -8px; }
+.side-btn { margin-right: 0; }
 .side-btn .sb-fill { transition: opacity .2s; }
 .side-btn[aria-expanded="false"] .sb-fill { opacity: 0; }
 .shell { transition: grid-template-columns .2s var(--ease); }
@@ -334,9 +355,20 @@ kbd {
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
 
 /* ───────────────────────── Menu bar popover ───────────────────────── */
-body.v-pop { background: transparent; overflow: hidden auto; }
-body.v-pop.browser { background: var(--pop-bg); width: 360px; border-right: 1px solid var(--line); min-height: 100vh; }
-#pop { padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 10px; }
+body.v-pop { background: transparent; overflow: hidden; }
+body.v-pop.browser { background: var(--pop-bg); width: 360px; border-right: 1px solid var(--line); }
+/* Solid (Settings → Menu bar panel): opaque, the same warm paper as the window instead of macOS glass. */
+body.v-pop.pop-solid { background: var(--pop-bg); }
+/* The panel fits its window (the shell sizes it to the content, capped at the screen): header, timer, dock and
+   footer always show, and only the page scrolls. Settings and Quit are never below the fold. */
+#pop { box-sizing: border-box; height: 100vh; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 10px; }
+#pop > * { flex: none; }
+#pop > .p-edit { flex: 0 1000 auto; min-height: min(150px, var(--ed-h, 150px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#pop > .p-edit.scrolls { -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
+#pop > .p-edit.scrolls.down { -webkit-mask-image: linear-gradient(transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+#pop > .p-edit.scrolls.end { -webkit-mask-image: linear-gradient(transparent, #000 22px); mask-image: linear-gradient(transparent, #000 22px); }
+.p-fbtn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 7px; font: 500 11.5px/1 var(--sans); color: var(--muted); transition: background .15s, color .15s; }
+.p-fbtn:hover { color: var(--text); background: rgb(var(--ink) / .07); }
 .p-top { display: flex; align-items: center; gap: 6px; }
 .p-targets { display: flex; gap: 5px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 88%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
 .p-targets::-webkit-scrollbar { display: none; }
@@ -499,7 +531,7 @@ dialog::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(6px);
 /* ───────────────────────── Extras ───────────────────────── */
 @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 .shake { animation: shake .4s; }
-.p-hint .links { display: flex; gap: 12px; }
+.p-hint .links { display: flex; gap: 2px; margin-right: -6px; }
 .mr-prog.zero { stroke-opacity: 0; }
 .side-item.live .mr-prog { stroke: var(--focus-b); }
 .side-add .lbl { display: none; }
@@ -985,7 +1017,7 @@ body.ed-mono .lg-mirror .hl-comment { font-style: italic; }
 
 /* Search: the bar above the page (⌘F), the words it found, and the every-page list */
 .find { display: none; }
-.find.on { display: flex; align-items: center; gap: 6px; position: sticky; top: 10px; z-index: 6; margin: -6px 0 16px; height: 44px; padding: 0 6px 0 14px;
+.find.on { display: flex; align-items: center; gap: 6px; position: sticky; top: calc(var(--top-h) + 4px); z-index: 6; margin: -6px 0 16px; height: 44px; padding: 0 6px 0 14px;
   border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
   border: 1px solid var(--line-hi); box-shadow: 0 1px 0 var(--hilite) inset, 0 14px 34px -22px rgb(var(--shadow) / calc(.9 * var(--shadow-k)));
   transition: border-color .2s, box-shadow .2s; animation: findIn .2s var(--ease); }
@@ -1107,11 +1139,51 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
 
 /* In the answer column: early is mint (information, like gold "over"); time's up is an amber ring. */
 .a-early { color: var(--break-ink); font-weight: 600; white-space: nowrap; }
-.a-tu { display: inline-flex; align-items: center; gap: 6px; color: var(--over); white-space: nowrap; }
-.a-tu i { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--over); flex: none; }
-.a-ask { padding: 3px 9px; border-radius: 99px; font: 600 12px/1.2 var(--sans); color: var(--over); border: 1px solid color-mix(in srgb, var(--over) 45%, transparent); white-space: nowrap; transition: background .2s; }
-.a-ask:hover { background: color-mix(in srgb, var(--over) 12%, transparent); }
 .a-d.a-due { color: var(--over); }
+
+/* Answering on the line: "done?" at rest; hover, the caret or the timer asking slides its answers out beside it. */
+.aq {
+  display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 2px; border-radius: 99px; color: var(--over);
+  border: 1px solid color-mix(in srgb, var(--over) 40%, transparent); font: 600 12px/1 var(--sans);
+  transition: background .25s var(--ease), border-color .25s var(--ease), box-shadow .25s var(--ease);
+}
+.aq-q { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 6px; border-radius: 99px; color: inherit; font: inherit; white-space: nowrap; }
+.aq-hint, .aq-k { font: 600 9.5px/1 var(--sans); color: color-mix(in srgb, currentColor 70%, transparent); padding: 2px 3px; border-radius: 4px; background: rgb(var(--ink) / .06); }
+.aq-k { display: none; margin-left: 4px; }
+.aq-acts { display: grid; grid-template-columns: 0fr; transition: grid-template-columns .32s var(--spring); }
+.aq-in { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.aq-b {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 99px; white-space: nowrap; font: inherit;
+  opacity: 0; transform: translateX(6px); transition: opacity .2s var(--ease), transform .3s var(--spring), background .15s, color .15s;
+}
+.aq-yes { color: var(--break-ink); background: color-mix(in srgb, var(--break-a) 14%, transparent); }
+.aq-yes:hover, .aq-yes:focus-visible { background: color-mix(in srgb, var(--break-a) 28%, transparent); }
+.aq-more { color: var(--focus-ink); }
+.aq-more:hover, .aq-more:focus-visible { background: color-mix(in srgb, var(--focus-b) 14%, transparent); }
+.aq-later { color: var(--muted); font-weight: 500; }
+.aq-later:hover, .aq-later:focus-visible { color: var(--text); background: rgb(var(--ink) / .07); }
+.aq-b:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 45%, transparent); }
+/* Out: on hover, with the caret on the line, while asked, or focused from the keyboard. */
+.ans-row:hover .aq, .ans-row.caret .aq, .aq.open, .aq:focus-within { background: rgb(var(--raised) / .9); }
+.ans-row:hover .aq-acts, .ans-row.caret .aq-acts, .aq.open .aq-acts, .aq:focus-within .aq-acts { grid-template-columns: 1fr; }
+.ans-row:hover .aq-b, .ans-row.caret .aq-b, .aq.open .aq-b, .aq:focus-within .aq-b { opacity: 1; transform: none; }
+.aq-b:nth-child(2) { transition-delay: 0s, .03s, 0s, 0s; }
+.aq-b:nth-child(3) { transition-delay: 0s, .06s, 0s, 0s; }
+.ans-row:hover .aq-q, .ans-row.caret .aq-q { padding-right: 4px; }
+/* The timer asking: the pill is out and breathes a few times; the line glows amber (band.ask). */
+.aq.open { border-color: color-mix(in srgb, var(--over) 60%, transparent); animation: aqBreathe 2.2s ease-in-out 3; }
+.aq:focus-within { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--over) 14%, transparent); }
+.aq:focus-within .aq-k { display: inline; }
+.aq:focus-within .aq-q { display: none; }
+.aq:focus-within { padding-left: 3px; }
+@keyframes aqBreathe { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--over) 12%, transparent); } }
+.band.ask { background: color-mix(in srgb, var(--over) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--over) 16%, transparent); animation: rise .35s var(--ease); }
+/* While it asks, the row may reach a little past the column into the line (it sits on the band, opaque). */
+.ans-row.asking, .ans-row:has(.aq:focus-within) { overflow: visible; z-index: 3; }
+.ans-row.asking .aq, .aq:focus-within { background: rgb(var(--raised)); }
+/* A due step's dots are all filled (its count says the same), so they give way while the answers are out. */
+.ans-row:hover:has(.aq) .a-dots, .ans-row.caret:has(.aq) .a-dots, .ans-row:has(.aq.open, .aq:focus-within) .a-dots { display: none; }
+@media (prefers-reduced-motion: reduce) { .aq, .aq-acts, .aq-b { transition: none; animation: none; } .aq.open { animation: none; } }
 .dot.under { background: none; border-style: dashed; border-color: color-mix(in srgb, var(--break-a) 60%, transparent); box-shadow: none; }
 
 /* Notes that ride on top of the run card. */
@@ -1169,3 +1241,11 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
   .dock-run.won .primary.small kbd { display: none; }
   .dr-sub { display: none; }
 }
+/* The menu bar panel is narrow: with the answers out, the "done?" label steps aside so the pill stays off the text. */
+.v-pop .ans-row:hover .aq-q, .v-pop .ans-row.caret .aq-q, .v-pop .aq.open .aq-q { display: none; }
+.v-pop .ans-row:hover .aq, .v-pop .ans-row.caret .aq, .v-pop .aq.open { padding-left: 3px; }
+/* The settings drawer scrolls within itself on short screens, so the page keeps its room and Settings stays in view. */
+#pop > .p-foot { flex: 0 1 auto; min-height: 0; }
+#pop .p-more summary { position: sticky; top: 0; z-index: 1; background: inherit; }
+#pop .p-more { flex: 0 1 auto; min-height: 17px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#pop .p-hint { flex: none; }
