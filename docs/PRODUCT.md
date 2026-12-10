@@ -169,6 +169,19 @@ The owner: "We should also add a search for the app … think about the differen
 - Entry points: ⌘F, Edit → Find (Find…, Search Every Page…, Find Next, Find Previous), the magnifier in the window's top bar, and a line in the `?` guide. ⇧⌘F stays Focus mode (decided earlier), which is why every-page is ⌘F twice or ⌥⌘F rather than the usual ⇧⌘F.
 - Search is view state for the session, never saved, and never changes the text. It is in the main window only; the menu bar panel has no search (it's for glancing and quick edits).
 
+## Hide done (built, Dec 2026)
+The owner: "One feature we should adopt from Dynalist is the show/hide completed feature."
+- **⇧⌘H**, the **View menu** (the sliders at the top right of the window), View → Hide Done in the Mac menu bar (ticked while on), or Settings → Page → *Hide done lines*. Off by default. One switch for every page and both windows (saved in settings as `hideDone`), like Dynalist's, because "I only want to see what's left" is a mood, not a property of one page. ⌘H was taken by Hide Tempo.
+- **What leaves:** what the page shows as done: a checked line (and everything under it), and a branch with nothing left open. A project parent with spare pomodoros isn't done, so it stays, and its bullet shows that its lines are hidden. A step at its estimate but unchecked (`done?`) stays too.
+- **It never feels like losing work.** Under the page, *5 done, hidden · Show* says how many and gets them back. A page where everything is done shows everything rather than an empty page. A line you check off stays for a moment (its ✓, and a win's flash and sparks, are seen), then goes; if you're mid-word on it, it waits until you pause. A done line you jump to (a tag, a link, a backlink) stays shown.
+- Hidden lines behave like folded ones: they ride with the visible line above, so typing, Enter and deleting around them never lose them (a new line typed after a line goes after its hidden done lines). Enter on a parent whose steps are all hidden makes a new step. Search ignores it, as it ignores folds (done lines are worth finding). Totals, the dock and `?` answers don't change: it's only what you see.
+
+## The View menu and a Settings page (built, Dec 2026)
+The owner: the sliders button at the top right should hold the hide-done switch, "and this can be the place where any future controls related to the page in view can come"; Settings should be "its own page", with its button "fixed to the sidebar".
+- **View menu** (the sliders, top right): switches for how the page in front of you is shown, each with its key: *Hide done lines* (⇧⌘H, says how many are hidden on this page) and *Focus mode* (⇧⌘F). The button is lit while any of them is on. Esc or a click elsewhere closes it; ↑↓ move between items. It's for view state only, never what the page says. New page-view controls go here (`VIEW_ITEMS` in `web/app.js`).
+- **Settings is a page** in the main window, not a dialog: it takes the page's place (like a tag view), the sidebar stays. ⌘, (again to go back), Done, Esc, or picking anything in the sidebar returns to your page. The *Page* group (Hide done) comes first.
+- **The Settings button sits at the foot of the sidebar**, pinned however long the list of pages and tags gets; with the sidebar folded into its rail it's a gear at the bottom. The menu bar panel's Settings button opens the window on this page.
+
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
 - Sounds were designed in code; the owner hasn't given feedback on them yet.

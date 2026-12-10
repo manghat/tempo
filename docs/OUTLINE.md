@@ -134,7 +134,7 @@ The dock (`1 / 8 pomodoros`, `3h 20m · 3 blocks`), the sidebar subtitle (`1 of 
 | **⌘⇧↵** | Check off / uncheck. |
 | **⌘Z / ⌘⇧Z** | Undo / redo: a run of typing is one step, each structural edit its own. |
 
-Folding and zoom are view state, not plan data (`doc.folded`, `doc.zoom`), so they persist per page but never touch the text. Every editor of a page (main window, menu bar panel) shares them. Edits made while folded or zoomed are mapped back onto the full text: hidden lines always stay attached to the line they were under, and never get deleted by typing over their parent.
+Folding and zoom are view state, not plan data (`doc.folded`, `doc.zoom`), so they persist per page but never touch the text. Every editor of a page (main window, menu bar panel) shares them. Edits made while folded or zoomed are mapped back onto the full text: hidden lines always stay attached to the line they were under, and never get deleted by typing over their parent. Hide done (⇧⌘H, `settings.hideDone`; docs/PRODUCT.md "Hide done") leaves done lines out of the view the same way (`projectView`'s `hide`), with the same guarantee.
 
 ## The psychology
 

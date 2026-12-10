@@ -100,6 +100,23 @@
     await check('Typing on a folded parent keeps its hidden children', 'project', 'Launch|\n  Copy - 2\nOther - 1', ['type:!'], 'Launch!|\n  Copy - 2\nOther - 1', { doc: { folded: { launch: true } } });
     await check('Backspace joining onto a folded parent keeps its children under it', 'project', 'Launch\n  Copy - 2\n|now', ['Backspace'], 'Launch|now\n  Copy - 2', { doc: { folded: { launch: true } } });
     await check('Editing a zoomed branch keeps the page around it', 'project', 'Before - 1\nLaunch\n  Co|py - 2\nAfter - 1', ['type:x'], 'Before - 1\nLaunch\n  Cox|py - 2\nAfter - 1', { doc: { zoom: 'launch' } });
+    // ─── Hide done (⇧⌘H): done lines leave the view like a fold, and editing around them never loses them ───
+    S.settings.hideDone = true;
+    const shownLines = (n, extra) => (d, ed) => (ed.view.vis.length !== n ? `view shows ${ed.view.vis.length} lines, want ${n}` : extra ? extra(d, ed) : '');
+    await check('Hide done leaves checked lines out of the view', 'project', 'A - 1|\n✓ B - 1\n  note\nC - 1', [], 'A - 1|\n✓ B - 1\n  note\nC - 1', { also: shownLines(2, (d, ed) => {
+      const bar = ed.ta.closest('.ledger').nextElementSibling; return bar && bar.classList.contains('on') && /1 done/.test(bar.textContent) ? '' : 'no "1 done, hidden" under the page';
+    }) });
+    await check('Typing on the line above a hidden done line keeps it', 'project', 'A - 1|\n✓ B - 1\nC - 1', ['type:x'], 'A - 1x|\n✓ B - 1\nC - 1', { also: shownLines(2) });
+    await check('Enter above a hidden done line puts the new line after it (it rides with the line above, as a fold does)', 'project', 'A - 1|\n✓ B - 1\nC - 1', ['Enter', 'type:n'], 'A - 1\n✓ B - 1\nn|\nC - 1', { also: shownLines(3) });
+    await check('Enter on a parent whose steps are all done and hidden makes a step', 'project', 'Launch - 3|\n  ✓ Copy - 1\nOther - 1', ['Enter', 'type:n'], 'Launch - 3\n  ✓ Copy - 1\n  n|\nOther - 1');
+    await check('A done first line in a zoom stays put when you type', 'project', 'Launch\n  ✓ a - 1\n  b| - 1\nAfter - 1', ['type:x'], 'Launch\n  ✓ a - 1\n  bx| - 1\nAfter - 1', { doc: { zoom: 'launch' }, also: shownLines(1) });
+    await check('A page where everything is done shows everything', 'project', '✓ A - 1|\n✓ B - 1', [], '✓ A - 1|\n✓ B - 1', { also: shownLines(2) });
+    await check('A line just checked off stays for a moment, then goes', 'project', 'A - 1\nB| - 1\nC - 1', ['⌘⇧Enter', async (ed) => {
+      if (ed.view.vis.length !== 3) throw new Error('hidden straight away');
+      await new Promise((r) => W.setTimeout(r, 2100)); await tick();
+      if (ed.view.vis.length !== 2) throw new Error('still shown after the moment');
+    }], 'A - 1\n✓ B - 1\nC - 1');
+    S.settings.hideDone = false;
     // ─── Clipboard ───
     await check('Copy gives the page’s two-space indentation', 'project', '^A\n  b\n    c|', [async (ed) => {
       const dt = new W.DataTransfer(), ev = new W.ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true });

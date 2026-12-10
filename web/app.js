@@ -44,6 +44,8 @@ Marketing and planning - 3
     popStyle: 'glass',
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
+    // Hide done (⇧⌘H): done lines leave the page, as Dynalist hides checked items. View state, every page.
+    hideDone: false,
     // Focus mode when a run starts (Settings → Timer): 'last' keeps whatever ⇧⌘F last set, 'on' always, 'off' never.
     focusStart: 'last',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
@@ -376,7 +378,10 @@ Marketing and planning - 3
   // `vis[k]` is the page line shown on view line k; hidden lines ride along with the visible line above them.
   // `only` (a set of page lines, from a search) shows just those lines, folds ignored, as Dynalist does; when none of
   // them is in the zoomed branch the view is the usual one. Hidden lines still ride with the visible line above.
-  function projectView(doc, only) {
+  // `hide` (page lines, from hideDoneLines) leaves those lines out with everything under them, the way a fold does:
+  // they ride with the visible line above, so typing never deletes them. A search's `only` wins over it, and a view
+  // that would be left empty shows everything instead (there's never an empty page to type into).
+  function projectView(doc, only, hide) {
     const raws = doc.text.split('\n'), L = parseLines(doc.text, doc.kind), folded = doc.folded || {};
     let from = 0, to = raws.length - 1, base = 0, root = -1;
     if (doc.zoom) {
@@ -393,8 +398,17 @@ Marketing and planning - 3
       // Lines above the first one shown stay where they are (mapEdit keeps everything before `from` untouched).
       if (vis.length) from = vis[0]; else only = null;
     }
-    if (!only) for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
-    return { root, base, from, to, vis, only: !!only, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
+    let hidden = 0;
+    if (!only && hide && hide.size) {
+      for (let i = from; i <= to; i++) {
+        if (hide.has(i)) { for (let j = i; j <= L[i].end; j++) if (L[j].type === 'task' || L[j].type === 'group') hidden++; i = L[i].end; continue; }
+        vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end;
+      }
+      if (!vis.length || vis.every((i) => L[i].type === 'blank')) { vis = []; hidden = 0; }
+      else from = vis[0];
+    }
+    if (!only && !vis.length) for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
+    return { root, base, from, to, vis, only: !!only, hidden, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
   }
   // Map an edit of the view back onto the full page. Unchanged lines keep their hidden children;
   // lines that were replaced hand theirs to the last new line, so typing never deletes what's folded away.
@@ -585,14 +599,14 @@ Marketing and planning - 3
 
   function select(id) {
     if (!docById(id)) return;
-    tagView = null; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
+    tagView = null; settingsOn = false; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
     // Searching this page follows you to the next one; the every-page list steps aside for the page you picked.
     if (find && find.all) find = null; else if (find && id !== S.current) { find.cur = -1; find.from = null; }
     S.current = id; save(); renderAll();
   }
   function newDoc(kind) {
     const d = blankDoc(kind);
-    S.docs.push(d); S.current = d.id; save();
+    S.docs.push(d); S.current = d.id; settingsOn = false; save();
     renderAll();
     setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
   }
@@ -670,6 +684,7 @@ Marketing and planning - 3
   // A searched page ignores folds, so stepping through matches (zoomOnly) leaves them as they are.
   function unhide(d, f, zoomOnly) {
     const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return false;
+    if (!zoomOnly) keepDone(d, f);
     const rg = scopeRange(L, d.zoom);
     if (d.zoom && !(rg && f > rg[2] && f <= rg[1])) setZoom(d, null);
     let open = false;
@@ -735,7 +750,7 @@ Marketing and planning - 3
   let tagFilter = null; // { docId, tag }: view state for this session, like a search
   let tagView = null; // the tag open in the main window's tag list
   function filterPage(d, tag) { tagFilter = tag ? { docId: d.id, tag } : null; editors.forEach((e) => { if (e.docId === d.id) e.layout(); }); renderAll(); }
-  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; find = null; renderAll(); $('#doc').scrollTop = 0; }
+  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; find = null; settingsOn = false; renderAll(); $('#doc').scrollTop = 0; }
   // The lines elsewhere that link to this page (or into it).
   function backlinks(d) {
     const out = [];
@@ -807,6 +822,48 @@ Marketing and planning - 3
     hits.forEach((l) => { only.add(l.line); for (let a = l.parent; a >= 0 && !only.has(a); a = L[a].parent) only.add(a); });
     return only;
   }
+  // Hide done (⇧⌘H, View → Hide Done; docs/PRODUCT.md "Hide done"), as Dynalist hides checked items: the page lines to
+  // leave out, each with everything under it. Done means what the page shows as done: checked (or under a checked
+  // line), or a branch with nothing left open. A line that has just become done stays for DONE_GRACE first, so its
+  // check (and a win's flash) is seen; the editor settles it away after. A line you jumped to stays (doneShown).
+  const DONE_GRACE = 1800, doneSeen = new Map(), doneShown = new Map();
+  function hideDoneLines(d) {
+    if (!S.settings.hideDone) return null;
+    const L = parseLines(d.text, d.kind), branches = doneBranches(d), now = Date.now(), keep = doneShown.get(d.id);
+    let seen = doneSeen.get(d.id); const first = !seen;
+    if (first) doneSeen.set(d.id, (seen = new Map()));
+    const done = new Set(L.filter((l) => l.type !== 'blank' && (l.done || branches.has(l.key))).map((l) => l.key));
+    for (const k of seen.keys()) if (!done.has(k)) seen.delete(k);
+    const hide = new Set(); let wait = 0;
+    L.forEach((l) => {
+      if (!done.has(l.key)) return;
+      if (!seen.has(l.key)) seen.set(l.key, first ? 0 : now);
+      const left = seen.get(l.key) + DONE_GRACE - now;
+      if (keep && keep.has(l.key)) return;
+      if (left > 0) { wait = wait ? Math.min(wait, left) : left; return; }
+      hide.add(l.line);
+    });
+    hide.wait = wait;
+    return hide;
+  }
+  function setHideDone(on) {
+    on = on == null ? !S.settings.hideDone : !!on;
+    if (on === !!S.settings.hideDone) return;
+    S.settings.hideDone = on; doneSeen.clear(); doneShown.clear(); save();
+    hint(on ? 'Done lines hidden' : 'Showing done lines');
+    renderAll();
+  }
+  // Keep a done line (and what it sits under) on the page while hiding done, e.g. when a tag or link brings you to it.
+  function keepDone(d, f) {
+    if (!S.settings.hideDone) return;
+    const L = parseLines(d.text, d.kind); if (!L[f]) return;
+    const branches = doneBranches(d), done = [];
+    for (let a = f; a >= 0; a = L[a].parent) if (L[a].done || branches.has(L[a].key)) done.push(L[a].key);
+    if (!done.length) return;
+    let k = doneShown.get(d.id); if (!k) doneShown.set(d.id, (k = new Set()));
+    done.forEach((x) => k.add(x));
+  }
+
   // Pages whose name has every word (tags don't name pages).
   function findPages(q) {
     const terms = findTerms(q);
@@ -2131,6 +2188,11 @@ Marketing and planning - 3
     // Above the page while it's filtered by a tag.
     const filt = document.createElement('div'); filt.className = 'lg-filter';
     host.parentNode.insertBefore(filt, host);
+    // Under the page while done lines are hidden: how many, and a way to see them.
+    const doneBar = document.createElement('div'); doneBar.className = 'lg-donebar';
+    host.after(doneBar);
+    doneBar.addEventListener('mousedown', (e) => { if (e.target.closest('button') && focused()) e.preventDefault(); });
+    doneBar.addEventListener('click', (e) => { if (e.target.closest('button')) setHideDone(false); });
     // Under the caret: a chip to open the link or tag it sits in, and the [[ / # suggestions.
     const chip = document.createElement('button'); chip.className = 'lg-chip'; chip.type = 'button'; chip.tabIndex = -1;
     const acEl = document.createElement('div'); acEl.className = 'lg-ac'; acEl.setAttribute('role', 'listbox');
@@ -2144,8 +2206,20 @@ Marketing and planning - 3
     let prevDone = null; const glow = new Map();
     const doc = () => docById(ed.docId);
     // The main window's page shows only what a search found (searchOnly); other editors show the page as it is.
-    const project = (d) => projectView(d, opts.find ? searchOnly(d) : null);
-    let filterSig = '';
+    // Hiding done lines leaves a line that has just been checked for a moment, then settles it away (doneSettle).
+    const project = (d) => {
+      const hide = hideDoneLines(d), v = projectView(d, opts.find ? searchOnly(d) : null, hide);
+      clearTimeout(doneT); if (hide && hide.wait) doneT = setTimeout(doneSettle, hide.wait + 30);
+      return v;
+    };
+    let doneT = 0;
+    // Not mid-word: while you're typing (or composing), the line waits until you pause.
+    function doneSettle() {
+      const d = doc(); if (!d || !ed.view) return;
+      if (composing || (focused() && Date.now() - lastAt < 1200 && (lastKind === 'type' || lastKind === 'del'))) { doneT = setTimeout(doneSettle, 600); return; }
+      ed.reproject(focused()); paint();
+    }
+    let filterSig = '', hideSig = !!S.settings.hideDone;
     const rawLine = (view, f) => view.full.split('\n')[f] || '';
 
     // ─── The model: the view's text and selection. `domVal` is the text the DOM shows; until a paint catches up,
@@ -2222,7 +2296,8 @@ Marketing and planning - 3
       caretLine() { if (!focused() || !ed.view || ed.view.empty) return -1; const f = ed.view.vis[caretLine()]; return f == null ? -1 : f; },
       refresh() {
         const d = getDoc(); if (!d) return;
-        const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}`;
+        // Hiding done lines also depends on logged pomodoros (a branch with nothing left open is done).
+        const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}${S.settings.hideDone ? `\u0000${JSON.stringify(d.progress || {})}\u0000${(doneShown.get(d.id) || new Set()).size}` : ''}`;
         if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; if (opts.find) filterSig = searchSig(); ed.reproject(false); }
         else {
           // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
@@ -2232,7 +2307,8 @@ Marketing and planning - 3
           // A new search (or closing it) re-filters the page even while you're in it; typing never does, so a line
           // you're editing doesn't vanish the moment it stops matching.
           const fs = opts.find ? searchSig() : '';
-          if (fs !== filterSig) { filterSig = fs; ed.reproject(focused()); }
+          // So does turning Hide done on or off (here, or in the other window).
+          if (fs !== filterSig || !!S.settings.hideDone !== hideSig) { filterSig = fs; hideSig = !!S.settings.hideDone; ed.reproject(focused()); }
           else if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
         }
         sig = s;
@@ -2321,6 +2397,11 @@ Marketing and planning - 3
         if (focused() && (touched || selDirty)) writeSel(); else reveal();
       }
       renderFilter(d, L, tagLit);
+      const dk = v.hidden ? `${v.hidden}` : '';
+      if (doneBar._k !== dk) {
+        doneBar._k = dk; doneBar.classList.toggle('on', !!dk);
+        doneBar.innerHTML = dk ? `<span>${v.hidden} done, hidden</span><button type="button" class="link-btn" title="Show done lines  ⇧⌘H">Show</button>` : '';
+      }
       host.classList.toggle('empty', !val);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
@@ -2370,8 +2451,9 @@ Marketing and planning - 3
         if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
         const x = Math.round((shown[k] ? shown[k][2] : 0) * col);
         // A filtered page hides what didn't match: a parent whose children are all hidden reads as folded.
-        const hid = v.only && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
-        const shut = !!(l.kids && (v.only ? hid : folded[l.key])), name = esc(l.title || '');
+        // So does a parent whose children are all done and hidden.
+        const hid = (v.only || v.hidden) && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
+        const shut = !!(l.kids && (v.only ? hid : folded[l.key] || hid)), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
         if (!v.only) g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
@@ -2665,7 +2747,8 @@ Marketing and planning - 3
       if (atEnd && d && !ed.view.empty) {
         const L = parseLines(d.text, d.kind), l = L[ed.view.vis[k]];
         // On a parent with its children showing, the new line is its first child.
-        if (l && l.kids && !(d.folded || {})[l.key] && ed.view.lines[k + 1] != null) nl = ed.view.lines[k + 1].match(/^[ \t]*/)[0];
+        if (l && l.kids && !(d.folded || {})[l.key] && ed.view.lines[k + 1] != null && ed.view.vis[k + 1] <= l.end) nl = ed.view.lines[k + 1].match(/^[ \t]*/)[0];
+        else if (l && l.kids && !(d.folded || {})[l.key] && ed.view.hidden) nl = lead + '\t\t'; // its children are all done and hidden
       }
       const bm = line.slice(lead.length).replace(DONE_RE, '').match(/^([-*•])\s+\S/);
       if (bm && nl === lead) nl += bm[1] + ' ';
@@ -3254,6 +3337,7 @@ Marketing and planning - 3
   const matches = (n) => (n === 1 ? '1 match' : `${n} matches`);
   function openFind(all) {
     if (IS_POP || !findInput) return;
+    if (settingsOn) { settingsOn = false; renderAll(); }
     const d = curDoc();
     if (!find) {
       // A filtered page carries its tag into the search; a short selection on one line becomes the query.
@@ -3524,13 +3608,13 @@ Marketing and planning - 3
       }
       // The tooltip is what the collapsed rail shows: the name, where it stands and its ⌘ number.
       const n = order.indexOf(d) + 1;
-      return `<button class="side-item ${live ? 'live' : ''}" data-doc="${d.id}" aria-current="${!tagView && d.id === S.current}" title="${esc(docName(d))} · ${esc(sub)}${n <= 9 ? `  ⌘${n}` : ''}">
+      return `<button class="side-item ${live ? 'live' : ''}" data-doc="${d.id}" aria-current="${!tagView && !settingsOn && d.id === S.current}" title="${esc(docName(d))} · ${esc(sub)}${n <= 9 ? `  ⌘${n}` : ''}">
         <span class="side-ring"><svg class="mini-ring" viewBox="0 0 20 20"><circle class="mr-track" cx="10" cy="10" r="8"/><circle class="mr-prog ${frac ? '' : 'zero'}" cx="10" cy="10" r="8" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg></span>
         <span class="side-text"><span class="side-name">${esc(docName(d))}</span><span class="side-sub">${esc(sub)}</span></span>
         <span class="side-meta">${live && isActive(r) ? `<span data-live="clock">${fmtClock(remainingMs())}</span>` : ''}</span></button>`;
     };
     const plans = S.docs.filter((d) => d.kind === 'plan'), projects = S.docs.filter((d) => d.kind === 'project');
-    setHTML('#side',
+    setHTML('#sideList',
       `<div class="side-label"><span>Plans</span><button class="side-add" data-act="newPlan" title="New plan  ⌘N" aria-label="New plan">+<span class="lbl">Plan</span></button></div>
       ${plans.map(item).join('') || '<button class="side-empty" data-act="newPlan">+ New plan</button>'}
       <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
@@ -3607,8 +3691,10 @@ Marketing and planning - 3
   // `caret` also puts the caret at the end of it (launch, ⌘T), so typing carries on right there.
   // Make a page's line visible in the main window: its page, out of a zoom that hides it, its parents unfolded.
   function showLine(doc, f) {
+    settingsOn = false;
     if (tagView || S.current !== doc.id) { tagView = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
     if (f < 0) return;
+    keepDone(doc, f);
     const L = parseLines(doc.text, doc.kind), rg = doc.zoom ? scopeRange(L, doc.zoom) : null;
     if (doc.zoom && !(rg && f >= rg[2] && f <= rg[1])) setZoom(doc, null);
     let open = false;
@@ -3668,7 +3754,10 @@ Marketing and planning - 3
   function markFocus() {
     const el = $(IS_POP ? '#popEditor' : '#ledger'); if (el) el.classList.toggle('focusing', focusOn(curDoc()));
     if (!IS_POP && sentFocus !== !!S.settings.focusMode) { sentFocus = !!S.settings.focusMode; native({ type: 'focusMode', on: sentFocus }); } // the menu's tick
+
+    if (!IS_POP && sentHide !== !!S.settings.hideDone) { sentHide = !!S.settings.hideDone; native({ type: 'hideDone', on: sentHide }); }
   }
+  let sentHide = null;
 
   // A small pill at the bottom of the window: "press again", focus mode on/off.
   function hint(text) {
@@ -3726,7 +3815,7 @@ Marketing and planning - 3
   }
 
   // Run controls, one place for the dock, the menu bar panel, the Mac menus and the keys.
-  const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done']);
+  const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone']);
   function timerCommand(c) {
     if (c === 'done') return doneRun();
     if (c === 'start') return startKey();
@@ -3737,6 +3826,7 @@ Marketing and planning - 3
     // With a question open on a line, ⌘T goes to it (focused, so Y / + / Esc answer); otherwise to the running line.
     if (c === 'show') return IS_POP ? native({ type: 'openApp', focus: true }) : revealAsk() || revealRun(true);
     if (c === 'sidebar') return toggleSide();
+    if (c === 'hideDone') return setHideDone();
     cmd(c);
   }
   // Every timer key has ⌘: with the page as the timer you're almost always typing. The Mac app's Timer and View
@@ -3752,6 +3842,7 @@ Marketing and planning - 3
     if (!a && !s && k === 'BracketRight') return 'skip';
     if (a && !s && k === 'Equal') return 'add5';
     if (!a && s && k === 'KeyF') return 'focusMode';
+    if (!a && s && k === 'KeyH') return 'hideDone';
     if (!a && !s && k === 'KeyT') return 'show';
     if (!a && !s && k === 'Backslash') return 'sidebar';
     // ⌘D checks off the running step from anywhere (⌘⇧↵ does it with the caret on its line).
@@ -4051,7 +4142,7 @@ Marketing and planning - 3
     const bar = BAR_STYLES.map((b) => `<button class="bp" data-bar="${b.id}" aria-pressed="${s.barStyle === b.id}" type="button"><span class="bp-prev">${b.prev}</span><span class="bp-name">${b.name}</span></button>`).join('');
     const ambs = (sm) => AMBS.map((a) => `<button class="amb ${sm ? 'sm' : ''}" data-amb="${a.id}" aria-pressed="${s.ambience === a.id}" type="button">${a.name}</button>`).join('');
     if (IS_POP) { setHTML('#pBar', bar); setHTML('#pAmb', ambs(true)); setHTML('#pStyle', popStyles(true)); $('#pBarTitle').checked = !!s.barTitle; }
-    if (!$('#settings').open) return;
+    if (!settingsOn) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
     setHTML('#setFocusStart', [['last', 'As last time'], ['on', 'Always'], ['off', 'Never']].map(([id, name]) => `<button class="amb" data-focus-start="${id}" aria-pressed="${(s.focusStart || 'last') === id}" type="button">${name}</button>`).join(''));
@@ -4074,20 +4165,73 @@ Marketing and planning - 3
     if (k === 'pomo' || k === 'short' || k === 'long' || k === 'longEvery') renderAll(); else { applyType(); renderPickers(); }
   }
   const NUM_FIELDS = { sPomo: 'pomo', sShort: 'short', sLong: 'long', sEvery: 'longEvery' };
+  function renderSettingsMode() {
+    $('#doc').classList.toggle('setmode', settingsOn);
+    const b = $('#sideSet'); if (b) b.setAttribute('aria-current', String(settingsOn));
+  }
+  // ─── View menu (the sliders at the top right): how the page in front of you is shown. Each item is a switch with
+  // its key; anything later that changes how a page is viewed (not what it says) belongs here. ───
+  const VIEW_ITEMS = [
+    { id: 'hideDone', name: 'Hide done lines', sub: 'Checked lines leave the page', key: '⇧⌘H', on: () => !!S.settings.hideDone, act: () => setHideDone() },
+    { id: 'focusMode', name: 'Focus mode', sub: 'Dims all but the running step', key: '⇧⌘F', on: () => !!S.settings.focusMode, act: () => toggleFocusMode() },
+  ];
+  const viewOpen = () => { const m = $('#viewMenu'); return !!m && !m.hidden; };
+  let lastView = '';
+  function renderViewMenu() {
+    const m = $('#viewMenu'); if (!m) return;
+    const d = curDoc(), hidden = S.settings.hideDone && homeEd && homeEd.view ? homeEd.view.hidden : 0;
+    const html = `<div class="vm-head">This page</div>${VIEW_ITEMS.map((x) => {
+      const sub = x.id === 'hideDone' && hidden ? `${hidden} hidden on ${esc(docName(d))}` : x.sub;
+      return `<button type="button" class="vm-item" role="menuitemcheckbox" aria-checked="${x.on()}" data-view="${x.id}"><span class="vm-text"><span class="vm-name">${x.name}</span><span class="vm-sub">${sub}</span></span><kbd>${x.key}</kbd><span class="vm-sw" aria-hidden="true"></span></button>`;
+    }).join('')}`;
+    if (html !== lastView) { m.innerHTML = html; lastView = html; }
+    const any = VIEW_ITEMS.some((x) => x.on());
+    $('#viewBtn').classList.toggle('lit', any);
+  }
+  function openViewMenu() {
+    const m = $('#viewMenu'); if (!m) return;
+    lastView = ''; renderViewMenu(); m.hidden = false; $('#viewBtn').setAttribute('aria-expanded', 'true');
+    const first = m.querySelector('.vm-item'); if (first) first.focus({ preventScroll: true });
+  }
+  function closeViewMenu(refocus) {
+    const m = $('#viewMenu'); if (!m || m.hidden) return;
+    m.hidden = true; $('#viewBtn').setAttribute('aria-expanded', 'false');
+    if (refocus) $('#viewBtn').focus({ preventScroll: true });
+  }
+  if (!IS_POP && $('#viewMenu')) {
+    $('#viewMenu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-view]'); if (!b) return;
+      const x = VIEW_ITEMS.find((v) => v.id === b.dataset.view); if (x) { x.act(); renderViewMenu(); }
+    });
+    $('#viewMenu').addEventListener('keydown', (e) => {
+      const bs = [...$('#viewMenu').querySelectorAll('.vm-item')], i = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]; if (n) n.focus(); }
+    });
+    document.addEventListener('pointerdown', (e) => { if (viewOpen() && !e.target.closest('.view-wrap')) closeViewMenu(); }, true);
+  }
+
+  // Settings is a page of its own in the main window (the menu bar panel asks the window to show it).
+  let settingsOn = false;
   function openSettings() {
-    if (IS_POP && isNative) { native({ type: 'openSettings' }); return; }
+    if (IS_POP) { if (isNative) native({ type: 'openSettings' }); return; }
     Object.entries(NUM_FIELDS).forEach(([id, k]) => { $('#' + id).value = S.settings[k]; });
     $('#sAuto').checked = S.settings.autoBreak;
     $('#sWarn').checked = S.settings.warn;
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
-    const dlg = $('#settings'); if (!dlg.open) dlg.showModal();
+    if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
     renderPickers(); renderUpdate(); renderPages(); renderTagSettings();
+  }
+  // Back to the page you were on (Done, Esc, or picking anything in the sidebar).
+  function closeSettings() {
+    if (!settingsOn) return;
+    settingsOn = false; renderAll();
+    const d = curDoc(); if (d && !tagView) focusEditor(d);
   }
   $('#pgReveal').addEventListener('click', revealPage);
   $('#pgChange').addEventListener('click', () => native({ type: 'chooseFolder' }));
-  $('#pgImport').addEventListener('click', () => { $('#settings').close(); pickImport(); });
+  $('#pgImport').addEventListener('click', () => { closeSettings(); pickImport(); });
   $('#pgExport').addEventListener('click', exportAll);
   Object.entries(NUM_FIELDS).forEach(([id, k]) => $('#' + id).addEventListener('input', (e) => {
     const v = Math.round(+e.target.value);
@@ -4105,17 +4249,17 @@ Marketing and planning - 3
   $('#sTrack').addEventListener('input', (e) => setSetting('edTrack', +e.target.value));
   $('#updBtn').addEventListener('click', updateAction);
   $('#updSub').addEventListener('click', (e) => { if (e.target.id === 'updNotes' && UPD) openURL(UPD.page); });
-  $('#settings').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
   // Settings → Tags: the starter set. An edit is kept when you press Enter or leave the field. It never rewrites
-  // pages: renaming #deep here leaves every #deep in the text as it is (the dialog says so).
+  // pages: renaming #deep here leaves every #deep in the text as it is (the Settings page says so).
   function setTags(list) {
     S.settings.tags = list.map((s) => ({ name: s.name, hint: s.hint, color: s.color })); save();
     applyTagTints(); lastGuide = ''; renderTagSettings(); renderAll();
   }
   function renderTagSettings() {
-    if (!$('#settings').open) return;
+    if (!settingsOn) return;
     $('#sTagStarters').checked = S.settings.tagStarters !== false;
+    $('#sHideDone').checked = !!S.settings.hideDone;
     const list = starterTags();
     $('#setTags').innerHTML = list.length ? list.map((s, i) => `<div class="tg-row" data-t="${esc(s.name)}">
         <button type="button" class="tg-dot" data-tgc="${i}" title="Colour: ${s.color}. Click for the next one" aria-label="Colour of #${esc(s.name)}: ${s.color}. Change it"></button>
@@ -4148,10 +4292,13 @@ Marketing and planning - 3
   });
   $('#tgReset').addEventListener('click', (e) => arm(e.currentTarget, 'Click again to reset', () => setTags(DEFAULT_SETTINGS.tags)));
   $('#sTagStarters').addEventListener('change', (e) => { S.settings.tagStarters = e.target.checked; save(); renderAll(); });
+  $('#sHideDone').addEventListener('change', (e) => setHideDone(e.target.checked));
 
   // ───────────────────────── Clicks (one delegated handler) ─────────────────────────
   const ACTS = {
-    settings: openSettings,
+    settings: () => (settingsOn && !IS_POP ? closeSettings() : openSettings()),
+    closeSettings: () => closeSettings(),
+    viewMenu: () => (viewOpen() ? closeViewMenu() : openViewMenu()),
     // The guide sits under the page; bring it into view, or it opens below the fold on a long page.
     guide: () => {
       S.settings.guide = !S.settings.guide; save(); renderAll();
@@ -4247,7 +4394,9 @@ Marketing and planning - 3
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
-    if ($('#settings').open) return;
+    // The View menu: Esc closes it. On the Settings page Esc goes back (other keys work as anywhere).
+    if (e.key === 'Escape' && viewOpen()) { e.preventDefault(); closeViewMenu(true); return; }
+    if (e.key === 'Escape' && settingsOn && !IS_POP && !(t.closest && t.closest('.tg-row'))) { e.preventDefault(); closeSettings(); return; }
     // The question on a line, focused (⌘T): Y done, + not yet, Esc later, ←/→ between its answers.
     const q = t.closest && t.closest('.aq');
     if (q && !mod && !e.altKey) {
@@ -4298,7 +4447,7 @@ Marketing and planning - 3
   function renderAll() {
     applyType();
     if (IS_POP) renderPop();
-    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); }
+    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); }
     markFocus();
     renderTick();
   }
