@@ -388,30 +388,52 @@
       eq('next', T.nextTask(d, null, null), null);
       has('asks', row(d, 'Reply'), 'done?'); has('asks', rowRaw(d, 'Reply').html, '+10 min');
     });
-    check('units · nested project branches with mixed units: pomodoros and minutes roll up separately', ({ eq, has }) => {
-      const d = doc('project', 'Launch - 4\n  copy - 2\n  email - 30m');
-      const g = node(d, 'Launch'); eq('size', g.size, 4); eq('gap', g.gap, 2); eq('msize', g.msize, 30);
-      has('row', row(d, 'Launch'), '2 spare'); has('row', row(d, 'Launch'), '0/4'); has('row', row(d, 'Launch'), '+30m');
-      eq('page', [node(d).size, node(d).msize], [4, 30]);
+    check('units · a pomodoro parent counts minute children toward its estimate (Decided 5)', ({ eq, has, not }) => {
+      const d = doc('project', 'Launch - 4\n  copy - 2\n  email - 30m\n? left');
+      const g = node(d, 'Launch'); eq('in its unit', [g.u, g.fb, g.fk, g.fgap], ['p', 100, 80, 20]);
+      has('row', row(d, 'Launch'), '20m spare'); has('row', row(d, 'Launch'), '0/4'); not('no separate minutes', row(d, 'Launch'), '+30m');
+      // Page totals keep the split wording, and add up to the same 4 pomodoros: 2 + 30m + 20m spare.
+      eq('page', [node(d).size, node(d).msize], [2, 50]);
+      has('? left', ans(d, '? left').text, '2 pomodoros + 50m (20m spare)');
+    });
+    check('units · a pomodoro parent reads in pomodoros plus minutes', ({ eq, has }) => {
+      const d = doc('project', 'Launch - 4\n  copy - 1\n  email - 30m', { 'launch › email': 15 });
+      has('spare', row(d, 'Launch'), '1p 20m spare'); has('done/size', row(d, 'Launch'), '15m/4p');
+      const o = doc('project', 'Launch - 1\n  copy - 1\n  email - 20m');
+      has('over', row(o, 'Launch'), '20m over');
+      const n = doc('project', 'Launch\n  copy - 2\n  email - 10m');
+      eq('no number: page default (pomodoros)', node(n, 'Launch').u, 'p'); has('size', row(n, 'Launch'), '0/2p 10m');
+      has('zoom heading', T.zoomSummary(n, L(n), 0), '0 / 2p 10m');
+    });
+    check('units · a minute parent counts pomodoro children as focus, breaks not included', ({ eq, has }) => {
+      const d = doc('project', 'Admin - 2h\n  inbox - 20m\n  report - 2');
+      const g = node(d, 'Admin'); eq('in minutes', [g.u, g.fb, g.fk, g.fgap], ['m', 120, 70, 50]);
+      has('row', row(d, 'Admin'), '50m spare'); has('row', row(d, 'Admin'), '0m/2h');
+      const o = doc('project', 'Admin - 30m\n  report - 2');
+      has('over', row(o, 'Admin'), '20m over');
     });
     check('units · a project parent written in minutes compares with the minutes under it', ({ eq, has }) => {
       const d = doc('project', 'Admin - 1h\n  inbox - 20m\n  call - 15m');
-      const g = node(d, 'Admin'); eq('gap', [g.mu, g.gap, g.msize], [true, 25, 60]);
+      const g = node(d, 'Admin'); eq('gap', [g.u, g.gap, g.msize], ['m', 25, 60]);
       has('row', row(d, 'Admin'), '25m spare'); has('row', row(d, 'Admin'), '0m/1h');
       eq('page', [node(d).size, node(d).msize, node(d).mgaps], [0, 60, 25]);
     });
-    check('units · a plan branch with mixed units: spare time in minutes', ({ eq, has }) => {
+    check('units · a plan branch with mixed units: spare in minutes, pomodoros count as focus', ({ eq, has }) => {
       const d = doc('plan', 'Deep - 3h\n  draft - 2p\n  review - 30m');
-      const g = node(d, 'Deep'); eq('size', g.size, 85); eq('gap', g.gap, 95);
-      has('row', row(d, 'Deep'), '1h 35m spare');
+      const g = node(d, 'Deep'); eq('size (on the clock)', g.size, 85); eq('gap (effort: 2p is 50m of focus)', g.gap, 100);
+      has('row', row(d, 'Deep'), '1h 40m spare');
+      const p = doc('plan', 'Writing - 3p\n  draft - 2p\n  notes - 10m');
+      eq('a plan parent in pomodoros', [node(p, 'Writing').u, node(p, 'Writing').fgap], ['p', 15]); has('row', row(p, 'Writing'), '15m spare');
     });
     check('units · moving a line to a page with another default writes its unit in', ({ eq }) => {
       eq('project → plan', T.writeUnits('A - 2\n  ✓ B - 1\n? left\nC - 15m\n# x - 3\nnote 4\nD: 3.', 'project', 'plan'), 'A - 2p\n  ✓ B - 1p\n? left\nC - 15m\n# x - 3\nnote 4\nD: 3p.');
-      eq('plan → project', T.writeUnits('x - 20\nlunch - 45', 'plan', 'project'), 'x - 20m\nlunch - 45m');
+      eq('plan → project (a break word is minutes on both)', T.writeUnits('x - 20\nlunch - 45', 'plan', 'project'), 'x - 20m\nlunch - 45');
+      eq('project → plan: a break word stays minutes', T.writeUnits('coffee - 10', 'project', 'plan'), 'coffee - 10');
       eq('same kind: untouched', T.writeUnits('x - 20', 'plan', 'plan'), 'x - 20');
     });
     check('units · the faint unit after a bare number is drawn, not typed', ({ has, not }) => {
-      has('project', T.hlLine('A - 3', 'project'), 'data-u="pomo"'); has('plan', T.hlLine('A - 3', 'plan'), 'data-u="min"');
+      has('project', T.hlLine('A - 3', 'project'), 'data-u="p"'); has('plan', T.hlLine('A - 3', 'plan'), 'data-u="m"');
+      has('a break word in a project', T.hlLine('coffee - 10', 'project'), 'data-u="m"'); has('and it reads as a break', T.hlLine('coffee - 10', 'project'), 'hl-break');
       not('with a unit', T.hlLine('A - 3p', 'plan'), 'data-u'); not('a note', T.hlLine('read chapter 5', 'plan'), 'data-u');
       eq0(); function eq0() { const t = T.hlLine('A - 3', 'project').replace(/<[^>]+>/g, ''); if (t !== 'A - 3') throw new Error('text changed: ' + t); }
     });
@@ -445,6 +467,31 @@
         eq('minutes logged', d.progress.reply, 15);
         eq('asks', S.run.ask && S.run.ask.key, 'reply');
         eq('next is Research', T.nextTask(d, S.run.lastKey, null).key, 'research');
+      } finally { S.docs = keepDocs; S.run = keepRun; }
+    });
+
+    // ─── Break words are a rest block on any page (docs/MODES.md, "One language on every page") ───
+    check('rest · a break word in a project is minutes and a rest block, not effort', ({ eq, has, not }) => {
+      const d = doc('project', 'Launch - 2\n  copy - 1\n  coffee - 10\n  edit - 1\nwalk - 1p');
+      const l = L(d);
+      eq('coffee', [l[2].isBreak, l[2].count, l[2].mins, l[2].unit], [true, undefined, 10, 'm']);
+      eq('walk - 1p is only a length', [l[4].isBreak, l[4].count, l[4].mins, l[4].focus], [true, undefined, 25, 0]);
+      const g = node(d, 'Launch'); eq('Launch counts only its work', [g.size, g.msize, g.gap], [2, 0, 0]);
+      eq('page', [node(d).size, node(d).msize], [2, 0]);
+      has('row', row(d, 'coffee'), '10m'); not('no dots', rowRaw(d, 'coffee').html, 'class="dot');
+    });
+    check('rest · a project rest block runs as a break, ends without asking', ({ eq, has }) => {
+      const d = doc('project', 'copy - 1\ncoffee - 10\nedit - 1', { copy: 1 }, { id: 'restproj' });
+      const keepDocs = S.docs, keepRun = S.run;
+      S.docs = [d];
+      try {
+        eq('next is coffee', T.nextTask(d, null, null).key, 'coffee');
+        const now = Date.now();
+        S.run = { docId: d.id, kind: 'project', phase: 'running', isBreak: false, long: false, taskKey: 'coffee', lastKey: 'coffee', title: 'Coffee', scope: null, segStart: now - 10.5 * 60000, pausedAt: null, extra: 0, startedAt: now, mins: 10, rest: true };
+        T.advance(true);
+        eq('ready, no ask', [S.run.phase, S.run.ask || null, S.run.chore], ['ready', null, 'rest']);
+        eq('next is edit', T.nextTask(d, S.run.lastKey, null).key, 'edit');
+        has('coffee reads done', rowRaw(d, 'coffee').cls, 'done'); has('coffee ✓', row(d, 'coffee'), '✓');
       } finally { S.docs = keepDocs; S.run = keepRun; }
     });
 

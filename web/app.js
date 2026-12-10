@@ -215,8 +215,9 @@ Marketing and planning - 3
   // `m`, `h` and `p` mean the same on every page; a bare number takes the page's default (plan: minutes, project:
   // pomodoros). Every task gets `mins` (how long it takes on the clock, the breaks inside it included) and `focus`
   // (its minutes of focus). A line written in pomodoros also gets `count`: `count != null` is how to tell them apart.
-  const defaultUnit = (kind) => (kind === 'plan' ? 'm' : 'p');
-  const unitOf = (u, kind) => { u = (u || '').toLowerCase(); return !u ? defaultUnit(kind) : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p'; };
+  // Break words (`coffee - 10`) are a rest block on any page, so their bare number is minutes everywhere (`brk`).
+  const defaultUnit = (kind, brk) => (brk || kind === 'plan' ? 'm' : 'p');
+  const unitOf = (u, kind, brk) => { u = (u || '').toLowerCase(); return !u ? defaultUnit(kind, brk) : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p'; };
   // n pomodoros back to back: focus, short break, focus … (a long break every `longEvery`, counted from `from`).
   function pomoSegs(n, from = 0) {
     const { pomo, short, long, longEvery } = S.settings, out = [];
@@ -226,8 +227,8 @@ Marketing and planning - 3
     }
     return out;
   }
-  function measure(n, u, kind) {
-    const unit = unitOf(u, kind);
+  function measure(n, u, kind, brk) {
+    const unit = unitOf(u, kind, brk);
     if (unit !== 'p') { const mins = Math.round((unit === 'h' ? n * 60 : n) * 100) / 100; return { mins, focus: mins, unit }; }
     const count = Math.max(1, Math.round(n));
     return { count, focus: count * S.settings.pomo, mins: pomoSegs(count).reduce((a, s) => a + s.mins, 0), unit };
@@ -272,8 +273,10 @@ Marketing and planning - 3
       if (pm) { if (pm[1].trim()) { name = pm[1].trim(); note = pm[2].trim(); } else { name = pm[2].trim(); } }
       // The timer and dock show a task's name without its tags (#work belongs to the line, not the name).
       const shown = plainText(name).replace(TAG_RE, '$1').replace(/\s+/g, ' ').trim() || plainText(name);
-      const item = { type: 'task', title: cap(shown), note: plainText(note), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line), error: false };
-      Object.assign(item, measure(parseFloat(m[2]), m[3], kind));
+      const item = { type: 'task', title: cap(shown), note: plainText(note), name: m[1].trim().toLowerCase(), isBreak: BREAK_RE.test(line), error: false };
+      Object.assign(item, measure(parseFloat(m[2]), m[3], kind, item.isBreak));
+      // A rest block in a project is only a length, even written in pomodoros (as in a plan: planPomos).
+      if (item.isBreak && kind !== 'plan' && item.count != null) { delete item.count; item.focus = 0; }
       if (!(item.mins > 0)) return l;
       return Object.assign(l, item);
     });
@@ -328,16 +331,24 @@ Marketing and planning - 3
   //   counted  progress (project): full steps, capped dots, everything when checked off. logged: dots, uncapped
   //   mins     minutes still to run (plan)
   //   open     open steps, plus open gaps in a project; 0 means done. steps / openSteps: steps under it (runnable ones)
-  // A project counts lines written in minutes (`Reply to Sam - 15m`) on a second ledger, in minutes, never mixed
-  // into the pomodoros: msize (planned), mcounted (done), mkids, mgaps; `mins` is what's still to run, as in a plan.
-  // A parent whose own number is in minutes (`bmins`) compares it with the minutes under it (`mu`: gap/over in minutes).
+  // Mixed units roll up in the parent's unit (docs/MODES.md, Decided 5). Every node also carries its effort in
+  // minutes of focus (one pomodoro = `pomo` minutes; the breaks between pomodoros aren't effort), and `u`, the unit it
+  // reads in: its own number's unit, else the page's default.
+  //   f / fk / fb  its size / what its children add up to / its own number, in minutes of focus
+  //   fc / fl      counted / logged progress (project), in minutes of focus
+  //   fgap / fover / fgaps  spare, over, and spare still open anywhere in it, in minutes of focus
+  //   gap / over   the same two in its own unit (pomodoros, possibly a fraction, or minutes)
+  // A project's page totals keep two ledgers, by how the steps run: pomodoros (size, counted, gaps) and minutes
+  // (msize, mcounted, mkids, mgaps; `mins` is what's still to run, as in a plan). A pomodoro parent's spare goes into
+  // them as whole pomodoros plus the minutes left over; a minute parent's spare is minutes.
   // Memoised like parseLines: one paint asks for it from half a dozen places. Read-only for callers.
   const rollMemo = new WeakMap();
-  const blankNode = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1, msize: 0, mkids: 0, mcounted: 0, mgaps: 0, mu: false });
+  const blankNode = () => ({ size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, logged: 0, mins: 0, open: 0, steps: 0, openSteps: 0, first: -1, msize: 0, mkids: 0, mcounted: 0, mgaps: 0,
+    u: '', rests: 0, f: 0, fk: 0, fb: 0, fc: 0, fl: 0, fgap: 0, fover: 0, fgaps: 0 });
   function rollup(doc, L) {
     const pk = JSON.stringify(doc.progress || {}), hit = rollMemo.get(L);
     if (hit && hit.pk === pk) return hit.R;
-    const R = new Map(), prog = doc.progress || {}, plan = doc.kind === 'plan';
+    const R = new Map(), prog = doc.progress || {}, plan = doc.kind === 'plan', pomo = S.settings.pomo;
     const get = (i) => { let g = R.get(i); if (!g) R.set(i, (g = blankNode())); return g; };
     get(-1);
     // Bottom up: a line's children (always below it) are added up before the line itself.
@@ -351,44 +362,74 @@ Marketing and planning - 3
         g.size = g.kids = plan ? l.mins : l.count; g.logged = d; g.steps = 1;
         g.counted = plan ? 0 : complete ? l.count : Math.min(d, l.count);
         if (!complete) { g.open = g.openSteps = 1; g.first = i; if (plan) g.mins = l.mins; }
-      } else {
-        // Pomodoros logged on a task before it was split still count.
-        const pre = plan ? 0 : prog[l.key] || 0;
-        if (l.bmins) { g.mkids += pre; g.mcounted += pre; } else { g.kids += pre; g.logged += pre; g.counted += pre; }
-        g.budget = l.budget || 0;
-        if (l.bmins) rollMinuteBudget(g);
-        else {
-          g.size = plan ? g.kids : Math.max(g.budget, g.kids);
-          g.gap = Math.max(0, g.budget - g.kids);
-          g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
-          g.msize = g.mkids;
-        }
-        if (l.done) { g.counted = plan ? 0 : g.size; g.mcounted = g.msize; g.open = g.openSteps = g.mins = g.gaps = g.mgaps = 0; g.first = -1; }
-        else if (g.gap) { if (g.mu) g.mgaps += g.gap; else g.gaps += g.gap; if (!plan) g.open++; }
-      }
+        g.u = l.count != null && !l.isBreak ? 'p' : 'm';
+        g.f = g.fk = g.u === 'p' ? l.count * pomo : l.mins;
+        if (!plan) { g.fc = g.counted * pomo; g.fl = d * pomo; }
+      } else rollGroup(g, l, plan ? 0 : prog[l.key] || 0, doc.kind);
       const p = get(l.parent);
       p.kids += g.size; p.counted += g.counted; p.logged += g.logged; p.mins += g.mins; p.gaps += g.gaps;
       p.open += g.open; p.steps += g.steps; p.openSteps += g.openSteps;
       p.mkids += g.msize; p.mcounted += g.mcounted; p.mgaps += g.mgaps;
+      p.fk += g.f; p.fc += g.fc; p.fl += g.fl; p.fgaps += g.fgaps;
+      p.rests += g.rests;
       if (g.first >= 0 && (p.first < 0 || g.first < p.first)) p.first = g.first;
     }
-    const top = R.get(-1); top.size = top.kids; top.msize = top.mkids;
+    const top = R.get(-1); top.size = top.kids; top.msize = top.mkids; top.f = top.fk;
+    top.u = defaultUnit(doc.kind);
     rollMemo.set(L, { pk, R });
     return R;
+  }
+  // A parent: its children are added up already. `pre` is progress logged on it before it had steps (pomodoros, or
+  // minutes run when it was a line in minutes).
+  function rollGroup(g, l, pre, kind) {
+    const plan = kind === 'plan', pomo = S.settings.pomo;
+    g.budget = l.budget || 0;
+    g.u = g.budget ? (plan ? (l.count != null ? 'p' : 'm') : l.bmins ? 'm' : 'p') : defaultUnit(kind);
+    if (pre) {
+      if (l.bmins) { g.mkids += pre; g.mcounted += pre; } else { g.kids += pre; g.logged += pre; g.counted += pre; }
+      const fp = l.bmins ? pre : pre * pomo; g.fk += fp; g.fc += fp; g.fl += fp;
+    }
+    g.fb = !g.budget ? 0 : g.u === 'p' ? (l.count != null ? l.count : g.budget) * pomo : l.mins;
+    g.fgap = g.fb ? Math.max(0, g.fb - g.fk) : 0;
+    g.fover = g.fb ? Math.max(0, g.fk - g.fb) : 0;
+    g.f = plan ? g.fk : Math.max(g.fb, g.fk);
+    const inU = (x) => (g.u === 'p' ? x / pomo : x);
+    g.gap = inU(g.fgap); g.over = inU(g.fover);
+    // Spare, for the page's two ledgers: whole pomodoros, and the minutes left over.
+    const gp = g.u === 'p' ? Math.floor(g.fgap / pomo + 1e-9) : 0, gm = Math.round((g.fgap - gp * pomo) * 100) / 100;
+    g.size = plan ? g.kids : g.kids + gp;
+    g.msize = g.mkids + (plan ? 0 : gm);
+    if (!g.steps && g.rests) g.open++; // a branch of only rest blocks isn't done before they've run
+    if (l.done) { g.rests = 0; g.counted = plan ? 0 : g.size; g.mcounted = g.msize; g.fc = g.f; g.open = g.openSteps = g.mins = g.gaps = g.mgaps = g.fgaps = 0; g.first = -1; }
+    else if (g.fgap) { g.fgaps += g.fgap; if (plan) g.gaps += g.fgap; else { g.gaps += gp; g.mgaps += gm; g.open++; } }
   }
   // A project step written in minutes: one block of that length. Its progress is minutes run, so "+10 min" on it
   // (which raises the number in the text) leaves ten minutes to run.
   function rollMinutes(g, l, d, i) {
     const complete = l.done || d >= l.mins;
+    // A rest block (`coffee - 10`) runs, but it isn't effort: it adds nothing, and holds nothing open next to real steps.
+    if (l.isBreak) { g.u = 'm'; g.rests = complete ? 0 : 1; return; }
     g.size = g.kids = 0; g.msize = l.mins; g.mcounted = complete ? l.mins : Math.min(d, l.mins); g.steps = 1;
     if (!complete) { g.open = g.openSteps = 1; g.first = i; g.mins = Math.max(0, l.mins - d); }
+    g.u = 'm'; g.f = g.fk = l.mins; g.fc = g.mcounted; g.fl = d;
   }
-  // A project parent written in minutes (`Admin - 1h`): its number is measured against the minutes under it.
-  function rollMinuteBudget(g) {
-    g.size = g.kids; g.mu = true;
-    g.msize = Math.max(g.budget, g.mkids);
-    g.gap = Math.max(0, g.budget - g.mkids);
-    g.over = g.budget ? Math.max(0, g.mkids - g.budget) : 0;
+  // An amount of effort (minutes of focus) in a unit: `m` → "1h 20m"; `p` → "2p 10m", or a bare "2" when it's whole
+  // pomodoros and `bare` is set (a pure-pomodoro branch reads as before: "2 spare", "0/4").
+  function fmtP(fm, bare) {
+    const pomo = S.settings.pomo; let p = Math.floor(fm / pomo + 1e-9), m = Math.round(fm - p * pomo);
+    if (m >= pomo) { p++; m = 0; }
+    if (!m) return bare || !p ? String(p) : `${p}p`;
+    return p ? `${p}p ${fmtDur(m)}` : fmtDur(m);
+  }
+  const fmtU = (fm, u, bare) => (u === 'p' ? fmtP(fm, bare) : fmtDur(fm));
+  const wholeP = (fm) => { const x = fm / S.settings.pomo; return Math.abs(x - Math.round(x)) < 0.02; };
+  // "N pomodoros" when it's whole pomodoros, else "2p 10m" / "1h 20m": for hover titles.
+  const fmtUWords = (fm, u) => (u === 'p' && wholeP(fm) ? plural(Math.round(fm / S.settings.pomo), 'pomodoro') : fmtU(fm, u));
+  // done / size in a node's unit: "1/4" for whole pomodoros, else "1p 15m/3p 5m", or minutes "20m/1h".
+  function fracU(g) {
+    if (g.u !== 'p') return [fmtDur(g.fc), fmtDur(g.f)];
+    const bare = wholeP(g.fc) && wholeP(g.f);
+    return [fmtP(g.fc, bare), fmtP(g.f, bare)];
   }
   // The roll-up node for a branch (or a step, or the whole page when key is null).
   function nodeFor(doc, L, key) {
@@ -615,6 +656,8 @@ Marketing and planning - 3
   // What's left of a step, in its own unit: "2 pomodoros", "10m".
   const stepLeft = (doc, x) => (x.count != null ? plural(Math.max(0, x.count - (doc.progress[x.key] || 0)), 'pomodoro') : fmtDur(Math.max(0, x.mins - (doc.progress[x.key] || 0))));
   const isOpen = (doc, x) => !x.done && (doc.progress[x.key] || 0) < (x.count != null ? x.count : x.mins);
+  // Had its time but not checked, so it asks "done?". A rest block (`coffee - 10`) that has run is simply over.
+  const isDueStep = (doc, x) => !x.done && !x.isBreak && !isOpen(doc, x);
 
   // ─── Lines keep their meaning when they move (docs/MODES.md) ───
   // A bare number means the page's default unit, so a line moving to a page with a different default gets its unit
@@ -624,8 +667,9 @@ Marketing and planning - 3
     return text.split('\n').map((raw) => {
       const t = raw.trim(); if (!t || isComment(t) || isQuestion(t)) return raw;
       const core = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim(), m = taskMatch(core);
-      if (!m || m[3]) return raw;
-      return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from)}$2`);
+      const brk = BREAK_RE.test(core);
+      if (!m || m[3] || defaultUnit(from, brk) === defaultUnit(to, brk)) return raw;
+      return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`);
     }).join('\n');
   }
   // The clipboard remembers which kind of page a copy came from (a private type, plus this window's memory of it).
@@ -665,20 +709,21 @@ Marketing and planning - 3
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
     if (!m || !m[1].trim()) return `<span class="hl-note">${decorate(esc(raw))}</span>`;
-    const cls = kind === 'plan' && BREAK_RE.test(raw) ? 'hl-break' : 'hl-task';
+    const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
     const pre = decorate(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
-    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est)}</span>`;
+    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
   }
-  // A bare number shows the page's unit as faint text after it (`3 pomo`, `20 min`). It's drawn by CSS from data-u,
-  // so it isn't in the text: offsets, the caret and copying never see it (docs/MODES.md, "One language on every page").
-  const GHOST = { plan: 'min', project: 'pomo' };
-  function numHTML(tail, kind, est) {
+  // A bare number shows the page's unit as faint text after it, the letter you'd type (`3 p`, `20 m`; a break word is
+  // always `m`). It's drawn by CSS from data-u, so it isn't in the text: offsets, the caret and copying never see it
+  // (docs/MODES.md, "One language on every page"). The CSS keeps a space before it, so `20 m` never reads as typed `20m`.
+  const GHOST = { plan: 'm', project: 'p' };
+  function numHTML(tail, kind, est, brk) {
     const g = tail.match(/^(\d+(?:\.\d+)?)(\s*)$/);
     if (!g || !GHOST[kind]) return `<span class="hl-num${est}">${esc(tail)}</span>`;
-    return `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${GHOST[kind]}"></span>${g[2]}`;
+    return `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${defaultUnit(kind, brk)}"></span>${g[2]}`;
   }
   // The link or tag under a text offset (for ⌘-click and the "open" chip): { kind: wiki|url|tag, value, start, end }.
   function tokenAt(text, pos) {
@@ -1517,7 +1562,7 @@ Marketing and planning - 3
       return { title: it.title || '', note: it.note || '', isBreak: !!it.isBreak, path: it.path || [] };
     }
     if (r.isBreak) return { title: r.long ? 'Long break' : 'Short break', note: r.branchDone ? `${r.branchDone} is finished, every piece of it.` : r.long ? 'You earned it. Go further than the kitchen.' : 'Stand up, breathe, look at something far away.', isBreak: true, path: [] };
-    return { title: r.title || '', note: r.note || '', isBreak: false, path: taskPath(docById(r.docId), r.taskKey, r.scope) };
+    return { title: r.title || '', note: r.note || '', isBreak: !!r.rest, path: taskPath(docById(r.docId), r.taskKey, r.scope) };
   }
   // Where a step sits ("Launch › Write the copy"), relative to the branch the run is scoped to.
   function taskPath(doc, key, scope) {
@@ -1552,8 +1597,8 @@ Marketing and planning - 3
       // Zoomed in, the run stays inside that branch.
       const L = parseLines(doc.text, 'project'), want = within !== undefined ? within : doc.zoom, zr = want && scopeRange(L, want);
       const scope = zr && inRange(zr, task.line) ? want : null;
-      S.run = { docId, kind: 'project', phase: 'running', isBreak: false, long: false, taskKey: key, lastKey: key, title: task.title, note: task.note, scope, segStart: now, pausedAt: null, extra: 0, startedAt: now, mins: choreMins(doc, task) };
-      afterStart('focus');
+      S.run = { docId, kind: 'project', phase: 'running', isBreak: false, long: false, taskKey: key, lastKey: key, title: task.title, note: task.note, scope, segStart: now, pausedAt: null, extra: 0, startedAt: now, mins: choreMins(doc, task), rest: !!task.isBreak };
+      afterStart(task.isBreak ? 'break' : 'focus');
     };
     if (busyRun() && btn) return arm(btn, 'Switch?', go);
     go();
@@ -1671,12 +1716,12 @@ Marketing and planning - 3
     const doc = docById(r.docId), before = doc ? doneBranches(doc) : new Set(), key = r.taskKey;
     if (doc && key) doc.progress[key] = Math.round(((doc.progress[key] || 0) + r.mins) * 100) / 100;
     const t = doc && key && projectTasks(doc).find((x) => x.key === key);
-    if (t && !t.done && !isOpen(doc, t)) r.ask = { key: t.key, title: t.title, stage: 'q' };
+    if (t && !t.done && !t.isBreak && !isOpen(doc, t)) r.ask = { key: t.key, title: t.title, stage: 'q' };
     choreReady(r, key, doc ? finishedBranch(doc, before, r.scope) : null);
     return doc && (!nextTask(doc, null, r.scope) && !projectStats(doc, r.scope).open) ? 'done' : 'break';
   }
   function choreReady(r, key, branch) {
-    Object.assign(r, { lastKey: key || r.lastKey, taskKey: null, mins: null, chore: true, branchDone: branch || null, won: null, bonus: false, toast: null, wonBranch: null,
+    Object.assign(r, { lastKey: key || r.lastKey, taskKey: null, mins: null, chore: r.rest ? 'rest' : true, rest: false, branchDone: branch || null, won: null, bonus: false, toast: null, wonBranch: null,
       isBreak: false, phase: 'ready', pending: false, pausedAt: null, extra: 0 });
   }
 
@@ -1905,7 +1950,7 @@ Marketing and planning - 3
   // A step that's had its time (a plan block that ran out, a project step at its estimate) but isn't checked: it asks.
   function isDue(doc, l) {
     if (!l || l.type !== 'task' || l.done) return false;
-    if (doc.kind === 'project') return !isOpen(doc, l);
+    if (doc.kind === 'project') return isDueStep(doc, l);
     const P = planSchedule(doc), i = P.tasks.findIndex((x) => x.line === l.line), r = S.run;
     const log = r && r.docId === doc.id && r.kind === 'plan' && r.log ? r.log : [];
     return i >= 0 && !!planDue(doc, l, i, P, log);
@@ -2040,7 +2085,7 @@ Marketing and planning - 3
     } else if (!r.isBreak && r.mins) {
       const doc = docById(r.docId), after = doc && r.taskKey ? { ...doc, progress: { ...doc.progress, [r.taskKey]: (doc.progress[r.taskKey] || 0) + r.mins } } : null;
       const last = !!after && !nextTask(after, null, r.scope) && !projectStats(after, r.scope).open;
-      out.push({ startAt: start, endAt: end, title: r.title, isBreak: false, cue: last ? 'done' : 'break', nTitle: `Time's up on ${r.title}`, nBody: 'Is it done?' });
+      out.push({ startAt: start, endAt: end, title: r.title, isBreak: !!r.rest, cue: last ? 'done' : r.rest ? 'focus' : 'break', nTitle: r.rest ? `${r.title} is over` : `Time's up on ${r.title}`, nBody: r.rest ? 'Ready for the next step?' : 'Is it done?' });
     } else if (!r.isBreak && (r.won || r.bonus)) {
       // The pomodoro already counted; what's left is yours (won time) or a head start (bonus minutes), then the break.
       const b = previewBreak();
@@ -2282,8 +2327,8 @@ Marketing and planning - 3
     } else {
       const liveKey = r && r.docId === doc.id && r.kind === 'project' && !r.isBreak && isActive(r) ? r.taskKey : null;
       projectTasks(doc).forEach((x) => {
-        if (x.key === liveKey) marks[x.line] = 'ln-now';
-        else if (x.done) marks[x.line] = 'ln-done';
+        if (x.key === liveKey) marks[x.line] = 'ln-now' + (x.isBreak ? ' b' : '');
+        else if (x.done || (x.isBreak && !isOpen(doc, x))) marks[x.line] = 'ln-done';
         // At its estimate but not checked: not done yet (it asks "done?"), so it stays lit.
       });
     }
@@ -3381,11 +3426,7 @@ Marketing and planning - 3
       if (l.type === 'q') return qRow(l);
       if (wantsStep(L, l)) return stepHint(l);
       if (l.type === 'group') {
-        if (g0(R.get(l.line))) { out[l.line] = minuteGroupRow(doc, l, R.get(l.line)); return; }
-        const g = R.get(l.line), pct = g.size ? Math.round((g.counted / g.size) * 100) : 0, xm = g.msize ? `<span class="a-xm" title="and ${fmtDur(g.msize)} written in minutes">+${fmtDur(g.msize)}</span>` : '';
-        out[l.line] = !g.open
-          ? { html: `<span class="a-ok">✓</span><span class="a-d${g.logged > g.size ? ' a-over' : ''}" title="${plural(g.logged, 'pomodoro')} logged for ${g.size} planned">${g.logged}/${g.size}</span>${xm}`, cls: 'group done' }
-          : { html: `${sizeNote(doc, l, g)}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${g.counted}/${g.size}</span>${xm}`, cls: 'group' };
+        out[l.line] = projectGroupRow(doc, l, R.get(l.line));
         return;
       }
       if (l.type !== 'task') return;
@@ -3405,41 +3446,46 @@ Marketing and planning - 3
     });
     return out;
   }
-  // A project branch with only minutes in it (no pomodoros) reads in minutes.
-  const g0 = (g) => !g.size && g.msize > 0;
-  function minuteGroupRow(doc, l, g) {
-    const pct = Math.round((g.mcounted / g.msize) * 100);
-    return !g.open ? { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(g.msize)}</span>`, cls: 'group done' }
-      : { html: `${sizeNote(doc, l, g)}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${fmtDur(g.mcounted)}/${fmtDur(g.msize)}</span>`, cls: 'group' };
+  // A project branch: done / size in its own unit (docs/MODES.md, Decided 5), whatever its steps are written in.
+  function projectGroupRow(doc, l, g) {
+    if (!g.f) return { html: g.open ? '' : '<span class="a-ok">✓</span>', cls: 'group' + (g.open ? '' : ' done') }; // only rest blocks
+    const [done, size] = fracU(g);
+    if (!g.open) {
+      const [logged] = fracU({ ...g, fc: g.fl });
+      return { html: `<span class="a-ok">✓</span><span class="a-d${g.fl > g.f ? ' a-over' : ''}" title="${fmtUWords(g.fl, g.u)} logged for ${fmtUWords(g.f, g.u)} planned">${logged}/${size}</span>`, cls: 'group done' };
+    }
+    return { html: `${sizeNote(doc, l, g)}<span class="a-bar"><i style="width:${Math.round((g.fc / g.f) * 100)}%"></i></span><span class="a-d">${done}/${size}</span>`, cls: 'group' };
   }
   // A project step written in minutes: no dots (it isn't pomodoros), a play button and its minutes; then "done?".
   function choreRow(doc, l, liveKey, nx) {
-    const d = doc.progress[l.key] || 0, working = liveKey === l.key, complete = !isOpen(doc, l);
+    const d = doc.progress[l.key] || 0, working = liveKey === l.key, complete = !isOpen(doc, l), b = l.isBreak ? ' b' : '';
     const tail = working
-      ? `<button class="a-live" data-act="openFocus" title="Open timer"><span data-live="clock"></span></button>`
+      ? `<button class="a-live${b}" data-act="openFocus" title="Open timer"><span data-live="clock"></span></button>`
+      : complete && l.isBreak ? `<span class="a-slot"></span><span class="a-d a-ok">${fmtDur(l.mins)} ✓</span>`
       : complete ? projDoneTail(doc, l, d)
-      : `<button class="a-play" data-start="${esc(l.key)}" data-docid="${doc.id}" title="Start ${fmtDur(Math.max(1, l.mins - d))} on this (a block, not a pomodoro)" aria-label="Start ${esc(l.title)}">${ICON.playS}</button><span class="a-d">${d ? `${fmtDur(d)}/` : ''}${fmtDur(l.mins)}</span>`;
+      : `<button class="a-play" data-start="${esc(l.key)}" data-docid="${doc.id}" title="Start ${fmtDur(Math.max(1, l.mins - d))} on this (${l.isBreak ? 'a rest' : 'a block, not a pomodoro'})" aria-label="Start ${esc(l.title)}">${ICON.playS}</button><span class="a-d${b}">${d ? `${fmtDur(d)}/` : ''}${fmtDur(l.mins)}</span>`;
     const asking = complete && !l.done && askOpenOn(doc, l.key);
-    const cls = (working ? 'now' : complete ? (l.done ? 'done' : 'due') : '') + (asking ? ' asking' : '') + (nx && nx.line === l.line ? ' next' : '');
-    return { html: tail, cls, band: working ? 'now' : asking ? 'ask' : '' };
+    const cls = (working ? 'now' : complete ? (l.done || l.isBreak ? 'done' : 'due') : '') + (asking ? ' asking' : '') + (nx && nx.line === l.line ? ' next' : '');
+    return { html: tail, cls, band: working ? 'now' + b : asking ? 'ask' : '' };
   }
   // The total shown next to a zoomed branch's name.
   function zoomSummary(doc, L, root) {
-    const g = rollup(doc, L).get(root), l = L[root], plan = doc.kind === 'plan', f = plan || (g && g.mu) ? fmtDur : String;
+    const g = rollup(doc, L).get(root), l = L[root], plan = doc.kind === 'plan';
     if (l.type === 'task') return plan ? fmtDur(l.mins) + (l.count != null ? ` · ${plural(l.count, 'pomodoro')} with breaks` : '') : l.count == null ? `<b>${fmtDur(doc.progress[l.key] || 0)} / ${fmtDur(l.mins)}</b>` : `<b>${doc.progress[l.key] || 0} / ${l.count}</b> pomodoros`;
     if (!g) return 'no steps yet';
-    const extra = g.over ? ` · <span class="a-over">${f(g.over)} over</span>` : g.gaps ? ` · ${f(g.gaps)} spare` : '';
+    const extra = g.fover ? ` · <span class="a-over">${fmtU(g.fover, g.u, true)} over</span>` : g.fgaps ? ` · ${fmtU(g.fgaps, g.u, true)} spare` : '';
     if (plan) return g.open ? `<b>${fmtDur(g.mins)}</b> · ${plural(g.openSteps, 'step')}${extra}` : `<b>✓</b> ${fmtDur(g.size)}`;
-    if (g0(g)) return `<b>${fmtDur(g.mcounted)} / ${fmtDur(g.msize)}</b>${g.open ? extra : ''}`;
-    return `<b>${g.counted} / ${g.size}</b> pomodoros${g.msize ? ` + ${fmtDur(g.msize)}` : ''}${g.open ? extra : ''}`;
+    if (!g.f) return 'only breaks';
+    const [done, size] = fracU(g);
+    return `<b>${done} / ${size}</b>${g.u === 'p' && wholeP(g.fc) && wholeP(g.f) ? ' pomodoros' : ''}${g.open ? extra : ''}`;
   }
   // Next to a parent with its own number: how its steps compare. Over is gold (information, not failure);
   // the part not broken down yet is quiet, and clicking it opens a line for the next step at the end of the branch.
   function sizeNote(doc, l, g) {
     if (!l.budget || l.done) return '';
-    const mu = doc.kind === 'plan' || g.mu, f = mu ? fmtDur : String, unit = mu ? '' : ' pomodoros';
-    if (g.over) return `<span class="a-over a-est" title="You estimated ${f(l.budget)}${unit}. The steps add up to ${f(g.kids)}, ${f(g.over)} more."><span class="a-est-p">+</span>${f(g.over)}<span class="a-gap-w"> over</span></span>`;
-    if (g.gap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${f(l.budget)}${unit}. The steps so far add up to ${f(g.kids)}, so ${f(g.gap)} isn't split into steps yet${doc.kind === 'plan' ? ' (only steps run)' : ''}. Click to add a step.">${f(g.gap)}<span class="a-gap-w"> spare</span></button>`;
+    const w = (x) => fmtUWords(x, g.u), v = (x) => fmtU(x, g.u, true);
+    if (g.fover) return `<span class="a-over a-est" title="You estimated ${w(g.fb)}. The steps add up to ${w(g.fk)}, ${w(g.fover)} more."><span class="a-est-p">+</span>${v(g.fover)}<span class="a-gap-w"> over</span></span>`;
+    if (g.fgap) return `<button class="a-gap" data-split="${l.line}" data-end="1" data-docid="${doc.id}" title="You estimated ${w(g.fb)}. The steps so far add up to ${w(g.fk)}, so ${w(g.fgap)} isn't split into steps yet${doc.kind === 'plan' ? ' (only steps run)' : ''}. Click to add a step.">${v(g.fgap)}<span class="a-gap-w"> spare</span></button>`;
     return '';
   }
 
@@ -4078,7 +4124,7 @@ Marketing and planning - 3
       return `${seg.isBreak ? 'Break' : 'Focus'} · ${r.items[r.index + 1] ? `${r.index + 1} of ${r.items.length}` : 'last block'}`;
     }
     if (seg.isBreak) { if (r.branchDone) return `${esc(r.branchDone)} is done`; const n = doc && nextTask(doc, r.lastKey, r.scope); return n ? `Then ${esc(n.title)}` : 'Then you are all done'; }
-    if (r.mins) return `Focus · ${fmtDur(r.mins)}, no break after`;
+    if (r.mins) return r.rest ? `Break · ${fmtDur(r.mins)}` : `Focus · ${fmtDur(r.mins)}, no break after`;
     const task = doc && projectTasks(doc).find((x) => x.key === r.taskKey), n = doc ? doc.progress[r.taskKey] || 0 : 0;
     return task ? `Pomodoro ${n + 1} of ${Math.max(task.count, n + 1)}` : 'Pomodoro';
   }
@@ -4191,12 +4237,12 @@ Marketing and planning - 3
         secondary: { act: 'clearRun', label: 'Clear' } };
     }
     // A step at its estimate but not checked isn't picked as the next step, and it isn't "done" either: it asks.
-    const due = !n && doc && projectTasks(doc).find((x) => !isOpen(doc, x) && !x.done);
+    const due = !n && doc && projectTasks(doc).find((x) => isDueStep(doc, x));
     if (due) return { head: 'Is it done?', mark: '', sub: `${esc(due.title)} has had the ${due.count != null ? 'pomodoros' : 'time'} you planned. Check it off, or plan one more.`, secondary: { act: 'clearRun', label: 'Clear' } };
     if (!n) return { head: r.scope && doc ? `${esc(scopeTitle(doc, r.scope))} is done` : 'The whole project is done', mark: 'done', sub: 'Every pomodoro is filled in.', secondary: { act: 'clearRun', label: 'Clear' } };
     const same = n.key === r.lastKey;
     const sub = same ? `${esc(n.title)} has ${stepLeft(doc, n)} left.` : !r.branchDone && last && !r.chore ? `${esc(last.title)} is done. Up next is ${esc(n.title)}.` : `Up next is ${esc(n.title)}.`;
-    return { head: r.branchDone ? head : same ? 'Back to it?' : r.chore ? 'Time’s up' : 'Break is over', mark: r.branchDone ? 'done' : '', sub,
+    return { head: r.branchDone ? head : same ? 'Back to it?' : r.chore === 'rest' ? 'Break is over' : r.chore ? 'Time’s up' : 'Break is over', mark: r.branchDone ? 'done' : '', sub,
       primary: { act: 'go', key: n.key, label: `${same ? 'Continue' : 'Start'} · ${esc(n.title)}` }, secondary: { act: 'clearRun', label: 'Later' } };
   }
   function betweenHTML(r, doc, where, kbd) {
@@ -4293,7 +4339,7 @@ Marketing and planning - 3
       if (w) next = w.sub;
       else if (r.bonus) next = runSub(r);
       else if (r.kind === 'plan') { const n = r.items[r.index + 1]; next = n ? `Next <b>${esc(n.title)}</b> · ${fmtDur(n.mins)}` : 'Last block. Finish strong.'; }
-      else if (!seg.isBreak && r.mins) next = 'Then it asks if it’s done';
+      else if (r.mins) next = r.rest ? 'Then the next step' : 'Then it asks if it’s done';
       else if (!seg.isBreak) { const b = previewBreak(); next = `Then a ${b.long ? 'long' : 'short'} break · ${b.mins} min`; }
       else { const n = nextTask(doc, r.lastKey, r.scope); next = n ? `Then <b>${esc(n.title)}</b>` : 'Then you are all done'; }
       return `${notes}<div class="pn ${seg.isBreak ? 'b' : ''}${w ? ' won' : ''}">
