@@ -43,11 +43,11 @@
     return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
   }
 
-  // Units are per line, as measure() in the app: m, h and p mean the same on every page; a bare number takes the
+  // Units are per line, as measure() in web/app.js: m, h and p mean the same on every page; a bare number takes the
   // page's default (plan: minutes, project: pomodoros). `mins` includes the breaks inside a line in pomodoros;
   // `count` is set only on lines in pomodoros. (The demo runs a plan's 2p as one 55 min block; the app runs its parts.)
   const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
-  function measure(n, u, kind) {
+  function measureUnit(n, u, kind) {
     u = (u || '').toLowerCase();
     const unit = !u ? (kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
     if (unit !== 'p') { const mins = Math.round((unit === 'h' ? n * 60 : n) * 100) / 100; return { mins, focus: mins }; }
@@ -70,7 +70,7 @@
       const pm = name.match(/^(.*?)\s*\((.*)\)\s*$/);
       if (pm) name = pm[1].trim() || pm[2].trim();
       const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line) };
-      Object.assign(item, measure(parseFloat(m[2]), m[3], kind));
+      Object.assign(item, measureUnit(parseFloat(m[2]), m[3], kind));
       if (!(item.mins > 0)) return l;
       return Object.assign(l, item);
     });
