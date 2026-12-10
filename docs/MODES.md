@@ -103,6 +103,12 @@ After step 1 was built (session 13's questions, owner, Dec 2026). **5–8 are bu
 7. **Pomodoro lines next to each other in a plan get the breaks between them**, the same as pomodoros inside one line (short, long every `longEvery`), and the schedule includes them.
 8. **Breaks only come between pomodoros.** No break after a minute block, on any page; a pomodoro followed by a minute block (or a minute block by a pomodoro) has no break between them.
 
+Settled by session 14, with the owner's go-ahead to make the calls (Dec 2026):
+9. **A project's page totals read in one unit**, like a parent with no number: `1p 20m / 10p 5m`. The pomodoros/minutes split is only in `? left`'s hover.
+10. **The break between two pomodoro lines runs on the second line**, not on a row of its own: every row is a line of your text.
+11. **A rest block in a project runs when the run reaches it.** You wrote it there on purpose.
+12. **A plan parent in `h`/`m` is a box of clock time**, so the breaks between its pomodoros count in it (`Deep - 3h` with `2p` and `30m`: `1h 35m spare`). This narrows 5 for plans.
+
 ## Where this touches the code (for whoever builds it)
 - `parseLines` (`web/app.js`, Parser): units are per line, not per page. A line keeps `mins` and, when it's in pomodoros, `count`, whatever the page kind; `kind` only supplies the default unit.
 - `planSnapshot` and the timer engine: a plan item with a `count` expands into focus/break segments; `segMins` and `segInfo` already know both shapes.
