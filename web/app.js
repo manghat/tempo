@@ -602,6 +602,33 @@ Marketing and planning - 3
   const stepLeft = (doc, x) => (x.count != null ? plural(Math.max(0, x.count - (doc.progress[x.key] || 0)), 'pomodoro') : fmtDur(Math.max(0, x.mins - (doc.progress[x.key] || 0))));
   const isOpen = (doc, x) => !x.done && (doc.progress[x.key] || 0) < (x.count != null ? x.count : x.mins);
 
+  // ─── Lines keep their meaning when they move (docs/MODES.md) ───
+  // A bare number means the page's default unit, so a line moving to a page with a different default gets its unit
+  // written in (`- 2` becomes `- 2p`). Only bare task numbers change; everything else is left exactly as it was.
+  function writeUnits(text, from, to) {
+    if (!from || from === to || !GHOST[from]) return text;
+    return text.split('\n').map((raw) => {
+      const t = raw.trim(); if (!t || isComment(t) || isQuestion(t)) return raw;
+      const core = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim(), m = taskMatch(core);
+      if (!m || m[3]) return raw;
+      return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from)}$2`);
+    }).join('\n');
+  }
+  // The clipboard remembers which kind of page a copy came from (a private type, plus this window's memory of it).
+  const CLIP_KIND = 'application/x-tempo-kind';
+  let lastClip = null;
+  function clipFrom(e, text, d) {
+    e.clipboardData.setData('text/plain', text);
+    if (!d) return;
+    try { e.clipboardData.setData(CLIP_KIND, d.kind); } catch (x) {}
+    lastClip = { text, kind: d.kind };
+  }
+  function clipInto(e, text, d) {
+    let from = null; try { from = e.clipboardData.getData(CLIP_KIND) || null; } catch (x) {}
+    if (!from && lastClip && lastClip.text === text) from = lastClip.kind;
+    return d ? writeUnits(text, from, d.kind) : text;
+  }
+
   // ───────────────────────── Syntax colour ─────────────────────────
   const linkify = (html) => html.replace(URL_RE, (u) => `<span class="hl-link">${u}</span>`);
   const unesc = (h) => h.replace(/&(amp|lt|gt|quot|#39);/g, (_, c) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[c]));
@@ -2724,9 +2751,9 @@ Marketing and planning - 3
       const first = inLead(val, s0);
       insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'), 'paste');
     }
-    ce.addEventListener('copy', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); e.clipboardData.setData('text/plain', selText()); });
-    ce.addEventListener('cut', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); e.clipboardData.setData('text/plain', selText()); replace(s0, s1, '', 'cut'); });
-    ce.addEventListener('paste', (e) => { e.preventDefault(); readSel(); const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t) pasteText(t); });
+    ce.addEventListener('copy', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); clipFrom(e, selText(), doc()); });
+    ce.addEventListener('cut', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); clipFrom(e, selText(), doc()); replace(s0, s1, '', 'cut'); });
+    ce.addEventListener('paste', (e) => { e.preventDefault(); readSel(); const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t) pasteText(clipInto(e, t, doc())); });
 
     ce.addEventListener('blur', () => {
       reveal();
@@ -3334,7 +3361,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, parseLines, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
