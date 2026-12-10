@@ -18,12 +18,15 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 
 ## Syntax rules (settled)
 - A task needs a separator (`Task - 20`, `Task: 20`) **or** an explicit unit (`Task 20m`). So "read chapter 5" stays a note.
-- Plan: number = minutes; `h` hours, `p` pomodoros. Words like break/lunch/walk/coffee make a rest block.
-- Project: number = pomodoros, not minutes; `90m`/`2h` get converted and rounded.
+- **Units are per line, the same on every page** (Dec 2026, replacing "the page kind decides"; design in `docs/MODES.md`): `m` minutes, `h` hours, `p` pomodoros. A bare number takes the page's default: minutes in a plan, pomodoros in a project. The editor shows that unit as faint text after a bare number (`3 pomo`, `20 min`); it isn't in the text.
+  - `p` is a real pomodoro everywhere. In a plan, `Proposal - 2p` runs focus, short break, focus (a long break every N pomodoros, counted across the run), takes 55 min on the schedule, shows dots for this run and asks "done?" at the end. Start times after it include its break.
+  - Minutes are a plain block everywhere. In a project, `Reply to Sam - 15m` runs 15 minutes straight (no break after, not rounded to a pomodoro), then asks "done?"; "+10 min" raises it in the text. Projects count minutes as minutes, beside the pomodoros: `6 pomodoros + 15m`.
+  - Moving a line to a page with a different default (paste) writes its unit in: `- 2` becomes `- 2p`.
+  - Words like break/lunch/walk/coffee make a rest block in a plan.
 - `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `#` straight before a letter is a tag (see "Tags and links").
 - **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it counts the larger of its own number and what its steps add up to (see Roll-up below). Steps run; branches don't.
 - `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
-- The two modes intentionally differ in what the number means; the UI says so under the title ("numbers are minutes" / "numbers are pomodoros") and in the `?` guide.
+- A time that includes breaks says so (`? left` → `… · 3h 25m with breaks`, `? finish` → `6:40 pm, with breaks, if nonstop`); one that's only focus says "of focus". Where the answer column cuts an answer short, its hover title has the whole sentence.
 
 ## Decisions already made
 - **"+" next to a task's dots plans one more pomodoro** (raises the estimate in the text). Clicking a dot logs/unlogs a pomodoro. Trade-off accepted: raising the estimate hides the gold "over estimate" signal for that task.

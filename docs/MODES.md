@@ -1,6 +1,6 @@
 # Plans and projects: one language, two questions
 
-Status: **agreed with the owner (Dec 2026), not built yet.** The owner's answers are under "Decided" at the end.
+Status: **agreed with the owner (Dec 2026).** Step 1 (one language, faint units, the breaks wording) **is built** (session 13, `docs/handoff/13-units.REPORT.md`); steps 2–4 are not. The owner's answers are under "Decided" at the end.
 
 The owner (Dec 2026): "I am constantly thrown off by the need for p vs no p for pomodoro bits and I am not sure how it overlaps across plan and project. I think the initial direction was not very well thought through."
 
