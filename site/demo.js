@@ -43,6 +43,17 @@
     return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
   }
 
+  // Units are per line, as measure() in the app: m, h and p mean the same on every page; a bare number takes the
+  // page's default (plan: minutes, project: pomodoros). `mins` includes the breaks inside a line in pomodoros;
+  // `count` is set only on lines in pomodoros. (The demo runs a plan's 2p as one 55 min block; the app runs its parts.)
+  const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
+  function measure(n, u, kind) {
+    u = (u || '').toLowerCase();
+    const unit = !u ? (kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
+    if (unit !== 'p') { const mins = Math.round((unit === 'h' ? n * 60 : n) * 100) / 100; return { mins, focus: mins }; }
+    const count = Math.max(1, Math.round(n));
+    return { count, focus: count * POMO, mins: withBreaks(count) };
+  }
   function parse(text, kind) {
     const L = text.split('\n').map((raw, i) => {
       const t = raw.trim();
@@ -58,12 +69,9 @@
       let name = m[1].trim();
       const pm = name.match(/^(.*?)\s*\((.*)\)\s*$/);
       if (pm) name = pm[1].trim() || pm[2].trim();
-      const n = parseFloat(m[2]), u = (m[3] || '').toLowerCase();
-      const isH = /^h/.test(u), isM = /^m/.test(u), isP = /^(p|x)/.test(u);
       const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line) };
-      if (kind === 'plan') item.mins = Math.round((isH ? n * 60 : isP ? n * POMO : n) * 100) / 100;
-      else item.count = Math.max(1, Math.round(isH ? (n * 60) / POMO : isM ? n / POMO : n));
-      if (!(item.mins > 0 || item.count > 0)) return l;
+      Object.assign(item, measure(parseFloat(m[2]), m[3], kind));
+      if (!(item.mins > 0)) return l;
       return Object.assign(l, item);
     });
     const stack = [];
@@ -98,14 +106,14 @@
       if (l.type !== 'task' && !l.group) continue;
       const g = get(i);
       if (l.step) {
-        const d = P[l.key] || 0, ok = plan ? l.done : l.done || d >= l.count;
-        g.size = plan ? l.mins : l.count; g.counted = plan ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
+        const d = P[l.key] || 0, mins = !plan && l.count == null, ok = plan || mins ? l.done : l.done || d >= l.count;
+        g.size = plan ? l.mins : mins ? 0 : l.count; g.msize = mins ? l.mins : 0; g.counted = plan || mins ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
       } else {
-        g.budget = l.type === 'task' ? (plan ? l.mins : l.count) : 0;
+        g.budget = l.type === 'task' ? (plan ? l.mins : l.count || 0) : 0;
         g.size = plan ? g.kids : Math.max(g.budget, g.kids); g.gap = Math.max(0, g.budget - g.kids); g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
         if (l.done) { g.counted = plan ? 0 : g.size; g.open = 0; g.gaps = 0; } else if (g.gap) { g.gaps += g.gap; if (!plan) g.open++; }
       }
-      const p = get(l.parent); p.kids += g.size; p.counted += g.counted; p.open += g.open; p.gaps += g.gaps;
+      const p = get(l.parent); p.kids += g.size; p.counted += g.counted; p.open += g.open; p.gaps += g.gaps; p.msize = (p.msize || 0) + (g.msize || 0);
     }
     R.get(-1).size = R.get(-1).kids;
     return R;
@@ -135,7 +143,10 @@
     const pre = linkify(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
-    return `<span class="${cls}">${pre}<span class="hl-num${bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : ''}">${esc(m[2])}</span></span>`;
+    // A bare number shows the page's unit faintly after it (drawn by CSS from data-u, not part of the text).
+    const est = bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : '', g = m[2].match(/^(\d+(?:\.\d+)?)(\s*)$/);
+    const num = g ? `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${kind === 'plan' ? 'min' : 'pomo'}"></span>${g[2]}` : `<span class="hl-num${est}">${esc(m[2])}</span>`;
+    return `<span class="${cls}">${pre}${num}</span>`;
   }
   const budMarks = (L, R) => { const b = []; L.forEach((l) => { if (l.group && l.type === 'task') b[l.i] = R.get(l.i).over ? 'over' : 'est'; }); return b; };
 
@@ -192,7 +203,7 @@
       const hint = { html: '<span class="a-q">ask finish · left · focus · breaks · next</span>', cls: 'a-hint' };
       if (!q) return hint;
       if (!pick.length) return { html: '<span class="a-q">no blocks yet</span>', cls: 'a-hint' };
-      const left = pick.filter((s) => !passed(s)), total = sum(pick, (s) => s.mins), focus = sum(pick.filter((s) => !s.isBreak), (s) => s.mins), end = endOf(pick);
+      const left = pick.filter((s) => !passed(s)), total = sum(pick, (s) => s.mins), focus = sum(pick.filter((s) => !s.isBreak), (s) => s.focus), end = endOf(pick);
       const a = (h) => ({ html: `<span class="a-q">${h}</span>` });
       if (/finish|end|done|when|until/.test(q)) return a(left.length ? `${live ? '' : 'if you start now, '}${fmtTime(end)}` : 'done');
       if (/left|remain/.test(q)) return a(live ? `${fmtDur(Math.max(0, Math.ceil((end - now) / 60000)))} left` : `${fmtDur(total)} planned`);
@@ -224,7 +235,7 @@
   // ───────────── Project model ─────────────
   function projModel(ed, now) {
     const L = parse(ed.text, 'project'), P = ed.progress, r = ed.run;
-    const steps = L.filter((l) => l.step), got = (s) => P[s.key] || 0;
+    const steps = L.filter((l) => l.step && l.count != null), got = (s) => P[s.key] || 0;
     const isDone = (s) => s.done || got(s) >= s.count;
     if (r && r.phase === 'running' && now - r.segStart >= POMO * 60000) logPomo(ed);
     const RU = rollup(L, 'project', P);
@@ -247,6 +258,8 @@
         return;
       }
       if (!l.step) { if (l.done && l.type !== 'blank') dim.add(l.i); return; }
+      // A line in minutes is a small chore: one block of its minutes, no dots.
+      if (l.count == null) { if (l.done) dim.add(l.i); rows[l.i] = { html: `${l.done ? '<span class="a-ok">✓</span>' : ''}<span class="a-d">${fmtDur(l.mins)}</span>`, cls: l.done ? 'done' : '' }; return; }
       const g = got(l), n = Math.max(l.count, g), running = runStep === l;
       let dots = '';
       for (let k = 0; k < n; k++) {
@@ -266,11 +279,13 @@
       if (!q) return hint;
       const st = stats(G), a = (h) => ({ html: `<span class="a-q">${h}</span>` });
       if (!st.planned) return { html: '<span class="a-q">no tasks yet</span>', cls: 'a-hint' };
-      const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
+      const xm = G.msize ? ` + ${fmtDur(G.msize)}` : '';
       if (/day/.test(q)) return a(st.left ? `${plural(Math.ceil(st.left / 8), 'day')} at 8 a day` : 'all done');
-      if (/left|remain/.test(q)) return a(st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} spare)` : ''} · ${fmtDur(withBreaks(st.left))}` : 'all done');
+      // A time that includes breaks says so; one that's only focus says "of focus" (docs/MODES.md).
+      if (/left|remain/.test(q)) return a(st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} spare)` : ''} · ${fmtDur(withBreaks(st.left))} with breaks` : 'all done');
       if (/done|progress/.test(q)) return a(`${st.counted} of ${st.planned}`);
-      if (/total|estimate/.test(q)) return a(`${plural(st.planned, 'pomodoro')} · ${fmtDur(st.planned * POMO)} focus`);
+      if (/total|estimate/.test(q)) return a(`${plural(st.planned, 'pomodoro')}${xm} · ${fmtDur(st.planned * POMO + (G.msize || 0))} of focus`);
+      if (/finish|when|end/.test(q)) return a(st.left ? `${fmtTime(now + withBreaks(st.left) * 60000)}, with breaks, if nonstop` : 'all done');
       if (/next/.test(q)) { const n = pick.find((s) => !isDone(s)); return a(n ? esc(n.title) : st.left ? 'no step planned yet' : 'all done'); }
       return hint;
     }
