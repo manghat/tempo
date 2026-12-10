@@ -576,15 +576,28 @@ Marketing and planning - 3
   // A plan line in pomodoros (`Proposal - 2p`) runs real pomodoros: its block is focus, break, focus (`segs`), and
   // its `mins` include those breaks. Long breaks come every `longEvery` pomodoros, counted across the run.
   // A break line written in pomodoros (`walk - 1p`) is only a length.
+  // Pomodoro lines back to back in the run (`A - 1p`, `B - 1p`; Decided 7) get the break between them too. It belongs to
+  // neither line's text: it's the first part of the second line's block (`lead`, its minutes in `x.lead`), so the
+  // first line ends (and asks) when its focus does, and the second line's start time is when its focus starts.
+  // Only what runs is in `items`: a checked line between two others isn't there, so they're back to back.
   function planPomos(items) {
-    let n = 0;
+    const { short, long, longEvery } = S.settings;
+    let n = 0, prev = false;
     items.forEach((x) => {
-      if (x.count == null || x.isBreak) { delete x.count; x.focus = x.isBreak ? 0 : x.mins; return; }
-      x.segs = pomoSegs(x.count, n); n += x.count;
+      x.lead = 0;
+      if (x.count == null || x.isBreak) { delete x.count; x.focus = x.isBreak ? 0 : x.mins; prev = false; return; }
+      x.segs = pomoSegs(x.count, n);
+      if (prev) { const lg = n % longEvery === 0; x.segs.unshift({ mins: lg ? long : short, isBreak: true, long: lg, lead: true }); x.lead = x.segs[0].mins; }
+      n += x.count; prev = true;
       x.mins = x.segs.reduce((a, sg) => a + sg.mins, 0);
     });
     return items;
   }
+  // Pomodoros finished before part k of a block, and the cue a block starts with (its lead break, if it has one).
+  const pomosBefore = (it, k) => it.segs.slice(0, k).filter((sg) => !sg.isBreak).length;
+  const cueOf = (it) => (it.isBreak || (it.segs && it.segs[0].isBreak) ? 'break' : 'focus');
+  // When a plan block's own time starts (after its lead break), for the start time on its line.
+  const shownAt = (P, i) => P.at.get(P.tasks[i].line) + (P.tasks[i].lead || 0) * 60000;
   // ⌘⇧↵ on page lines `fs`: check them off, or uncheck them when they're all done already.
   // Unchecking a line that's only done because a parent is checked moves the check down: the parent is unchecked
   // and everything else that was done under it gets its own ✓, so only that line (and the branches around it) reopen.
@@ -1507,11 +1520,26 @@ Marketing and planning - 3
     L.forEach((l) => { if (l.type === 'group' && !R.get(l.line).open) out.add(l.key); });
     return out;
   }
-  function remainingWithBreaks(n) {
-    const { pomo, short, long, longEvery } = S.settings;
-    if (!n) return 0;
-    const breaks = n - 1, longs = Math.floor(breaks / longEvery);
-    return n * pomo + (breaks - longs) * short + longs * long;
+  // How long what's left of a project takes on the clock, run in order nonstop: its pomodoros, a break only between two
+  // pomodoros (long every `longEvery`), blocks in minutes and rest blocks as written (Decided 8). The spare part, not
+  // split into steps yet, is counted last, as whole pomodoros and then its minutes.
+  function projectRunMins(doc, scope) {
+    const L = parseLines(doc.text, 'project'), rg = scopeRange(L, scope) || scopeRange(L, null), st = projectStats(doc, scope);
+    const { pomo, short, long, longEvery } = S.settings, seq = [];
+    L.forEach((x) => {
+      if (x.type !== 'task' || !inRange(rg, x.line) || !isOpen(doc, x)) return;
+      const d = doc.progress[x.key] || 0;
+      if (x.count != null) for (let k = d; k < x.count; k++) seq.push('p'); else seq.push(x.mins - d);
+    });
+    for (let k = 0; k < st.gap; k++) seq.push('p');
+    if (st.mgap) seq.push(st.mgap);
+    let t = 0, n = 0;
+    seq.forEach((x, i) => {
+      if (x !== 'p') { t += x; return; }
+      if (i && seq[i - 1] === 'p') t += n % longEvery === 0 ? long : short;
+      t += pomo; n++;
+    });
+    return t;
   }
   function previewBreak() {
     const isLong = ((S.pomoStreak || 0) + 1) % S.settings.longEvery === 0;
@@ -1558,7 +1586,7 @@ Marketing and planning - 3
     if (r.won) return { title: r.won.kind === 'breather' ? 'A breather' : `${r.won.title}, done.`, note: '', isBreak: true, won: true, path: [] };
     if (r.kind === 'plan') {
       const it = r.items[r.index] || {}, sg = planSeg(r);
-      if (sg && sg.isBreak) return { title: sg.long ? 'Long break' : 'Short break', note: `Between pomodoros of ${it.title}.`, isBreak: true, path: [...(it.path || []), it.title] };
+      if (sg && sg.isBreak) return { title: sg.long ? 'Long break' : 'Short break', note: sg.lead ? `Between pomodoros. Then ${it.title}.` : `Between pomodoros of ${it.title}.`, isBreak: true, path: [...(it.path || []), it.title] };
       return { title: it.title || '', note: it.note || '', isBreak: !!it.isBreak, path: it.path || [] };
     }
     if (r.isBreak) return { title: r.long ? 'Long break' : 'Short break', note: r.branchDone ? `${r.branchDone} is finished, every piece of it.` : r.long ? 'You earned it. Go further than the kitchen.' : 'Stand up, breathe, look at something far away.', isBreak: true, path: [] };
@@ -1657,7 +1685,7 @@ Marketing and planning - 3
         r.won = null; r.extra = 0;
         if (r.index >= r.items.length) { r.phase = 'done'; r.finishedAt = end; cue = 'done'; break; }
         r.curKey = r.items[r.index].key; r.segStart = end;
-        cue = r.items[r.index].isBreak ? 'break' : 'focus';
+        cue = cueOf(r.items[r.index]);
         continue;
       }
       if (r.kind === 'plan') {
@@ -1676,7 +1704,7 @@ Marketing and planning - 3
         r.index++;
         if (r.index >= r.items.length) { r.phase = 'done'; r.finishedAt = end; cue = 'done'; break; }
         r.curKey = r.items[r.index].key; r.segStart = end;
-        cue = r.items[r.index].isBreak ? 'break' : 'focus';
+        cue = cueOf(r.items[r.index]);
       } else if (!r.isBreak && r.mins) {
         cue = endChore(r, end);
       } else if (!r.isBreak) {
@@ -1693,9 +1721,11 @@ Marketing and planning - 3
         }
         r.lastKey = r.taskKey || r.lastKey; r.taskKey = null;
         r.won = null; r.bonus = false; r.wonBranch = null; r.toast = null;
-        r.isBreak = true; r.long = S.pomoStreak % S.settings.longEvery === 0;
         // The done cue means something real finished: a branch, or everything (nothing runnable and nothing spare).
         cue = doc && ((!nextTask(doc, null, r.scope) && !projectStats(doc, r.scope).open) || r.branchDone) ? 'done' : 'break';
+        // A break only comes between pomodoros (Decided 8): next up is a block in minutes, so no break.
+        if (!breakFollows(doc, r)) { choreReady(r, r.lastKey, r.branchDone); r.chore = 'pomo'; continue; }
+        r.isBreak = true; r.long = S.pomoStreak % S.settings.longEvery === 0;
         if (S.settings.autoBreak) r.segStart = end; else { r.phase = 'ready'; r.pending = true; }
       } else {
         r.phase = 'ready'; r.pending = false; cue = 'focus';
@@ -1719,6 +1749,17 @@ Marketing and planning - 3
     if (t && !t.done && !t.isBreak && !isOpen(doc, t)) r.ask = { key: t.key, title: t.title, stage: 'q' };
     choreReady(r, key, doc ? finishedBranch(doc, before, r.scope) : null);
     return doc && (!nextTask(doc, null, r.scope) && !projectStats(doc, r.scope).open) ? 'done' : 'break';
+  }
+  // After a pomodoro in a project: does a break follow? Only when the step the run picks next is a pomodoro too.
+  // With nothing next (the project or branch is finished, or only spare is left), the break comes as before.
+  // The step the run picks after the running pomodoro, as if it had counted.
+  function upNextAfter(doc, r) {
+    if (!doc || !r.taskKey) return null;
+    return nextTask({ ...doc, progress: { ...doc.progress, [r.taskKey]: (doc.progress[r.taskKey] || 0) + 1 } }, r.taskKey, r.scope);
+  }
+  function breakFollows(doc, r) {
+    const n = doc && nextTask(doc, r.lastKey, r.scope);
+    return !n || n.count != null;
   }
   function choreReady(r, key, branch) {
     Object.assign(r, { lastKey: key || r.lastKey, taskKey: null, mins: null, chore: r.rest ? 'rest' : true, rest: false, branchDone: branch || null, won: null, bonus: false, toast: null, wonBranch: null,
@@ -1785,7 +1826,7 @@ Marketing and planning - 3
         }
         if (atEnd) { r.items = old; r.index = old.length; r.phase = 'done'; r.pausedAt = null; r.finishedAt = now; return 'done'; }
         r.items = items; r.index = idx; r.curKey = items[idx].key;
-        return won ? 'win' : items[idx].isBreak ? 'break' : 'focus';
+        return won ? 'win' : cueOf(items[idx]);
       }
       if (!items.length) return false;
       const idx = locate(items, r.curKey, r.index);
@@ -1829,7 +1870,7 @@ Marketing and planning - 3
     const cue = branch || whole ? 'done' : 'win', mins = Math.round(left / 60000);
     // A block in minutes finished early just ends: no won time, no break (it wasn't a pomodoro).
     if (r.mins) { choreReady(r, t.key, branch); return cue; }
-    if (left < 60000) { startBreakNow(); return cue; }
+    if (left < 60000) { if (breakFollows(doc, { lastKey: t.key, scope: r.scope })) startBreakNow(); else { S.pomoStreak = (S.pomoStreak || 0) + 1; choreReady(r, t.key, branch); r.chore = 'pomo'; } return cue; }
     if (S.settings.earlyFinish === 'roll' && next) {
       Object.assign(r, { taskKey: next.key, lastKey: next.key, title: next.title, note: next.note, bonus: true, bonusFrom: elapsedMs() });
       r.toast = { kind: 'roll', title: t.title, next: next.title, mins, ms: left, until: now + 9000 };
@@ -1865,7 +1906,7 @@ Marketing and planning - 3
     r.won = null; r.extra = 0; r.segStart = now; r.pausedAt = null; r.phase = 'running';
     if (r.index >= r.items.length) { r.phase = 'done'; r.finishedAt = now; cueFired('done', true); return commit(); }
     r.curKey = r.items[r.index].key;
-    cueFired(r.items[r.index].isBreak ? 'break' : 'focus', true); commit();
+    cueFired(cueOf(r.items[r.index]), true); commit();
   }
   // Roll on, then "Take 8 min off instead": the minutes become a breather before the step that just started (run only).
   function takeBreather() {
@@ -2043,6 +2084,8 @@ Marketing and planning - 3
     const items = planSnapshot(doc, scope); if (!items[from]) return shake();
     const now = Date.now();
     S.run = { docId, kind: 'plan', phase: 'running', items, index: from, curKey: items[from].key, scope, log: [], segStart: now, pausedAt: null, extra: 0, startedAt: now };
+    // Started at a block whose break is before it (⌥⌘↵): nothing ran before it, so it starts with its focus.
+    if (items[from].lead) Object.assign(S.run, { sub: 1, subKey: items[from].key, subSpent: 0, subBreaks: 0 });
     afterStart(items[from].isBreak ? 'break' : 'focus');
   }
 
@@ -2068,18 +2111,18 @@ Marketing and planning - 3
           const k = k0 + j, sg = it.segs[k], nx = it.segs[k + 1];
           if (j > 0 || i > r.index || r.won) { start = end; end = start + sg.mins * 60000; }
           out.push({ startAt: start, endAt: end, title: sg.isBreak ? (sg.long ? 'Long break' : 'Short break') : it.title, isBreak: sg.isBreak, cue: nx.isBreak ? 'break' : 'focus',
-            nTitle: nx.isBreak ? `Break · ${it.title}` : `Back to ${it.title}`,
-            nBody: nx.isBreak ? `Pomodoro ${(k + 2) / 2} of ${it.count} done. ${fmtDur(nx.mins)} off.` : `Pomodoro ${(k + 3) / 2} of ${it.count}.` });
+            nTitle: nx.isBreak ? `Break · ${it.title}` : sg.lead ? `Up next: ${it.title}` : `Back to ${it.title}`,
+            nBody: nx.isBreak ? `Pomodoro ${pomosBefore(it, k + 1)} of ${it.count} done. ${fmtDur(nx.mins)} off.` : `${sg.lead ? 'Break is over. ' : ''}Pomodoro ${pomosBefore(it, k + 1) + 1} of ${it.count}.` });
         }
         const lastMins = it.segs && r.more !== it.key ? it.segs[it.segs.length - 1].mins : it.mins;
         if (parts > 1 || i > r.index || r.won) { start = end; end = start + lastMins * 60000; }
-        const nx = r.items[i + 1];
+        const nx = r.items[i + 1], nl = nx && nx.lead ? nx.segs[0] : null;
         out.push({
           startAt: start, endAt: end, title: it.title, isBreak: it.isBreak,
-          cue: nx ? (nx.isBreak ? 'break' : 'focus') : 'done',
+          cue: nx ? cueOf(nx) : 'done',
           // Finishing the last step of a branch is worth saying out loud. Time's up isn't done, so a focus block says so.
-          nTitle: nx ? (it.ends && it.ends.length ? `Time's up on ${it.ends[0]}` : nx.isBreak ? `Break · ${nx.title}${nx.note ? ` (${nx.note})` : ''}` : `Up next: ${nx.title}`) : 'Plan complete',
-          nBody: nx ? `${it.isBreak ? `${it.title} is over. ` : `Time's up on ${it.title}. `}${nx.isBreak ? `${fmtDur(nx.mins)} to recharge.` : `Up next: ${nx.title}, ${fmtDur(nx.mins)}.`}` : `All ${plural(r.items.length, 'block')} done. Nice work.`,
+          nTitle: nx ? (it.ends && it.ends.length ? `Time's up on ${it.ends[0]}` : nx.isBreak ? `Break · ${nx.title}${nx.note ? ` (${nx.note})` : ''}` : nl ? `${nl.long ? 'Long' : 'Short'} break · then ${nx.title}` : `Up next: ${nx.title}`) : 'Plan complete',
+          nBody: nx ? `${it.isBreak ? `${it.title} is over. ` : `Time's up on ${it.title}. `}${nx.isBreak ? `${fmtDur(nx.mins)} to recharge.` : nl ? `${fmtDur(nl.mins)} off, then ${nx.title}.` : `Up next: ${nx.title}, ${fmtDur(nx.mins)}.`}` : `All ${plural(r.items.length, 'block')} done. Nice work.`,
         });
       }
     } else if (!r.isBreak && r.mins) {
@@ -2102,10 +2145,11 @@ Marketing and planning - 3
         last = !nextTask(after, null, r.scope) && !projectStats(after, r.scope).open;
         branch = finishedBranch(after, doneBranches(doc), r.scope);
       }
+      const brk = !doc || !r.taskKey || breakFollows({ ...doc, progress: { ...doc.progress, [r.taskKey]: d } }, { lastKey: r.taskKey, scope: r.scope });
       out.push({ startAt: start, endAt: end, title: r.title, isBreak: false, cue: last || branch ? 'done' : 'break',
         nTitle: last ? (r.scope ? `${scopeTitle(doc, r.scope)} is done` : 'Project complete') : branch ? `${branch} is done` : 'Pomodoro complete',
-        nBody: `${r.title}: ${d} done. ${S.settings.autoBreak ? `${b.title}, ${b.mins} min.` : 'Time for a break.'}` });
-      if (S.settings.autoBreak) out.push({ startAt: end, endAt: end + b.mins * 60000, title: b.title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
+        nBody: `${r.title}: ${d} done. ${!brk ? 'No break: up next is a block in minutes.' : S.settings.autoBreak ? `${b.title}, ${b.mins} min.` : 'Time for a break.'}` });
+      if (S.settings.autoBreak && brk) out.push({ startAt: end, endAt: end + b.mins * 60000, title: b.title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
     } else {
       out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
     }
@@ -3301,13 +3345,13 @@ Marketing and planning - 3
       if (/break|rest/.test(q)) return { html: total - focus ? `${fmtDur(total - focus)} of breaks` : 'no breaks planned', title: pick.some(({ x }) => x.segs) ? 'The break lines, and the breaks between pomodoros.' : '' };
       if (/total|plan|long|length|duration/.test(q)) return { html: `${fmtDur(total)} · ${plural(pick.length, 'block')}` };
       if (/now|current/.test(q)) return { html: P.live ? esc(P.tasks[P.idx].title) : 'not running' };
-      if (/next/.test(q)) { const n = pick.find(({ i }) => i > (P.live ? P.idx : -1)); return { html: n ? `${esc(n.x.title)} at ${fmtTime(P.at.get(n.x.line))}` : 'nothing after this' }; }
+      if (/next/.test(q)) { const n = pick.find(({ i }) => i > (P.live ? P.idx : -1)); return { html: n ? `${esc(n.x.title)} at ${fmtTime(shownAt(P, n.i))}` : 'nothing after this' }; }
       return { html: hint, cls: 'a-hint' };
     }
     const st = projectStats(doc, scope), pomo = S.settings.pomo;
     if (!st.any) return { html: 'no tasks yet', cls: 'a-hint' };
     // A time that includes breaks says so, and so does one that's only focus (docs/MODES.md, "Say when time includes breaks").
-    const withBreaks = remainingWithBreaks(st.left) + st.mleft, focusLeft = st.left * pomo + st.mleft;
+    const withBreaks = projectRunMins(doc, scope), focusLeft = st.left * pomo + st.mleft;
     if (/day/.test(q)) return { html: st.open ? `${plural(Math.ceil((st.left + st.mleft / pomo) / 8), 'day')} at 8 a day` : 'all done' };
     if (/left|remain/.test(q)) return st.open ? { html: `${pomoMins(st.left, st.mleft)}${st.gap || st.mgap ? ` (${pomoMins(st.gap, st.mgap, true)} spare)` : ''} · ${fmtDur(withBreaks)} with breaks`, title: leftSentence(st, withBreaks, focusLeft) } : { html: 'all done' };
     if (/done|progress|complete/.test(q)) return { html: `${st.counted} of ${st.planned}${st.mplanned ? ` · ${fmtDur(st.mcounted)} of ${fmtDur(st.mplanned)}` : ''}${st.over ? ` · ${st.over} over` : ''}` };
@@ -3350,10 +3394,10 @@ Marketing and planning - 3
   function planDots(l, i, P) {
     const x = P.tasks[i]; if (!x || !x.segs) return '';
     const r = S.run, live = P.live && !P.won && i === P.idx, sg = live && planSeg(r);
-    const done = P.live && i < P.idx ? x.count : live ? Math.floor((subOf(r) + 1) / 2) : 0;
+    const done = P.live && i < P.idx ? x.count : live ? pomosBefore(x, subOf(r)) : 0;
     let h = '';
     for (let k = 0; k < x.count; k++) h += `<span class="dot pl${k < done ? ' on' : ''}${sg && !sg.isBreak && k === done ? ' cur' : ''}"></span>`;
-    return `<span class="a-dots" title="${plural(x.count, 'pomodoro')}: ${fmtDur(x.focus)} of focus, ${fmtDur(x.mins - x.focus)} of breaks between them">${h}</span>`;
+    return `<span class="a-dots" title="${plural(x.count, 'pomodoro')}: ${fmtDur(x.focus)} of focus, ${fmtDur(x.mins - x.lead - x.focus)} of breaks between them${x.lead ? `, after a ${fmtDur(x.lead)} break before it` : ''}">${h}</span>`;
   }
   // A focus block whose time ran out and isn't checked: amber "time's up" while the dock asks, then a "done?" chip.
   function planDue(doc, l, i, P, log) {
@@ -3396,8 +3440,9 @@ Marketing and planning - 3
           if (!mine.length) { out[l.line] = { html: `${note}<span class="a-d">${fmtDur(g.mins)}</span>`, cls: 'group' }; return; }
           const live = P.live && !P.won && mine.includes(P.idx);
           const over = live ? '' : note;
-          const start = live ? '' : timeParts(P.at.get(P.tasks[left[0]].line)).clock;
-          const rest = left.reduce((a, i) => a + (P.live && !P.won && i === P.idx ? remainingMs() / 60000 + segTail(r) : P.tasks[i].mins), 0);
+          // Not started yet, the branch starts when its first block's focus does (a break before it isn't the branch's).
+          const start = live ? '' : timeParts(shownAt(P, left[0])).clock;
+          const rest = left.reduce((a, i) => a + (P.live && !P.won && i === P.idx ? remainingMs() / 60000 + segTail(r) : P.tasks[i].mins), 0) - (live ? 0 : P.tasks[left[0]].lead || 0);
           out[l.line] = { html: `<span class="a-t">${live ? `until ${timeParts(stepEnd(P, left[left.length - 1])).clock}` : start}</span>${over}<span class="a-d">${fmtDur(live ? Math.ceil(rest) : rest)}</span>`, cls: 'group' + (live ? ' live' : '') };
           return;
         }
@@ -3407,7 +3452,7 @@ Marketing and planning - 3
         const due = i != null && planDue(doc, l, i, P, log); if (due) { out[l.line] = due; return; }
         if (i == null) { out[l.line] = { html: `<span class="a-d${brk}">${fmtDur(l.mins)}</span>`, cls: 'oos' }; return; }
         if (P.live && i < P.idx) {
-          const m = took(l, i), diff = m != null && Math.round(m) !== Math.round(l.mins);
+          const m0 = took(l, i), m = m0 != null ? m0 - (P.tasks[i].lead || 0) : null, diff = m != null && Math.round(m) !== Math.round(l.mins);
           out[l.line] = { html: `${planDots(l, i, P)}<span class="a-ok">✓</span><span class="a-d${diff && m > l.mins ? ' a-over' : ''}" ${diff ? `title="Planned ${fmtDur(l.mins)}"` : ''}>${fmtDur(m != null ? m : l.mins)}</span>`, cls: 'done' };
           return;
         }
@@ -3416,7 +3461,7 @@ Marketing and planning - 3
           out[l.line] = { html: `${planDots(l, i, P)}<button class="a-live${sb}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'now', band: 'now' + sb };
           return;
         }
-        out[l.line] = { html: `${!l.isBreak && l.mins > big ? splitBtn(doc, l) : ''}<span class="a-t">${timeParts(P.at.get(l.line)).clock}</span>${planDots(l, i, P)}<span class="a-d${brk}">${fmtDur(P.tasks[i].mins)}</span>` };
+        out[l.line] = { html: `${!l.isBreak && l.mins > big ? splitBtn(doc, l) : ''}<span class="a-t"${P.tasks[i].lead ? ` title="After a ${fmtDur(P.tasks[i].lead)} break between pomodoros"` : ''}>${timeParts(shownAt(P, i)).clock}</span>${planDots(l, i, P)}<span class="a-d${brk}">${fmtDur(P.tasks[i].mins - P.tasks[i].lead)}</span>` };
       });
       return out;
     }
@@ -3495,7 +3540,7 @@ Marketing and planning - 3
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
-      nextTask, winsAnswer, syncRunFromDoc, advance, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary };
+      nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary };
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
@@ -4120,7 +4165,7 @@ Marketing and planning - 3
   function runEyebrow(r, doc, seg) {
     if (r.kind === 'plan') {
       const sg = planSeg(r), it = r.items[r.index], k = subOf(r);
-      if (sg) return sg.isBreak ? `${sg.long ? 'Long' : 'Short'} break · ${(k + 1) / 2} of ${it.count} done` : `Pomodoro ${k / 2 + 1} of ${it.count}`;
+      if (sg) return sg.lead ? `${sg.long ? 'Long' : 'Short'} break · then ${esc(it.title)}` : sg.isBreak ? `${sg.long ? 'Long' : 'Short'} break · ${pomosBefore(it, k)} of ${it.count} done` : `Pomodoro ${pomosBefore(it, k) + 1} of ${it.count}`;
       return `${seg.isBreak ? 'Break' : 'Focus'} · ${r.items[r.index + 1] ? `${r.index + 1} of ${r.items.length}` : 'last block'}`;
     }
     if (seg.isBreak) { if (r.branchDone) return `${esc(r.branchDone)} is done`; const n = doc && nextTask(doc, r.lastKey, r.scope); return n ? `Then ${esc(n.title)}` : 'Then you are all done'; }
@@ -4242,7 +4287,7 @@ Marketing and planning - 3
     if (!n) return { head: r.scope && doc ? `${esc(scopeTitle(doc, r.scope))} is done` : 'The whole project is done', mark: 'done', sub: 'Every pomodoro is filled in.', secondary: { act: 'clearRun', label: 'Clear' } };
     const same = n.key === r.lastKey;
     const sub = same ? `${esc(n.title)} has ${stepLeft(doc, n)} left.` : !r.branchDone && last && !r.chore ? `${esc(last.title)} is done. Up next is ${esc(n.title)}.` : `Up next is ${esc(n.title)}.`;
-    return { head: r.branchDone ? head : same ? 'Back to it?' : r.chore === 'rest' ? 'Break is over' : r.chore ? 'Time’s up' : 'Break is over', mark: r.branchDone ? 'done' : '', sub,
+    return { head: r.branchDone ? head : same ? 'Back to it?' : r.chore === 'rest' ? 'Break is over' : r.chore === 'pomo' ? 'Pomodoro done' : r.chore ? 'Time’s up' : 'Break is over', mark: r.branchDone ? 'done' : '', sub,
       primary: { act: 'go', key: n.key, label: `${same ? 'Continue' : 'Start'} · ${esc(n.title)}` }, secondary: { act: 'clearRun', label: 'Later' } };
   }
   function betweenHTML(r, doc, where, kbd) {
@@ -4340,7 +4385,7 @@ Marketing and planning - 3
       else if (r.bonus) next = runSub(r);
       else if (r.kind === 'plan') { const n = r.items[r.index + 1]; next = n ? `Next <b>${esc(n.title)}</b> · ${fmtDur(n.mins)}` : 'Last block. Finish strong.'; }
       else if (r.mins) next = r.rest ? 'Then the next step' : 'Then it asks if it’s done';
-      else if (!seg.isBreak) { const b = previewBreak(); next = `Then a ${b.long ? 'long' : 'short'} break · ${b.mins} min`; }
+      else if (!seg.isBreak) { const b = previewBreak(), n = upNextAfter(doc, r); next = n && n.count == null ? `Then <b>${esc(n.title)}</b>, no break` : `Then a ${b.long ? 'long' : 'short'} break · ${b.mins} min`; }
       else { const n = nextTask(doc, r.lastKey, r.scope); next = n ? `Then <b>${esc(n.title)}</b>` : 'Then you are all done'; }
       return `${notes}<div class="pn ${seg.isBreak ? 'b' : ''}${w ? ' won' : ''}">
           <div class="pn-ring"><svg viewBox="0 0 52 52"><circle class="pn-track" cx="26" cy="26" r="22"/><circle class="pn-prog" data-live="pnring" cx="26" cy="26" r="22" stroke-dasharray="${C}" stroke-dashoffset="${C * fracDone()}"/></svg></div>

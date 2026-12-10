@@ -363,8 +363,8 @@
       const d = doc('plan', 'A - 3p\nB - 2p');
       const items = T.planSnapshot(d, null);
       eq('A', items[0].segs.map((s) => s.mins), [25, 5, 25, 5, 25]);
-      eq('B: the break after the 4th pomodoro is long', items[1].segs.map((s) => s.mins), [25, 15, 25]);
-      eq('B mins', items[1].mins, 65);
+      eq('B: a short break before it (after the 3rd), and the one after the 4th is long', items[1].segs.map((s) => s.mins), [5, 25, 15, 25]);
+      eq('B mins', items[1].mins, 70);
     });
     check('units · a plan line in pomodoros shows dots and its length with breaks', ({ has }) => {
       const d = doc('plan', 'Proposal - 2p');
@@ -493,6 +493,103 @@
         eq('next is edit', T.nextTask(d, S.run.lastKey, null).key, 'edit');
         has('coffee reads done', rowRaw(d, 'coffee').cls, 'done'); has('coffee ✓', row(d, 'coffee'), '✓');
       } finally { S.docs = keepDocs; S.run = keepRun; }
+    });
+
+    // ─── Breaks only between pomodoros (docs/MODES.md, Decided 7 and 8) ───
+    check('plan · back-to-back pomodoro lines get a break between them', ({ eq, has }) => {
+      const d = doc('plan', 'A - 1p\nB - 1p\nEmail - 20\nC - 1p\n? breaks\n? focus');
+      const P = T.planSchedule(d), [a, b, e, c] = P.tasks;
+      eq('A has none before it', a.lead, 0); eq('B: 5m before it', [b.lead, b.mins, b.segs.map((s) => s.mins)], [5, 30, [5, 25]]);
+      eq('a minute block between: none', [e.lead, c.lead], [0, 0]);
+      eq('B starts after the break', P.at.get(1) - P.at.get(0), 25 * 60000);
+      eq('Email starts after B', P.at.get(2) - P.at.get(1), 30 * 60000);
+      eq('totals', [P.total, P.focus, P.breaks], [100, 95, 5]);
+      has('? breaks', ans(d, '? breaks').text, '5m of breaks'); has('? focus', ans(d, '? focus').text, '1h 35m of focus');
+      has('B row shows its own 25m', row(d, 'B'), '25m');
+      const t = (k) => { const r = T.ledgerRows(d)[k]; return strip(r.html).match(/\d+:\d\d/)[0]; };
+      const mins = (h) => { const [x, y] = h.split(':').map(Number); return x * 60 + y; };
+      eq('B shows its focus start, 30m after A', (mins(t(1)) - mins(t(0)) + 720) % 720, 30);
+    });
+    check('plan · a checked pomodoro line between two others: the two are back to back', ({ eq }) => {
+      const d = doc('plan', 'A - 1p\n✓ B - 1p\nC - 1p');
+      const items = T.planSnapshot(d, null); eq('C has the break', [items.length, items[1].key, items[1].lead], [2, 'c', 5]);
+    });
+    check('plan · long breaks between lines count across the run', ({ eq }) => {
+      const d = doc('plan', 'A - 2p\nB - 2p\nC - 1p');
+      const items = T.planSnapshot(d, null);
+      eq('B', items[1].segs.map((s) => s.mins), [5, 25, 5, 25]); eq('C: after the 4th, long', items[2].segs[0].mins, 15);
+    });
+    check('plan · running A - 1p then B - 1p: focus, the break (on B), focus; A asks when its focus ends', ({ eq, has }) => {
+      const d = doc('plan', 'A - 1p\nB - 1p', {}, { id: 'leadplan' });
+      const keepDocs = S.docs, keepRun = S.run;
+      S.docs = [d];
+      try {
+        const items = T.planSnapshot(d, null), now = Date.now();
+        S.run = { docId: d.id, kind: 'plan', phase: 'running', items, index: 0, curKey: 'a', scope: null, log: [], segStart: now - 25.5 * 60000, pausedAt: null, extra: 0, startedAt: now };
+        T.advance(true);
+        eq('on B, its break part', [S.run.index, S.run.sub || 0, T.segInfo().isBreak, T.segInfo().title], [1, 0, true, 'Short break']);
+        eq('A asks', S.run.ask && S.run.ask.key, 'a');
+        eq('A logged as 25m', Math.round(S.run.log[0].mins), 25);
+        has('the band is on B, as a break', rowRaw(d, 'B').band, 'now b');
+        has('eyebrow', T.runEyebrow(S.run, d, T.segInfo()), 'Short break · then B');
+        const tl = T.timeline(); eq('timeline: break then B', tl.map((x) => [x.isBreak, Math.round((x.endAt - x.startAt) / 60000)]), [[true, 5], [false, 25]]);
+        S.run.segStart = Date.now() - 5.5 * 60000; T.advance(true);
+        eq('B focus', [S.run.index, S.run.sub, T.segInfo().isBreak], [1, 1, false]);
+        S.run.segStart = Date.now() - 25.5 * 60000; T.advance(true);
+        eq('done; B logged with its break', [S.run.phase, Math.round(S.run.log[1].mins), Math.round(S.run.log[1].breaks)], ['done', 30, 5]);
+      } finally { S.docs = keepDocs; S.run = keepRun; }
+    });
+    check('plan · starting at B (a later block) skips the break before it', ({ eq }) => {
+      const d = doc('plan', 'A - 1p\nB - 1p', {}, { id: 'leadstart' });
+      const keepDocs = S.docs, keepRun = S.run;
+      S.docs = [d];
+      try { T.restartPlan(d.id, null, 1); eq('on B focus', [S.run.index, S.run.sub, T.segInfo().isBreak], [1, 1, false]); }
+      finally { S.docs = keepDocs; S.run = keepRun; }
+    });
+    const runProject = (text, key, fn, progress = {}) => {
+      const d = doc('project', text, progress, { id: 'brk' + n++ });
+      const keepDocs = S.docs, keepRun = S.run, keepAuto = S.settings.autoBreak;
+      S.docs = [d];
+      try {
+        const now = Date.now();
+        S.run = { docId: d.id, kind: 'project', phase: 'running', isBreak: false, long: false, taskKey: key, lastKey: key, title: key, scope: null, segStart: now - 25.5 * 60000, pausedAt: null, extra: 0, startedAt: now, mins: null };
+        fn(d);
+      } finally { S.docs = keepDocs; S.run = keepRun; S.settings.autoBreak = keepAuto; }
+    };
+    check('project · a pomodoro followed by a block in minutes: no break', ({ eq }) => {
+      runProject('Research - 1\nReply - 15m', 'research', (d) => {
+        S.settings.autoBreak = true; T.advance(true);
+        eq('ready, no break', [S.run.phase, S.run.isBreak, S.run.pending, S.run.chore], ['ready', false, false, 'pomo']);
+        eq('pomodoro counted', d.progress.research, 1);
+        eq('asks about Research', S.run.ask && S.run.ask.key, 'research');
+        eq('next is Reply', T.nextTask(d, S.run.lastKey, null).key, 'reply');
+      });
+    });
+    check('project · a pomodoro followed by a pomodoro: the break, as before', ({ eq }) => {
+      runProject('Research - 2\nReply - 15m', 'research', () => {
+        S.settings.autoBreak = true; T.advance(true);
+        eq('on the break', [S.run.phase, S.run.isBreak], ['running', true]);
+      });
+    });
+    check('project · the last pomodoro with nothing next: the break, as before', ({ eq }) => {
+      runProject('Research - 1', 'research', () => {
+        S.settings.autoBreak = true; T.advance(true);
+        eq('on the break', [S.run.phase, S.run.isBreak], ['running', true]);
+      });
+    });
+    check('project · the timeline knows there is no break before a block in minutes', ({ eq, has }) => {
+      runProject('Research - 1\nReply - 15m', 'research', () => {
+        S.settings.autoBreak = true; S.run.segStart = Date.now();
+        const tl = T.timeline(); eq('one entry', tl.length, 1); has('says so', tl[0].nBody, 'No break');
+      });
+    });
+    check('project · ? left with breaks counts a break only between pomodoros', ({ eq, has }) => {
+      const d = doc('project', 'A - 2\nB - 15m\nC - 1\nD - 1\n? left');
+      // A A (5) | B 15 | C (5) D = 50 + 5 + 15 + 50 + 5
+      eq('minutes', T.projectRunMins(d, null), 125);
+      has('? left', ans(d, '? left').text, '2h 5m with breaks');
+      const p = doc('project', 'A - 6');
+      eq('pure pomodoros: as before (long after the 4th)', T.projectRunMins(p, null), 6 * 25 + 4 * 5 + 15);
     });
 
     done(results);
