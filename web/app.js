@@ -3588,21 +3588,22 @@ Marketing and planning - 3
       <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
-      return `<p class="g-lead">Write your day like a list. Blocks run back to back, top to bottom. <b>m</b> is minutes, <b>h</b> hours, <b>p</b> pomodoros, the same on every page. A number on its own is minutes here (the faint <i>min</i> after it says so).</p>
+      return `<p class="g-lead">Write your day like a list. Blocks run back to back, top to bottom. <b>m</b> is minutes, <b>h</b> hours, <b>p</b> pomodoros, the same on every page. A number on its own is minutes here (the faint <i>m</i> after it says so).</p>
         <div class="g-rows">
           ${row('Write proposal - 20', '20 minutes in one go')}
           ${row('Deep work - 1.5h', `${fmtDur(plan('Deep work - 1.5h').mins)} (<b>h</b> for hours)`)}
-          ${row('Write pitch - 2p', `${fmtDur(p2.mins)}: 2 pomodoros of ${pomo} min with a ${S.settings.short} min break between, dots and all. Then it asks if it's done`)}
+          ${row('Write pitch - 2p', `${fmtDur(p2.mins)}: 2 pomodoros of ${pomo} min with a ${S.settings.short} min break between, dots and all. Then it asks if it's done. Two pomodoro lines in a row get a break between them too`)}
           ${row('break (call mom) - 5', '5 min rest. Break, lunch, walk and coffee make rest blocks')}
           ${shared('? finish')}
         </div>
         <p class="g-foot">Questions you can ask: <b>finish</b>, <b>left</b>, <b>focus</b>, <b>breaks</b>, <b>next</b>, <b>wins</b>. Want to count pomodoros across days instead? Use a <button class="g-link" data-act="newProject">project</button>.</p>
         ${outlineFoot}`;
     }
-    return `<p class="g-lead">Write how big each piece of work is. <b>p</b> is pomodoros, <b>m</b> minutes, <b>h</b> hours, the same on every page. A number on its own is <b>pomodoros</b> here (the faint <i>pomo</i> after it says so). One pomodoro is ${pomo} minutes of focus, then a ${S.settings.short}-minute break. Fill them in over as many days as it takes.</p>
+    return `<p class="g-lead">Write how big each piece of work is. <b>p</b> is pomodoros, <b>m</b> minutes, <b>h</b> hours, the same on every page. A number on its own is <b>pomodoros</b> here (the faint <i>p</i> after it says so). One pomodoro is ${pomo} minutes of focus, and a ${S.settings.short}-minute break comes between two pomodoros. Fill them in over as many days as it takes.</p>
         <div class="g-rows">
           ${row('Research - 3', `3 pomodoros, about ${fmtDur(3 * pomo)} of focus`)}
-          ${row('Reply to Sam - 15m', `${fmtDur(proj('Reply to Sam - 15m').mins)} in one go: a small chore, not a pomodoro. No break after, then it asks if it's done`)}
+          ${row('Reply to Sam - 15m', `${fmtDur(proj('Reply to Sam - 15m').mins)} in one go: a small chore, not a pomodoro. No break before or after it, then it asks if it's done`)}
+          ${row('coffee - 10', '10 min rest. Break, lunch, walk and coffee are rest blocks in minutes, on any page')}
           ${shared('? left')}
         </div>
         <div class="g-tips"><div class="g-tips-h">How many pomodoros?</div>

@@ -1,6 +1,6 @@
 # Plans and projects: one language, two questions
 
-Status: **agreed with the owner (Dec 2026).** Step 1 (one language, faint units, the breaks wording) **is built** (session 13, `docs/handoff/13-units.REPORT.md`); steps 2–4 are not. The owner's answers are under "Decided" at the end.
+Status: **agreed with the owner (Dec 2026).** Step 1 (one language, faint units, the breaks wording) **is built** (session 13, `docs/handoff/13-units.REPORT.md`), and so are the owner's answers to it, Decided 5–8 (session 14, `docs/handoff/14-units-followup.REPORT.md`); steps 2–4 are not. The owner's answers are under "Decided" at the end.
 
 The owner (Dec 2026): "I am constantly thrown off by the need for p vs no p for pomodoro bits and I am not sure how it overlaps across plan and project. I think the initial direction was not very well thought through."
 
@@ -42,7 +42,7 @@ So the two kinds of page are right. They're two real jobs, not an accident. What
 - **`p` is a real pomodoro everywhere.** In a plan, `Proposal - 2p` runs as focus, short break, focus (long breaks every N, as set). It takes 55 minutes on the schedule, shows dots, and asks "done?" at the end like a project step does. Minutes stay plain blocks: `Email - 20m` runs 20 minutes straight, in a project too (a project can hold small timed chores without pretending they're pomodoros).
 - **A bare number takes the page's default unit**: minutes in a plan, pomodoros in a project, as now, so nothing written so far changes meaning. **The line shows that unit**, as quiet ghost text right after the number (`Research - 3` reads `Research - 3 pomo`; `Email - 20` reads `Email - 20 min`). The meaning is on the line, at every width, in every editor. The "numbers are minutes / pomodoros" label under the title goes away.
 - **Lines moving between pages keep their meaning.** Paste, drag, link or move a line into a page whose default differs and Tempo writes the unit in (`- 2` becomes `- 2p`). The text stays the source of truth, and Markdown files read the same in any app.
-- Break words (`lunch`, `walk`, `coffee` …) mean a rest block on any page, in minutes.
+- Break words (`lunch`, `walk`, `coffee` …) mean a rest block on any page, in minutes. (Built, session 14.)
 
 ### 2. "Done" means checked, on both
 A timer running out never means done. The wins work (session 11) already moved plans this way ("Time's up on X. Done?"). Finish the job: done is `✓` on every page, and the timer only asks. A plan's checks reset when you run it again, so a plan you re-use daily stays clean. A project's checks stay.
@@ -97,7 +97,7 @@ Five rows, all following from "when" vs "what". Everything else (units, done, li
 3. **Plan for…** goes to a list of plans the user chooses: Today, Tomorrow and Someday to start, customisable (see "Where Plan for… puts things").
 4. **Order:** (1) one language, faint units and the breaks wording, (2) done means checked, (3) the bridge and Plan for…, (4) shared questions.
 
-After step 1 was built (session 13's questions, owner, Dec 2026):
+After step 1 was built (session 13's questions, owner, Dec 2026). **5–8 are built** (session 14):
 5. **Mixed units under a parent are counted in the parent's unit.** A parent written in pomodoros (`Launch - 4` with `copy - 2` and `email - 30m`) counts its minute children toward its estimate and reads in pomodoros plus minutes (`1p 20m spare`). A parent written in `h` or `m` reads in hours/minutes, its pomodoro children converted to minutes. A parent with no number of its own uses the page's default unit.
 6. **The faint unit is the letter you'd type:** `m`, `p`, `h`.
 7. **Pomodoro lines next to each other in a plan get the breaks between them**, the same as pomodoros inside one line (short, long every `longEvery`), and the schedule includes them.
