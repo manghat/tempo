@@ -3284,7 +3284,8 @@ Marketing and planning - 3
           return;
         }
         if (P.live && !P.won && i === P.idx) {
-          out[l.line] = { html: `${planDots(l, i, P)}<button class="a-live${brk}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'now', band: 'now' + (planSeg(r) && planSeg(r).isBreak ? ' b' : brk) };
+          const sb = planSeg(r) && planSeg(r).isBreak ? ' b' : brk; // the break between a line's pomodoros reads as a break
+          out[l.line] = { html: `${planDots(l, i, P)}<button class="a-live${sb}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'now', band: 'now' + sb };
           return;
         }
         out[l.line] = { html: `${!l.isBreak && l.mins > big ? splitBtn(doc, l) : ''}<span class="a-t">${timeParts(P.at.get(l.line)).clock}</span>${planDots(l, i, P)}<span class="a-d${brk}">${fmtDur(P.tasks[i].mins)}</span>` };
