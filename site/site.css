@@ -128,6 +128,8 @@ h1 {
 .hl-break .hl-num { color: var(--break-a); }
 .hl-num.hl-est { color: var(--muted); text-decoration: underline dotted; text-decoration-color: rgba(141, 134, 124, .6); text-underline-offset: 4px; }
 .hl-num.hl-est.over { color: var(--over); text-decoration-color: rgba(255, 207, 92, .5); }
+/* The page's unit after a bare number (`3 pomo`, `20 min`): drawn, not typed. */
+.hl-u::after { content: "\00a0" attr(data-u); color: var(--faint); opacity: .75; }
 .hl-sep { color: var(--faint); }
 .hl-paren { color: var(--muted); }
 .hl-comment { color: var(--faint); font-style: italic; }
