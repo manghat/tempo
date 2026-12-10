@@ -471,7 +471,55 @@ body.v-pop.pop-solid { background: var(--pop-bg); }
   opacity: 0; transition: opacity .25s; }
 .zoom-pill.on { opacity: 1; }
 
-/* ───────────────────────── Settings dialog ───────────────────────── */
+/* ───────────────────────── Settings page (⌘, or the foot of the sidebar) ───────────────────────── */
+.settings-page { display: none; }
+.doc.setmode > :not(.settings-page) { display: none; }
+.doc.setmode .settings-page { display: block; max-width: 620px; padding-bottom: 64px; animation: rise .2s var(--ease); }
+.set-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2px 0 18px; }
+.set-head h2 { margin: 0; font: 680 28px/1.2 var(--display); letter-spacing: -0.025em; color: var(--text); }
+
+/* The sidebar's foot: Settings, always there however long the list gets. A quiet line, as light as a tag row. */
+.side-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.side-foot { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 2px; background: linear-gradient(transparent, var(--bg) 10px); }
+.side-set {
+  width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 11px;
+  padding: 6px 10px; border-radius: 9px; text-align: left; color: var(--muted); font-size: 13px; font-weight: 500; transition: color .2s, background .2s;
+}
+.side-set svg { justify-self: center; width: 15px; height: 15px; }
+.side-set:hover { color: var(--text); background: var(--panel); }
+.side-set[aria-current="true"] { color: var(--text); }
+.side-set[aria-current="true"] svg { color: var(--focus-ink); }
+.side-set-lbl { transition: opacity .16s var(--ease), visibility 0s; }
+@media (min-width: 781px) {
+  .side { min-height: calc(100vh - var(--top-h)); }
+  body.side-hidden .side-set { min-width: 216px; background: none; }
+  body.side-hidden .side-set-lbl { opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .2s; }
+}
+@media (max-width: 780px) { .side-foot { background: linear-gradient(transparent, var(--surface) 10px); } }
+
+/* ───────────────────────── View menu (the sliders, top right) ───────────────────────── */
+.view-wrap { position: relative; }
+.view-btn.lit { color: var(--focus-ink); }
+.view-btn[aria-expanded="true"] { background: var(--panel-hi); color: var(--text); }
+.view-menu {
+  position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: 300px; padding: 6px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line-hi); box-shadow: 0 24px 48px -18px rgb(var(--shadow) / calc(.7 * var(--shadow-k)));
+  animation: rise .14s var(--ease);
+}
+.view-menu[hidden] { display: none; }
+.vm-head { font: 650 10.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); padding: 8px 10px 6px; }
+.vm-item { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--text-2); }
+.vm-item:hover, .vm-item:focus-visible { background: var(--panel-hi); color: var(--text); outline: none; }
+.vm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vm-name { font-size: 13.5px; font-weight: 560; }
+.vm-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-item kbd { font: 500 11px/1 var(--sans); color: var(--faint); }
+.vm-sw { width: 28px; height: 16px; border-radius: 99px; background: rgb(var(--ink) / .2); position: relative; transition: background .2s; }
+.vm-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .2s var(--ease); }
+.vm-item[aria-checked="true"] .vm-sw { background: var(--focus-b); }
+.vm-item[aria-checked="true"] .vm-sw::after { transform: translateX(12px); background: #fff; }
+
+/* ───────────────────────── Dialogs ───────────────────────── */
 dialog {
   border: 1px solid var(--line-hi); border-radius: 20px; padding: 0; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
   background: var(--surface); color: var(--text); box-shadow: 0 40px 80px -20px rgb(var(--shadow) / calc(.7 * var(--shadow-k)));
@@ -952,6 +1000,12 @@ body.ed-mono .lg-mirror .hl-comment { font-style: italic; }
 .lf-tag { color: var(--tag); font-weight: 600; }
 .lf-n { color: var(--muted); flex: 1; }
 .ledger.compact ~ .lg-filter, .lg-filter + .ledger.compact { margin-top: 0; }
+
+/* Under the page while done lines are hidden (⇧⌘H) */
+.lg-donebar:not(.on) { display: none; }
+.lg-donebar { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; font-size: 12.5px; color: var(--muted); }
+.lg-donebar .link-btn { font-size: 12.5px; }
+.ledger.compact + .lg-donebar { margin: 6px 0 2px; font-size: 12px; }
 
 /* The chip under a link or tag, and the [[ / # suggestions */
 .lg-chip, .lg-ac { position: absolute; z-index: 5; display: none; }

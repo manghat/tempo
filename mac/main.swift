@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var updateMenuItem: NSMenuItem?
     var sidebarMenuItem: NSMenuItem?
     var focusMenuItem: NSMenuItem?
+    var hideDoneMenuItem: NSMenuItem?
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
@@ -312,8 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         // The page sees these keys first and handles them itself (⌘\ too); the items are here to be found and clicked.
         let side = mi("Hide Sidebar", #selector(menuSidebar), "s", [.command, .control])
         sidebarMenuItem = side
+        let hideDone = mi("Hide Done", #selector(menuHideDone), "h", [.command, .shift])
+        hideDoneMenuItem = hideDone
         sub("View", [
             side,
+            hideDone,
             .separator(),
             mi("Zoom In", #selector(menuZoomIn), "="),
             mi("Zoom Out", #selector(menuZoomOut), "-"),
@@ -433,6 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuEnd() { send("end") }
     @objc func menuFocus() { send("focusMode") }
     @objc func menuSidebar() { showWindow(); send("sidebar") }
+    @objc func menuHideDone() { send("hideDone") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
     @objc func menuZoomIn() { send("zoomIn") }
@@ -559,6 +564,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let shown = body["shown"] as? Bool { sidebarMenuItem?.title = shown ? "Hide Sidebar" : "Show Sidebar" }
         case "focusMode":
             if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
+        case "hideDone":
+            if let on = body["on"] as? Bool { hideDoneMenuItem?.state = on ? .on : .off }
         case "size":
             if let h = body["h"] as? Double { popWant = CGFloat(h); fitPopover() }
         case "ready":
