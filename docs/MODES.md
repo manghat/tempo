@@ -97,6 +97,12 @@ Five rows, all following from "when" vs "what". Everything else (units, done, li
 3. **Plan for…** goes to a list of plans the user chooses: Today, Tomorrow and Someday to start, customisable (see "Where Plan for… puts things").
 4. **Order:** (1) one language, faint units and the breaks wording, (2) done means checked, (3) the bridge and Plan for…, (4) shared questions.
 
+After step 1 was built (session 13's questions, owner, Dec 2026):
+5. **Mixed units under a parent are counted in the parent's unit.** A parent written in pomodoros (`Launch - 4` with `copy - 2` and `email - 30m`) counts its minute children toward its estimate and reads in pomodoros plus minutes (`1p 20m spare`). A parent written in `h` or `m` reads in hours/minutes, its pomodoro children converted to minutes. A parent with no number of its own uses the page's default unit.
+6. **The faint unit is the letter you'd type:** `m`, `p`, `h`.
+7. **Pomodoro lines next to each other in a plan get the breaks between them**, the same as pomodoros inside one line (short, long every `longEvery`), and the schedule includes them.
+8. **Breaks only come between pomodoros.** No break after a minute block, on any page; a pomodoro followed by a minute block (or a minute block by a pomodoro) has no break between them.
+
 ## Where this touches the code (for whoever builds it)
 - `parseLines` (`web/app.js`, Parser): units are per line, not per page. A line keeps `mins` and, when it's in pomodoros, `count`, whatever the page kind; `kind` only supplies the default unit.
 - `planSnapshot` and the timer engine: a plan item with a `count` expands into focus/break segments; `segMins` and `segInfo` already know both shapes.
