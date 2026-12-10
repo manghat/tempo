@@ -45,11 +45,13 @@
 
   // Units are per line, as measure() in web/app.js: m, h and p mean the same on every page; a bare number takes the
   // page's default (plan: minutes, project: pomodoros). `mins` includes the breaks inside a line in pomodoros;
-  // `count` is set only on lines in pomodoros. (The demo runs a plan's 2p as one 55 min block; the app runs its parts.)
+  // `count` is set only on lines in pomodoros. A break word (`coffee - 10`) is a rest block in minutes on any page.
+  // (The demo runs a plan's 2p as one 55 min block, and the break between two pomodoro lines as part of the second;
+  // the app runs the parts.)
   const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
-  function measureUnit(n, u, kind) {
+  function measureUnit(n, u, kind, brk) {
     u = (u || '').toLowerCase();
-    const unit = !u ? (kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
+    const unit = !u ? (brk || kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
     if (unit !== 'p') { const mins = Math.round((unit === 'h' ? n * 60 : n) * 100) / 100; return { mins, focus: mins }; }
     const count = Math.max(1, Math.round(n));
     return { count, focus: count * POMO, mins: withBreaks(count) };
@@ -69,8 +71,9 @@
       let name = m[1].trim();
       const pm = name.match(/^(.*?)\s*\((.*)\)\s*$/);
       if (pm) name = pm[1].trim() || pm[2].trim();
-      const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line) };
-      Object.assign(item, measureUnit(parseFloat(m[2]), m[3], kind));
+      const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: BREAK_RE.test(line) };
+      Object.assign(item, measureUnit(parseFloat(m[2]), m[3], kind, item.isBreak));
+      if (item.isBreak && item.count != null) { delete item.count; item.focus = 0; }
       if (!(item.mins > 0)) return l;
       return Object.assign(l, item);
     });
@@ -107,7 +110,7 @@
       const g = get(i);
       if (l.step) {
         const d = P[l.key] || 0, mins = !plan && l.count == null, ok = plan || mins ? l.done : l.done || d >= l.count;
-        g.size = plan ? l.mins : mins ? 0 : l.count; g.msize = mins ? l.mins : 0; g.counted = plan || mins ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
+        g.size = plan ? l.mins : mins ? 0 : l.count; g.msize = mins && !l.isBreak ? l.mins : 0; g.counted = plan || mins ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
       } else {
         g.budget = l.type === 'task' ? (plan ? l.mins : l.count || 0) : 0;
         g.size = plan ? g.kids : Math.max(g.budget, g.kids); g.gap = Math.max(0, g.budget - g.kids); g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
@@ -139,13 +142,13 @@
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
     const m = taskMatch(t) && raw.match(TAIL_RE);
     if (!m || !m[1].trim()) return `<span class="hl-note">${linkify(esc(raw))}</span>`;
-    const cls = kind === 'plan' && BREAK_RE.test(raw) ? 'hl-break' : 'hl-task';
+    const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
     const pre = linkify(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     // A bare number shows the page's unit faintly after it (drawn by CSS from data-u, not part of the text).
     const est = bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : '', g = m[2].match(/^(\d+(?:\.\d+)?)(\s*)$/);
-    const num = g ? `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${kind === 'plan' ? 'min' : 'pomo'}"></span>${g[2]}` : `<span class="hl-num${est}">${esc(m[2])}</span>`;
+    const num = g ? `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${brk || kind === 'plan' ? 'm' : 'p'}"></span>${g[2]}` : `<span class="hl-num${est}">${esc(m[2])}</span>`;
     return `<span class="${cls}">${pre}${num}</span>`;
   }
   const budMarks = (L, R) => { const b = []; L.forEach((l) => { if (l.group && l.type === 'task') b[l.i] = R.get(l.i).over ? 'over' : 'est'; }); return b; };
@@ -230,7 +233,11 @@
     return { rows, dim, bands, dock, L, bud: budMarks(L, RU) };
   }
   // The blocks a plan runs, in order: its open steps. A parent's spare time is shown, never run.
-  const planSteps = (L) => L.filter((l) => l.step && !l.done);
+  // Two pomodoro lines back to back get the break between them, counted here as part of the second.
+  const planSteps = (L) => L.filter((l) => l.step && !l.done).map((l, i, a) => {
+    if (l.count != null && !l.isBreak && i && a[i - 1].count != null && !a[i - 1].isBreak && !l.lead) { l.lead = SHORT; l.mins += SHORT; }
+    return l;
+  });
 
   // ───────────── Project model ─────────────
   function projModel(ed, now) {
