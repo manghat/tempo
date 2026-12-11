@@ -306,6 +306,17 @@
       eq('top level, after the hidden lines', go(0), 'A\n  a1\n✓ D\n  d1\nX\nB');
       eq('a blank line in the gap', dr('A\n  a1\n\nB', 'b', 2, 1, { above: 1 }), 'A\n  a1\n  B\n');
     });
+    check('drag · a selection of several blocks moves together, as siblings', ({ eq }) => {
+      const go = (t, fs, at, depth) => { const m = T.dropBlock(t, 'project', fs, at, depth); return m && m.text; };
+      eq('two blocks to the end', go('A\nB\n  b1\nC\nD', [1, 2, 3], 5, 0), 'A\nD\nB\n  b1\nC');
+      eq('tops at different depths land as siblings', go('P\n  x\nQ\nR', [1, 2], 4, 0), 'P\nR\nx\nQ');
+      eq('into a branch, re-indented', go('A\nB\nP\n  p1', [0, 1], 4, 1), 'P\n  p1\n  A\n  B');
+      eq('a selected child goes with its parent', go('P\n  x\nQ', [0, 1], 3, 0), 'Q\nP\n  x');
+      eq('where they were: nothing', go('A\nB\nC', [0, 1], 0, 0), null);
+      eq('not into one of the moved blocks', T.dropDepths('P\n  x\nQ\n  y', 'project', [0, 2], 1), []);
+      const m = T.dropBlock('A - 1\nB - 1\nC - 1', 'project', [0, 1], 3, 0);
+      eq('order and new tops', [m.order, m.tops], [[2, 0, 1], [1, 2]]);
+    });
     check('drag · logged pomodoros follow a re-parented line', ({ eq }) => {
       const d = doc('project', 'P\n  x - 2\nQ\n  y - 1', { 'p › x': 1 });
       const m = T.dropBlock(d.text, 'project', 1, 4, 1, { above: 3 });

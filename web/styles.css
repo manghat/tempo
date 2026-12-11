@@ -1318,8 +1318,8 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
    the letter a little more room: the block caret at the end of the number never covers it. */
 body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
 
-/* Drag to move (docs/PRODUCT.md "Drag to move"). A line's bullet picks it up; a line without one shows a grip in
-   the bullet's place while the pointer is on it. The lifted copy follows the pointer (translate, set from JS) on a
+/* Drag to move (docs/PRODUCT.md "Drag to move"). While the pointer is on a line, a grip takes its bullet's place
+   (or sits where a bullet would be); the bullet hides under it (.gripped). The lifted copy follows the pointer (translate, set from JS) on a
    raised card; the lines themselves stay where they are, faded. The drop line's left edge is the depth it lands at. */
 .lg-gripzone { position: absolute; top: 0; bottom: 0; left: calc((var(--bul) + var(--chev)) * -1); width: calc(var(--bul) + var(--chev)); z-index: 1; }
 .lg-grip {
@@ -1327,6 +1327,7 @@ body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
   padding: 0; border: 0; background: none; color: var(--faint); border-radius: 6px; cursor: grab; opacity: 0; pointer-events: none; transition: opacity .15s, color .15s;
 }
 .lg-grip.on { opacity: 1; pointer-events: auto; }
+.lg-bul.gripped { opacity: 0; }
 .lg-grip:hover { color: var(--text-2); }
 .ledger.compact .lg-grip svg { width: 7px; height: 12px; }
 .ledger.dragging .lg-caret, .ledger.dragging .lg-fold { display: none; }

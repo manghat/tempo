@@ -2,6 +2,14 @@
 
 Branch `ux/drag` (worktree `../timer-ux/drag`), based on `main` at `68cfee6`. Not pushed or merged, and `./build.sh --install` not run (per the brief). `./build.sh` builds, and the bundle's `app.js` matches `web/app.js`.
 
+## Follow-up after the owner's answers
+The owner answered the four questions: (1) show the grip on every line on hover, (2) let dragging work while searching, (3) yes, a selection drags together, (4) no drag onto other pages. Built in a fourth commit:
+- **Grip on every line.** A parent's fold chevron already fills the space left of its bullet, right at the page edge (measured: at 1240px it starts 3px from the sidebar; at 700px and in the panel it starts off the edge). So the grip doesn't sit *beside* the bullet: it takes the bullet's spot while the pointer is on the line (the bullet hides under it, `.gripped`). A click on it does what the bullet does (zoom, ⌥-click folds). Bare lines get it where a bullet would be, as before.
+- **Search.** Dragging works on a searched page. Lines the search hides stay with the lines they belong to (the same rule as folded and done lines), and the current match and remembered selection follow the move. One side effect: a line found through a word in its parent (`launch copy` finding *Write the copy*) can stop matching once it's moved out from under that parent, and then leaves the filtered page, like any edit that stops it matching.
+- **Selections.** Drag any line inside a selection of several lines and every selected block moves (`dropBlock` takes a list and keeps only the tops, so a selected child goes with its selected parent). They land side by side as siblings at the depth you pick, and stay selected. Siblings rather than keeping their relative depths: that way the drop line shows one depth that means something, and nothing can end up shallower than allowed.
+
+The sections below describe the first build; where they disagree with this section, this section wins.
+
 ## What I built
 Drag a line with everything under it to a new place in the outline, in every ledger (`#ledger`, `#popEditor`, and the drawer editor too, because it's all `makeLedger`).
 
@@ -18,7 +26,7 @@ Drag a line with everything under it to a new place in the outline, in every led
 
 **Text is the source of truth.** `dropBlock(text, kind, f, at, depth, { above, min })` returns `{ text, order, at, shift, parent }` like `moveBlock`. The ledger applies it with `applyFull` (one undo step) and `pairs` from `order`, so `carryKeys` moves progress, folds, zoom and run keys exactly, including renames from re-parenting. The block is re-indented by the depth change, taking the indentation its new siblings already use (two spaces per level otherwise).
 
-**Search: disabled (decision).** While ⌘F filters the page, the grip doesn't show and bullets only open lines. The view shows just matches, so a drop between two visible lines could land among hidden lines you can't see. Making that "correct" would still be invisible to the user. Hide done and tag-filter dimming work as usual: hidden-done lines in a gap stay where they belong, and dimmed lines drag normally.
+**Search: disabled in the first build (now enabled, see above).** While ⌘F filters the page, the grip doesn't show and bullets only open lines. The view shows just matches, so a drop between two visible lines could land among hidden lines you can't see. Making that "correct" would still be invisible to the user. Hide done and tag-filter dimming work as usual: hidden-done lines in a gap stay where they belong, and dimmed lines drag normally.
 
 **A drag is abandoned** if the page text changes under it (another window, a file edit).
 
@@ -26,6 +34,7 @@ Drag a line with everything under it to a new place in the outline, in every led
 - `layoutAnswers` (in `makeLedger`): the bullet's tooltip now reads "Zoom in  ⌘.  ·  Drag to move".
 - `paint` (in `makeLedger`): calls `placeGrip()`.
 - `setHov` (in `makeLedger`): calls `placeGrip()`.
+- (Follow-up) none beyond the drag section itself; the grip's click reuses `openLine` and `toggleFold`.
 - The `?` guide's `outlineFoot` string: one clause about dragging.
 - The `TempoTest` export block: one added line (`Object.assign(window.TempoTest, { dropBlock, dropDepths })`).
 
@@ -33,7 +42,7 @@ New: `dropDepths` and `dropBlock` (right after `moveBlock`, under `// ─── 
 
 ## Tested
 - `node --check web/app.js`; `node tests/markdown.test.mjs`: 557 checks pass.
-- `tests/outline.html`: **82/82 in WebKit and Chromium** (73 before). The 9 new `drag ·` cases cover down and up past siblings; into and out of a branch; a middle child that can't step out in place; one level under the line above at most; a block with children, to the top, under the last line and out of a deep branch; a folded block; dropping on a folded parent (end of its branch, with `parent` to open); the first and the last line; no-op drops above and below; the depths allowed at a gap, including inside a zoom; done or folded lines in the gap staying put; a blank line in the gap; and progress following a re-parented line through `carryKeys`.
+- `tests/outline.html`: **83/83 in WebKit and Chromium** (73 before; the follow-up added a case for several blocks: to the end, mixed depths landing as siblings, into a branch, a selected child going with its parent, a no-op, no gap inside a moved block, and `order`/`tops`). The 9 new `drag ·` cases cover down and up past siblings; into and out of a branch; a middle child that can't step out in place; one level under the line above at most; a block with children, to the top, under the last line and out of a deep branch; a folded block; dropping on a folded parent (end of its branch, with `parent` to open); the first and the last line; no-op drops above and below; the depths allowed at a gap, including inside a zoom; done or folded lines in the gap staying put; a blank line in the gap; and progress following a re-parented line through `carryKeys`.
 - `tests/editor.html`: 45/46 in each engine. The failures were already there before I changed anything (same tests, same engines, in the baseline run): Chromium "Enter mid-line splits and keeps the depth" (session 13 found it fails on `main` too) and the intermittent WebKit "typing inserts at the caret" (session 14 found the same; it passed in another of my WebKit runs).
 - **Real drags with Playwright** (pointer events through the page), **all passing in WebKit and Chromium**. 26 cases in the main window at 1240px:
   - grip and bullet drags, with ⌘Z putting a drop back
@@ -46,14 +55,14 @@ New: `dropDepths` and `dropBlock` (right after `moveBlock`, under `// ─── 
   - hide done (beside a visible line, and top level after the hidden lines)
   - a **running project step** dragged to the top: still running, key carried to its new name
   - a **live plan run**: moving a later block re-orders `items` and keeps the run on its block; dragging the running block to the end keeps it running, with `index` following it
-  - search: no grip, and a bullet doesn't drag
+  - (follow-up, replacing "search: no grip") the grip over a bullet, its click zooming and ⌥-click folding; a two-line selection into a branch, still selected after, and ⌘Z; dragging on a searched page (lands before the visible sibling, after a hidden one; the current match follows; to the top)
 
-  Plus 8 more:
+  34 cases after the follow-up. Plus 8 more:
   - a dimmed line dragging with a tag filter on
   - auto-scroll in a 500px-tall window (0 to ~1200px scrolled, and the drop landed far down)
   - the menu bar panel at 360px: into a branch, ⌘Z, a block out to the top level
 - Playwright doesn't pass ⌥ or ⌘ on mouse events in either engine here, so the ⌥-click and ⌘-click (tag filter) cases dispatch those events with the modifier set.
-- Screenshots (WebKit, 2x) in `docs/handoff/15-drag/`: `hover-grip-1240`, `hover-bullet-1240`, `mid-drag-depth2-1240` and `mid-drag-depth1-1240` (the same gap area at two depths), `after-drop-1240`, `pop-hover-grip-360`, `pop-mid-drag-360`, `pop-after-drop-360`.
+- Screenshots (WebKit, 2x) in `docs/handoff/15-drag/`: `hover-grip-1240`, `hover-bullet-1240`, `mid-drag-depth2-1240` and `mid-drag-depth1-1240` (the same gap area at two depths), `after-drop-1240`, `pop-hover-grip-360`, `pop-mid-drag-360`, `pop-after-drop-360`; follow-up: `hover-bullet-1240` (now the grip over Hero's bullet), `mid-drag-selection-1240`, `mid-drag-search-1240`, `pop-flat-grip-360` (the grip fits inside the panel's edge on a flat page).
 
 ## Not tested
 - The native app (no install, per the brief). Pointer events in WKWebView should behave as in Playwright's WebKit, but real trackpad feel, force-click, and dragging while the panel's popover is open haven't been tried.
@@ -65,7 +74,5 @@ New: `dropDepths` and `dropBlock` (right after `moveBlock`, under `// ─── 
 - The drag cancels on window blur, so switching apps mid-drag puts everything back.
 
 ## Questions for the owner
-1. Should every line show the grip on hover, not only bare top-level lines? I kept it to the lines without a bullet so the gutter stays quiet.
-2. Drag is off while searching. Would you rather it worked there and showed the drop between visible lines, accepting that the block can land among hidden lines?
-3. Should dragging a multi-line selection move all the selected blocks (like Tab does on a selection)? Today a drag moves one block.
-4. Drag across pages (dropping onto a page in the sidebar) is a natural next step. Wanted?
+Answered (see the top). One new one:
+1. A selection lands as siblings at one depth. If you'd rather it kept its shape (a child stays a level deeper than the line above it), say so; it's a small change in `dropBlock`.
