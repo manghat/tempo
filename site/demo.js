@@ -45,11 +45,13 @@
 
   // Units are per line, as measure() in web/app.js: m, h and p mean the same on every page; a bare number takes the
   // page's default (plan: minutes, project: pomodoros). `mins` includes the breaks inside a line in pomodoros;
-  // `count` is set only on lines in pomodoros. (The demo runs a plan's 2p as one 55 min block; the app runs its parts.)
+  // `count` is set only on lines in pomodoros. A break word (`coffee - 10`) is a rest block in minutes on any page.
+  // (The demo runs a plan's 2p as one 55 min block, and the break between two pomodoro lines as part of the second;
+  // the app runs the parts.)
   const withBreaks = (n) => n * POMO + Math.max(0, n - 1) * SHORT + Math.floor(Math.max(0, n - 1) / EVERY) * (LONG - SHORT);
-  function measureUnit(n, u, kind) {
+  function measureUnit(n, u, kind, brk) {
     u = (u || '').toLowerCase();
-    const unit = !u ? (kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
+    const unit = !u ? (brk || kind === 'plan' ? 'm' : 'p') : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p';
     if (unit !== 'p') { const mins = Math.round((unit === 'h' ? n * 60 : n) * 100) / 100; return { mins, focus: mins }; }
     const count = Math.max(1, Math.round(n));
     return { count, focus: count * POMO, mins: withBreaks(count) };
@@ -69,8 +71,9 @@
       let name = m[1].trim();
       const pm = name.match(/^(.*?)\s*\((.*)\)\s*$/);
       if (pm) name = pm[1].trim() || pm[2].trim();
-      const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: kind === 'plan' && BREAK_RE.test(line) };
-      Object.assign(item, measureUnit(parseFloat(m[2]), m[3], kind));
+      const item = { type: 'task', title: cap(name), name: m[1].trim().toLowerCase(), isBreak: BREAK_RE.test(line) };
+      Object.assign(item, measureUnit(parseFloat(m[2]), m[3], kind, item.isBreak));
+      if (item.isBreak && item.count != null) { delete item.count; item.focus = 0; }
       if (!(item.mins > 0)) return l;
       return Object.assign(l, item);
     });
@@ -96,30 +99,51 @@
 
   // Roll-up, as rollup() in the app: a parent's own number is its size until it's broken down, so it counts
   // max(own number, children). gap = the part not split into steps yet ("spare"), over = children past it (gold).
-  // open = open steps plus open gaps (0 = done). Node -1 is the page. In a plan the gap is only shown: steps run.
+  // Everything is in minutes: focus minutes in a project (a pomodoro is POMO of them, a rest block none), clock time in
+  // a plan. `u` is the unit a line reads in: its own number's, else the page's. open = open steps plus open gaps.
   function rollup(L, kind, P = {}) {
-    const R = new Map(), plan = kind === 'plan';
-    const get = (i) => R.get(i) || R.set(i, { size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, open: 0 }).get(i);
+    const R = new Map(), plan = kind === 'plan', base = plan ? 'm' : 'p';
+    const get = (i) => R.get(i) || R.set(i, { u: base, size: 0, kids: 0, budget: 0, gap: 0, over: 0, gaps: 0, counted: 0, open: 0 }).get(i);
     get(-1);
+    const all = plan ? withLeads(L.filter((l) => l.step)) : [];
     for (let i = L.length - 1; i >= 0; i--) {
       const l = L[i];
       if (l.type !== 'task' && !l.group) continue;
       const g = get(i);
       if (l.step) {
-        const d = P[l.key] || 0, mins = !plan && l.count == null, ok = plan || mins ? l.done : l.done || d >= l.count;
-        g.size = plan ? l.mins : mins ? 0 : l.count; g.msize = mins ? l.mins : 0; g.counted = plan || mins ? 0 : ok ? l.count : Math.min(d, l.count); g.open = ok ? 0 : 1;
+        const d = P[l.key] || 0, ok = plan || l.count == null ? l.done : l.done || d >= l.count;
+        g.size = plan ? l.mins : l.isBreak ? 0 : l.focus;
+        g.counted = plan ? 0 : ok ? g.size : l.count == null ? 0 : Math.min(d, l.count) * POMO;
+        g.open = ok || (!plan && l.isBreak) ? 0 : 1;
       } else {
-        g.budget = l.type === 'task' ? (plan ? l.mins : l.count || 0) : 0;
-        g.size = plan ? g.kids : Math.max(g.budget, g.kids); g.gap = Math.max(0, g.budget - g.kids); g.over = g.budget ? Math.max(0, g.kids - g.budget) : 0;
+        if (l.type === 'task') { g.u = l.count != null ? 'p' : 'm'; g.budget = g.u === 'p' ? l.focus : l.mins; }
+        let kids = g.kids;
+        if (plan) { const xs = all.filter((x) => inside(L, l, x.l)); kids = g.u === 'p' ? sum(xs, (x) => (x.l.isBreak ? 0 : x.l.focus)) : sum(xs, (x) => x.l.mins + x.lead) - (xs.length ? xs[0].lead : 0); }
+        g.size = plan ? g.kids : Math.max(g.budget, kids); g.gap = Math.max(0, g.budget - kids); g.over = g.budget ? Math.max(0, kids - g.budget) : 0;
         if (l.done) { g.counted = plan ? 0 : g.size; g.open = 0; g.gaps = 0; } else if (g.gap) { g.gaps += g.gap; if (!plan) g.open++; }
       }
-      const p = get(l.parent); p.kids += g.size; p.counted += g.counted; p.open += g.open; p.gaps += g.gaps; p.msize = (p.msize || 0) + (g.msize || 0);
+      const p = get(l.parent); p.kids += g.size; p.counted += g.counted; p.open += g.open; p.gaps += g.gaps;
     }
     R.get(-1).size = R.get(-1).kids;
     return R;
   }
+  // The break before a pomodoro line that follows another one (long every EVERY, counted across the run).
+  function withLeads(steps) {
+    let n = 0, prev = false;
+    return steps.map((l) => {
+      const p = l.count != null, lead = p && prev ? (n % EVERY === 0 ? LONG : SHORT) : 0;
+      if (p) n += l.count; prev = p;
+      return { l, lead };
+    });
+  }
+  // Minutes in a unit, as fmtU() in the app: "1h 20m", or "2p 10m" (a bare "2" when it's whole pomodoros).
+  const whole = (m) => m % POMO === 0;
+  const fmtP = (m, bare) => { const p = Math.floor(m / POMO), r = m - p * POMO; return r ? `${p ? `${p}p ` : ''}${fmtDur(r)}` : bare || !p ? String(p) : `${p}p`; };
+  const fmtU = (m, u) => (u === 'p' ? fmtP(m, true) : fmtDur(m));
+  const pomoWords = (m) => (whole(m) ? plural(m / POMO, 'pomodoro') : fmtP(m));
+  const frac = (g) => (g.u === 'm' ? [fmtDur(g.counted), fmtDur(g.size)] : [g.counted, g.size].map((m) => fmtP(m, whole(g.counted) && whole(g.size))));
   // Next to a parent with its own number: "15m over" (gold) or "45m spare" (quiet).
-  const sizeNote = (g, f) => (g.over ? `<span class="a-over">${f(g.over)} over</span>` : g.gap ? `<span class="a-gap">${f(g.gap)} spare</span>` : '');
+  const sizeNote = (g) => (g.over ? `<span class="a-over">${fmtU(g.over, g.u)} over</span>` : g.gap ? `<span class="a-gap">${fmtU(g.gap, g.u)} spare</span>` : '');
 
   // Syntax colouring, as hlLine() in the app.
   // Links, [[wiki links]], [label](url) and #tags, as decorate() in the app.
@@ -139,13 +163,13 @@
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
     const m = taskMatch(t) && raw.match(TAIL_RE);
     if (!m || !m[1].trim()) return `<span class="hl-note">${linkify(esc(raw))}</span>`;
-    const cls = kind === 'plan' && BREAK_RE.test(raw) ? 'hl-break' : 'hl-task';
+    const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
     const pre = linkify(esc(m[1]))
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     // A bare number shows the page's unit faintly after it (drawn by CSS from data-u, not part of the text).
     const est = bud ? ` hl-est${bud === 'over' ? ' over' : ''}` : '', g = m[2].match(/^(\d+(?:\.\d+)?)(\s*)$/);
-    const num = g ? `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${kind === 'plan' ? 'min' : 'pomo'}"></span>${g[2]}` : `<span class="hl-num${est}">${esc(m[2])}</span>`;
+    const num = g ? `<span class="hl-num${est}">${g[1]}</span><span class="hl-u" data-u="${brk || kind === 'plan' ? 'm' : 'p'}"></span>${g[2]}` : `<span class="hl-num${est}">${esc(m[2])}</span>`;
     return `<span class="${cls}">${pre}${num}</span>`;
   }
   const budMarks = (L, R) => { const b = []; L.forEach((l) => { if (l.group && l.type === 'task') b[l.i] = R.get(l.i).over ? 'over' : 'est'; }); return b; };
@@ -176,19 +200,19 @@
       if (l.done && l.type !== 'blank') { dim.add(l.i); if (l.type === 'task' && (l.own || l.step)) rows[l.i] = { html: '<span class="a-ok">✓</span>', cls: 'done' }; return; }
       if (l.type === 'q') { rows[l.i] = planQ(l.q, scopeOf(L, l) ? steps.filter((s) => inside(L, scopeOf(L, l), s)) : steps); return; }
       if (l.group) {
-        const mine = steps.filter((s) => inside(L, l, s)), total = sum(mine, (s) => s.mins);
+        const mine = steps.filter((s) => inside(L, l, s)), total = sum(mine, (s) => s.mins) - (mine.length ? mine[0].lead : 0);
         if (!mine.length) return;
         if (mine.every(passed)) { dim.add(l.i); rows[l.i] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(RU.get(l.i).size)}</span>`, cls: 'group done' }; return; }
         const first = mine.find((s) => !passed(s)), running = cur && mine.includes(cur);
-        const over = running ? '' : sizeNote(RU.get(l.i), fmtDur);
+        const over = running ? '' : sizeNote(RU.get(l.i));
         // The demo cards are narrow: next to a note, the start time (the same as its first step's) makes room.
-        const when = running ? `until ${fmtTime(endOf(mine))}` : over ? '' : fmtTime(at.get(first.i));
+        const when = running ? `until ${fmtTime(endOf(mine))}` : over ? '' : fmtTime(at.get(first.i) + first.lead * 60000);
         rows[l.i] = { html: `<span class="a-t">${when}</span>${over}<span class="a-d">${fmtDur(total)}</span>`, cls: 'group' + (ed.glow === l.key ? ' glow' : '') };
         return;
       }
       if (!l.step) return;
       const b = l.isBreak ? ' b' : '';
-      if (passed(l)) { dim.add(l.i); rows[l.i] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(l.mins)}</span>`, cls: 'done' }; return; }
+      if (passed(l)) { dim.add(l.i); rows[l.i] = { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(l.mins - l.lead)}</span>`, cls: 'done' }; return; }
       if (l === cur) {
         const el = (r.phase === 'paused' ? r.pausedAt : now) - r.segStart, rem = l.mins * 60000 - el;
         bands.push({ i: l.i, p: Math.min(100, (el / (l.mins * 60000)) * 100), b: l.isBreak });
@@ -196,7 +220,7 @@
         return;
       }
       const split = !l.isBreak && l.mins > 4 * POMO ? '<span class="a-split">split</span>' : '';
-      rows[l.i] = { html: `${split}<span class="a-t">${fmtTime(at.get(l.i))}</span><span class="a-d${b}">${fmtDur(l.mins)}</span>` };
+      rows[l.i] = { html: `${split}<span class="a-t">${fmtTime(at.get(l.i) + l.lead * 60000)}</span><span class="a-d${b}">${fmtDur(l.mins - l.lead)}</span>` };
     });
 
     function planQ(q, pick) {
@@ -211,7 +235,7 @@
       if (/break|rest/.test(q)) return a(total - focus ? `${fmtDur(total - focus)} of breaks` : 'no breaks planned');
       if (/total|plan|long|length/.test(q)) return a(`${fmtDur(total)} · ${plural(pick.length, 'block')}`);
       if (/now|current/.test(q)) return a(cur ? esc(cur.title) : 'not running');
-      if (/next/.test(q)) { const n = left.find((s) => s !== cur); return a(n ? `${esc(n.title)} at ${fmtTime(at.get(n.i))}` : 'nothing after this'); }
+      if (/next/.test(q)) { const n = left.find((s) => s !== cur); return a(n ? `${esc(n.title)} at ${fmtTime(at.get(n.i) + n.lead * 60000)}` : 'nothing after this'); }
       return hint;
     }
 
@@ -230,7 +254,8 @@
     return { rows, dim, bands, dock, L, bud: budMarks(L, RU) };
   }
   // The blocks a plan runs, in order: its open steps. A parent's spare time is shown, never run.
-  const planSteps = (L) => L.filter((l) => l.step && !l.done);
+  // The break between two pomodoro lines runs as the start of the second (`lead`, included in its mins here).
+  const planSteps = (L) => { const xs = withLeads(L.filter((l) => l.step && !l.done)); xs.forEach(({ l, lead }) => { l.lead = lead; l.mins += lead; }); return xs.map((x) => x.l); };
 
   // ───────────── Project model ─────────────
   function projModel(ed, now) {
@@ -241,18 +266,24 @@
     const RU = rollup(L, 'project', P);
     // The same numbers everywhere: a branch's (or the page's) roll-up node.
     const stats = (g) => ({ planned: g.size, counted: g.counted, left: Math.max(0, g.size - g.counted), gap: g.gaps });
+    // What's left on the clock, in order: a break only between two pomodoros; the spare part comes last.
+    const runMins = (list, gap) => {
+      const seq = []; list.forEach((s) => { if (s.count == null) { if (!s.done) seq.push(s.mins); } else if (!isDone(s)) for (let k = got(s); k < s.count; k++) seq.push('p'); });
+      for (; gap >= POMO; gap -= POMO) seq.push('p'); if (gap) seq.push(gap);
+      let t = 0, n = 0; seq.forEach((x, i) => { if (x !== 'p') { t += x; return; } if (i && seq[i - 1] === 'p') t += n % EVERY === 0 ? LONG : SHORT; t += POMO; n++; });
+      return t;
+    };
     const next = steps.find((s) => !isDone(s));
     const run = ed.run, runStep = run && steps.find((s) => s.key === run.key);
     const rows = [], dim = new Set(), bands = [];
     L.forEach((l) => {
-      if (l.type === 'q') { const g = scopeOf(L, l); rows[l.i] = projQ(l.q, g ? steps.filter((s) => inside(L, g, s)) : steps, RU.get(g ? g.i : -1)); return; }
+      if (l.type === 'q') { const g = scopeOf(L, l); rows[l.i] = projQ(l.q, L.filter((s) => s.step && (!g || inside(L, g, s))), RU.get(g ? g.i : -1)); return; }
       if (l.group) {
-        const mine = steps.filter((s) => inside(L, l, s)); if (!mine.length) return;
-        const G = RU.get(l.i), st = stats(G), all = !G.open;
+        const G = RU.get(l.i), st = stats(G), all = !G.open, [dn, sz] = frac(G); if (!G.size) return;
         if (all || l.done) dim.add(l.i);
         const pct = st.planned ? Math.min(100, (st.counted / st.planned) * 100) : 0;
         rows[l.i] = {
-          html: all ? `<span class="a-ok">✓</span><span class="a-d">${st.counted}</span>` : `${l.done ? '' : sizeNote(G, String)}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${st.counted}/${st.planned}</span>`,
+          html: all ? `<span class="a-ok">✓</span><span class="a-d">${dn}</span>` : `${l.done ? '' : sizeNote(G)}<span class="a-bar"><i style="width:${pct}%"></i></span><span class="a-d">${dn}/${sz}</span>`,
           cls: 'group' + (all ? ' done' : '') + (ed.glow === l.key ? ' glow' : ''),
         };
         return;
@@ -279,26 +310,26 @@
       if (!q) return hint;
       const st = stats(G), a = (h) => ({ html: `<span class="a-q">${h}</span>` });
       if (!st.planned) return { html: '<span class="a-q">no tasks yet</span>', cls: 'a-hint' };
-      const xm = G.msize ? ` + ${fmtDur(G.msize)}` : '';
-      if (/day/.test(q)) return a(st.left ? `${plural(Math.ceil(st.left / 8), 'day')} at 8 a day` : 'all done');
+      const clock = runMins(pick, st.gap);
+      if (/day/.test(q)) return a(st.left ? `${plural(Math.ceil(st.left / POMO / 8), 'day')} at 8 a day` : 'all done');
       // A time that includes breaks says so; one that's only focus says "of focus" (docs/MODES.md).
-      if (/left|remain/.test(q)) return a(st.left ? `${plural(st.left, 'pomodoro')}${st.gap ? ` (${st.gap} spare)` : ''} · ${fmtDur(withBreaks(st.left))} with breaks` : 'all done');
-      if (/done|progress/.test(q)) return a(`${st.counted} of ${st.planned}`);
-      if (/total|estimate/.test(q)) return a(`${plural(st.planned, 'pomodoro')}${xm} · ${fmtDur(st.planned * POMO + (G.msize || 0))} of focus`);
-      if (/finish|when|end/.test(q)) return a(st.left ? `${fmtTime(now + withBreaks(st.left) * 60000)}, with breaks, if nonstop` : 'all done');
-      if (/next/.test(q)) { const n = pick.find((s) => !isDone(s)); return a(n ? esc(n.title) : st.left ? 'no step planned yet' : 'all done'); }
+      if (/left|remain/.test(q)) return a(st.left ? `${pomoWords(st.left)}${st.gap ? ` (${fmtP(st.gap, whole(st.left))} spare)` : ''} · ${fmtDur(clock)} with breaks` : 'all done');
+      if (/done|progress/.test(q)) return a(frac({ ...G, u: 'p' }).join(' of '));
+      if (/total|estimate/.test(q)) return a(`${pomoWords(st.planned)} · ${fmtDur(st.planned)} of focus`);
+      if (/finish|when|end/.test(q)) return a(st.left ? `${fmtTime(now + clock * 60000)}, with breaks, if nonstop` : 'all done');
+      if (/next/.test(q)) { const n = pick.find((s) => (s.count == null ? !s.done : !isDone(s))); return a(n ? esc(n.title) : st.left ? 'no step planned yet' : 'all done'); }
       return hint;
     }
-    const st = stats(RU.get(-1));
+    const st = stats(RU.get(-1)), [pd, ps] = frac(RU.get(-1)), unit = whole(st.counted) && whole(st.planned);
     let dock;
     if (runStep) {
       dock = {
         chip: { t: fmtClock(POMO * 60000 - ((run.phase === 'paused' ? run.pausedAt : now) - run.segStart)), title: runStep.title, paused: run.phase === 'paused' },
-        sum: `${st.counted}/${st.planned}`, sub: 'pomodoros done', sec: ['skip', 'Finish'], pri: run.phase === 'paused' ? ['toggle', 'Resume'] : ['toggle', 'Pause'],
+        sum: `${pd}/${ps}`, sub: unit ? 'pomodoros done' : 'done', sec: ['skip', 'Finish'], pri: run.phase === 'paused' ? ['toggle', 'Resume'] : ['toggle', 'Pause'],
       };
     } else {
       if (run) ed.run = null;
-      dock = { sum: `${st.counted} of ${st.planned}`, sub: ed.msg || `pomodoros · ${st.left} left`, pri: next ? ['start', `Start · ${next.title}`] : null };
+      dock = { sum: `${pd} of ${ps}`, sub: ed.msg || `${unit ? 'pomodoros · ' : ''}${fmtP(st.left, unit)} left`, pri: next ? ['start', `Start · ${next.title}`] : null };
     }
     return { rows, dim, bands, dock, L, next, bud: budMarks(L, RU) };
   }

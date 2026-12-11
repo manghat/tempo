@@ -62,7 +62,7 @@ The old rule ("a parent's number is a budget, never an override") produced two v
 
 ## Roll-up, case by case
 
-"Counts" is what the line contributes to its parent and to the page totals (dock, sidebar, `? left` / `? done`). Project numbers are pomodoros; plan numbers are minutes. Each case is checked in `tests/outline.html`.
+"Counts" is what the line contributes to its parent and to the page totals (dock, sidebar, `? left` / `? done`). A bare number is pomodoros in a project and minutes in a plan; `p`, `m` and `h` mean the same on both. A parent counts its children **in its own unit** (its own number's, else the page's default): one pomodoro is `pomo` minutes of focus, and the breaks between pomodoros aren't effort. The exception is a plan parent in `h`/`m`: it's a box of clock time, so breaks count in it. Each case is checked in `tests/outline.html`.
 
 ### Projects
 
@@ -83,6 +83,12 @@ The old rule ("a parent's number is a budget, never an override") produced two v
 | ... but the parent's number is bigger | `A - 3` + two full steps | `1 spare`, bar, `2/3` | 3 | **not yet**: add a step or check it off | nothing left to start in it | `? next` under it: *no step planned yet* |
 | Comments, questions, blank lines in a branch | `A - 4` / `  b - 1` / blank / `  # later` / `  ? left` / `  c - 1` | A `2 spare`, `0/4`; `? left` → `4 pomodoros (2 spare) · …` | 4 | as above | b, c | blank lines and comments never count; a question answers for the branch it's in |
 | Folded parent | any of the above, folded | the same row as unfolded (filled ring bullet) | the same | the same | the same | — |
+| Mixed units under a pomodoro parent | `Launch - 4` / `  copy - 2` / `  email - 30m` | `20m spare`, bar, `0/4` | page `4 pomodoros` | as above | copy, email | heading `0 / 4 pomodoros · 20m spare` |
+| ... spare that isn't whole pomodoros | `Launch - 4` / `  copy - 1` / `  email - 30m` (15m run) | `1p 20m spare`, `15m/4p` | page `4 pomodoros`, `15m of 4p` | as above | copy, email | — |
+| ... over | `Launch - 1` / `  copy - 1` / `  email - 20m` | gold `20m over` | — | as above | copy, email | — |
+| Mixed units under a minute parent | `Admin - 2h` / `  inbox - 20m` / `  report - 2` | `50m spare`, `0m/2h` (report counts 50m) | page `4p 20m` | as above | inbox, report | — |
+| Mixed units, parent without a number | `Ops` / `  deploy - 2` / `  notes - 10m` | `0/2p 10m` (the page default: pomodoros) | page `2p 10m` | as above | deploy, notes | heading `0 / 2p 10m` |
+| A break word | `Launch - 2` / `  copy - 1` / `  coffee - 10` / `  edit - 1` | coffee: `10m`, no dots | Launch 2; coffee nothing (a rest block in minutes, not effort) | coffee: once it has run, it's over (no "done?") | copy, coffee (as a break), edit | — |
 | Zoomed into a parent with no steps yet | `Ideas` / `  # something` | — | nothing | — | Start is disabled | heading *no steps yet*; the empty page asks for the smallest next step |
 
 ### Plans
@@ -99,8 +105,13 @@ The old rule ("a parent's number is a budget, never an override") produced two v
 | Breaks nested in a plan | `Afternoon - 1h` / `  Hero - 30` / `  coffee break - 10` / `  About - 30` | gold `10m over`, `1h 10m` | 1h 10m (breaks count toward a time box) | — | all three | `? breaks` under it: `10m of breaks`; `? focus`: `1h of focus` |
 | A branch with only breaks | `Recharge` / `  walk - 20` / `  coffee - 10` | `30m` | 30m, none of it focus | — | both, as breaks | — |
 | Nested spare time | `A - 2h` / `  B - 1h` / `    c - 30` / `  d - 20` | B `30m spare`; A `1h 10m spare` | 50m | — | c, d | the notification after c says *B is done* |
+| Pomodoros under a minute parent | `Deep - 3h` / `  draft - 2p` / `  review - 30m` | `1h 35m spare`, `1h 25m` (a box of clock time: draft takes 55m, its break included) | 1h 25m | — | draft, review | — |
+| Pomodoros under a pomodoro parent | `Writing - 3p` / `  draft - 2p` / `  notes - 10m` | `15m spare` | 1h 5m | — | draft, notes | — |
+| Pomodoro lines back to back | `A - 1p` / `B - 1p` / `Email - 20` / `C - 1p` | B starts 30m after A (A's focus, then a 5m break); B shows `25m` | 1h 40m: 1h 35m of focus, 5m of breaks | — | A, the break (on B's line), B, Email, C (no break before C: Email is minutes) | a checked line between two pomodoro lines leaves them back to back |
 
 ### Page totals
+
+A project's page totals read like a parent with no number: pomodoros plus leftover minutes (`1p 20m / 10p 5m`), or plain pomodoros when it comes out whole. `? left`'s hover says how much of it runs as pomodoros and how much as minutes. `? left` and `? finish` with breaks count a break only between two pomodoros, in run order.
 
 The dock (`1 / 8 pomodoros`, `3h 20m · 3 blocks`), the sidebar subtitle (`1 of 8 pomodoros`, `3h 20m · 3 blocks`), `? left` / `? done` / `? finish`, and the zoom heading all come from the same roll-up (`rollup()` node −1, or the zoomed branch's node; a plan's from `planSnapshot()`). On the owner's page that's 5 + 1 + 2 = **8**, the same as the three top-level rows.
 
