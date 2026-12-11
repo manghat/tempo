@@ -597,8 +597,9 @@ Newsletter #writing - 1h
 
   // ───────────── Timer mock & menu bar ─────────────
   const FM_TOTAL = POMO * 60000, fmStart = Date.now() - 6 * 60000 - 18000, C = 2 * Math.PI * 92;
-  const BAR = ['clock', 'minutes', 'pie', 'bar', 'dots', 'moon', 'words', 'hidden'];
-  const BAR_NAMES = { clock: 'Clock', minutes: 'Minutes', pie: 'Pie', bar: 'Bar', dots: 'Dots', moon: 'Moon', words: 'Words', hidden: 'Hidden' };
+  const BAR = ['clock', 'minutes', 'pie', 'bar', 'dots', 'moon', 'face', 'words', 'hidden'];
+  const BAR_NAMES = { clock: 'Clock', minutes: 'Minutes', pie: 'Pie', bar: 'Bar', dots: 'Dots', moon: 'Moon', face: 'Clockface', words: 'Words', hidden: 'Hidden' };
+  const FACES = '🕛🕧🕐🕜🕑🕝🕒🕞🕓🕟🕔🕠🕕🕡🕖🕢🕗🕣🕘🕤🕙🕥🕚🕦'.match(/\p{Extended_Pictographic}/gu);
   let barStyle = 'clock';
   const barsEl = $('#barStyles');
   barsEl.setAttribute('role', 'group');
@@ -625,6 +626,7 @@ Newsletter #writing - 1h
         const lit = p <= 0 ? '' : `<path d="M8 ${8 - r}A${r} ${r} 0 0 1 8 ${8 + r}A${rx.toFixed(2)} ${r} 0 0 ${p > 0.5 ? 1 : 0} 8 ${8 - r}Z" fill="currentColor"/>`;
         return `<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="${r}" fill="rgba(255,246,232,.14)"/>${lit}</svg>`;
       }
+      case 'face': return `<span class="mb-face">${FACES[Math.min(23, Math.floor((1 - f) * 24))]}</span>`;
       case 'words': return words(f, s);
       case 'hidden': return `<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/><path d="${arc(f, 6, 8, 8)}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
       default: return fmtClock(rem);

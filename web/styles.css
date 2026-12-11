@@ -428,7 +428,7 @@ body.v-pop.pop-solid { background: var(--pop-bg); }
 .p-hint kbd { margin: 0 3px 0 0; background: rgb(var(--ink) / .06); border-color: var(--line); color: var(--muted); }
 
 /* Menu bar style picker */
-.bar-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.bar-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
 .bp {
   display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px 6px; border-radius: 11px;
   background: rgb(var(--ink) / .03); border: 1px solid var(--line); color: var(--text-2); transition: background .2s, border-color .2s, color .2s;
@@ -438,7 +438,7 @@ body.v-pop.pop-solid { background: var(--pop-bg); }
 .bp-prev { height: 20px; padding: 0 7px; border-radius: 5px; background: rgb(var(--ink) / .07); display: flex; align-items: center; justify-content: center; min-width: 44px; }
 .bp-txt { font: 600 11.5px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bp-emoji { font-size: 13px; line-height: 1; }
-.bp-name { font-size: 10.5px; color: var(--muted); }
+.bp-name { font-size: 10.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bp[aria-pressed="true"] .bp-name { color: var(--text-2); }
 .bar-picker.in-settings { padding: 6px 0 12px; }
 
@@ -483,9 +483,115 @@ body.v-pop.pop-solid { background: var(--pop-bg); }
 /* ───────────────────────── Settings page (⌘, or the foot of the sidebar) ───────────────────────── */
 .settings-page { display: none; }
 .doc.setmode > :not(.settings-page) { display: none; }
-.doc.setmode .settings-page { display: block; max-width: 620px; padding-bottom: 64px; animation: rise .2s var(--ease); }
-.set-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2px 0 18px; }
+.doc.setmode .settings-page { display: block; max-width: 660px; padding-bottom: 40vh; animation: rise .2s var(--ease); container-type: inline-size; }
+.set-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 2px 2px 14px; }
 .set-head h2 { margin: 0; font: 680 28px/1.2 var(--display); letter-spacing: -0.025em; color: var(--text); }
+.set-lede { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
+
+/* The section nav: pinned under the top bar, painted like it, so the page slides beneath both. */
+.set-nav {
+  position: sticky; top: var(--top-h); z-index: 5; display: flex; gap: 2px; margin: 0 -2px; padding: 4px 2px 10px;
+  overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line);
+  background-color: var(--bg); background-attachment: fixed;
+  background-image:
+    radial-gradient(60vw 40vh at 15% -10%, color-mix(in srgb, var(--focus-a) 7%, transparent), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 0%, color-mix(in srgb, var(--focus-b) 4.5%, transparent), transparent 70%);
+}
+.set-nav::-webkit-scrollbar { display: none; }
+.set-nav a {
+  flex: none; padding: 7px 12px; border-radius: 99px; font: 550 12.5px/1 var(--sans); color: var(--muted); text-decoration: none;
+  transition: color .2s, background .2s, box-shadow .2s;
+}
+.set-nav a:hover { color: var(--text); background: var(--panel-hi); }
+.set-nav a[aria-current="true"] { color: var(--text); background: var(--panel-hi); box-shadow: inset 0 0 0 1px var(--line-hi); }
+
+/* A section: its name and one line on what it's for, then one card of rows. */
+/* html's scroll-padding already clears the top bar; this clears the nav, so a jump lands the heading just under it. */
+.set-sec { padding-top: 26px; scroll-margin-top: 16px; }
+.set-sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 0 2px 10px; }
+.set-sec-head h3 { margin: 0; font: 650 17px/1.25 var(--display); letter-spacing: -0.015em; color: var(--text); }
+.set-sec-head p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.settings-page .set-group { padding: 0 16px; border-radius: 16px; margin-bottom: 10px; }
+
+/* Rows: what it is (and a line on what it does) on the left, its control on the right. A row whose choices are too
+   wide for that ("stack") puts them underneath; any row wraps the same way when the window is narrow. */
+.settings-page .set-row { flex-wrap: wrap; padding: 12px 0; min-height: 24px; }
+.settings-page .set-row + .set-row { border-top: 0; }
+.settings-page .set-group > .set-row:not(:first-child), .settings-page .set-group > .set-cap:not(:first-child) { border-top: 1px solid var(--line); }
+body:not(.native) .settings-page .set-group > .native-only:first-child + .set-row { border-top: 0; }
+.set-txt { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text); font-weight: 500; }
+.set-txt .set-sub { display: block; font-weight: 400; line-height: 1.45; margin: 0; }
+.set-row.stack { flex-direction: column; align-items: flex-start; gap: 10px; }
+.set-row.stack .set-txt { flex: none; }
+.set-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 0 10px; font: 500 14px/1.3 var(--sans); color: var(--text); }
+.set-cap span { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.tg-hash { color: var(--tag); font-weight: 650; }
+
+/* A segmented control: one track, the choice raised out of it. */
+.seg { flex: none; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 11px; background: rgb(var(--ink) / .05); box-shadow: inset 0 0 0 1px var(--line); }
+.seg .amb {
+  display: inline-flex; align-items: center; padding: 6px 11px; border: 0; border-radius: 8px; background: none;
+  font: 550 12.5px/1 var(--sans); color: var(--muted); white-space: nowrap; transition: background .2s, color .2s, box-shadow .2s;
+}
+.seg .amb:hover { background: rgb(var(--ink) / .05); color: var(--text); }
+.seg .amb[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-hi), 0 1px 3px rgb(var(--shadow) / calc(.22 * var(--shadow-k))); }
+.seg .cs { margin-right: 7px; }
+
+/* Timer lengths: four tiles, the number big and editable in place. */
+.set-durs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 16px 0; }
+.set-dur {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 9px; border-radius: 12px; cursor: text;
+  background: rgb(var(--ink) / .035); border: 1px solid var(--line); transition: border-color .2s, background .2s;
+}
+.set-dur:hover { background: rgb(var(--ink) / .06); }
+.set-dur:focus-within { border-color: color-mix(in srgb, var(--focus-b) 55%, transparent); background: color-mix(in srgb, var(--focus-b) 6%, transparent); }
+.set-dur-l { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-dur-v { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.set-dur input {
+  width: 3ch; min-width: 0; padding: 0; border: 0; background: none; outline: none; color: var(--text);
+  font: 650 22px/1.1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+  -webkit-user-select: text; user-select: text; -moz-appearance: textfield; appearance: textfield;
+}
+@supports (field-sizing: content) { .set-dur input { field-sizing: content; width: auto; min-width: 1ch; } }
+.set-dur input::-webkit-inner-spin-button, .set-dur input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.set-dur i { font-style: normal; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Sounds in one row; typefaces as compact lines (the sample, then its name). */
+.settings-page .snd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 0 14px; }
+.settings-page .tf-grid { padding: 0 0 14px; }
+.settings-page .tf { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 14px; }
+.settings-page .tf b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.settings-page .tf span { flex: none; }
+
+/* Tags: the list sits in the card; its two actions under it. */
+.settings-page .tg-intro { margin: -4px 0 6px; }
+.settings-page .tg-acts { display: flex; align-items: center; gap: 14px; padding: 10px 0 14px; border-top: 1px solid var(--line); }
+
+/* Menu bar: a little menu bar shows the style you've picked, then every style in one row. */
+.mb-preview {
+  display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 30px; margin: 16px 0 10px; padding: 0 12px;
+  border-radius: 10px; background: linear-gradient(rgb(var(--ink) / .085), rgb(var(--ink) / .045)); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text); font: 500 12.5px/1 var(--sans); overflow: hidden;
+}
+.mb-item { order: 0; display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 6px; background: rgb(var(--ink) / .1); white-space: nowrap; }
+.mb-item .bp-txt { font-size: 12.5px; }
+.mb-item .bp-emoji { font-size: 14px; }
+.mb-sys { order: 1; display: flex; gap: 10px; }
+.mb-sys i { width: 13px; height: 9px; border-radius: 2.5px; background: rgb(var(--ink) / .2); }
+.mb-sys i:nth-child(2) { width: 18px; }
+.mb-clock { order: 2; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.settings-page .bar-picker.in-settings { grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 0 0 14px; }
+.settings-page .bp-prev { min-width: 0; align-self: stretch; }
+
+@container (max-width: 600px) {
+  .settings-page .bar-picker.in-settings { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .settings-page .snd-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+}
+@container (max-width: 520px) {
+  .set-durs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-page .tf { flex-direction: column; gap: 4px; }
+  .mb-sys { display: none; }
+}
 
 /* The sidebar's foot: Settings, always there however long the list gets. A quiet line, as light as a tag row. */
 .side-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

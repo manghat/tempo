@@ -811,6 +811,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             txt = String(repeating: "●", count: n) + String(repeating: "○", count: 5 - n)
             font = NSFont.systemFont(ofSize: 8.5); baseline = 1.5
         case "moon": txt = ["🌑", "🌘", "🌗", "🌖", "🌕"][Int((f * 4).rounded())]
+        case "face": txt = AppDelegate.faces[min(23, Int((1 - f) * 24))]
         case "words": txt = words(f, rem); font = NSFont.systemFont(ofSize: 13, weight: .medium)
         case "icon": glyph = { self.markImage($0, track: true) }
         default: txt = clock(rem)
@@ -834,6 +835,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         b.image = img
         b.attributedTitle = s
     }
+
+    // The "face" style: a clock emoji whose hand goes once round the dial over the block, in half-hour steps.
+    static let faces = ["🕛", "🕧", "🕐", "🕜", "🕑", "🕝", "🕒", "🕞", "🕓", "🕟", "🕔", "🕠",
+                        "🕕", "🕡", "🕖", "🕢", "🕗", "🕣", "🕘", "🕤", "🕙", "🕥", "🕚", "🕦"]
 
     func words(_ f: Double, _ rem: Double) -> String {
         if rem <= 60 { return "last minute" }

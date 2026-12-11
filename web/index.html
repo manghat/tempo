@@ -81,75 +81,98 @@
         <div id="backlinks"></div>
         <div id="guidePanel"></div>
         <section class="tag-view" id="tagView" aria-label="Tagged lines"></section>
-        <!-- Settings: a page of its own (⌘,, or the button at the foot of the sidebar). Esc or Done goes back. -->
+        <!-- Settings: a page of its own (⌘,, or the button at the foot of the sidebar). Esc or Done goes back.
+             Six sections, each a heading with one line on what it's for, then one card. The nav under the heading
+             jumps between them and lights the one you're reading. -->
         <section class="settings-page" id="settings" aria-label="Settings">
-          <header class="set-head"><h2>Settings</h2><button type="button" class="secondary small" data-act="closeSettings" title="Back to the page  Esc">Done</button></header>
-          <div class="set-group">
-            <div class="set-label">Page</div>
-            <label class="set-row"><span><span>Hide done lines</span><div class="set-sub">Checked lines and finished branches leave the page. ⇧⌘H, or the View menu at the top right, turns it on or off.</div></span><input type="checkbox" class="switch" id="sHideDone"></label>
-          </div>
+          <header class="set-head">
+            <div><h2>Settings</h2><p class="set-lede">How the timer runs, sounds and looks. Changes keep as you make them.</p></div>
+            <button type="button" class="secondary small" data-act="closeSettings" title="Back to the page  Esc">Done</button>
+          </header>
+          <nav class="set-nav" id="setNav" aria-label="Settings sections">
+            <a href="#set-timer" data-sec="set-timer">Timer</a>
+            <a href="#set-sound" data-sec="set-sound">Sound</a>
+            <a href="#set-look" data-sec="set-look">Appearance</a>
+            <a href="#set-writing" data-sec="set-writing">Writing</a>
+            <a href="#set-bar" data-sec="set-bar" class="native-only">Menu bar</a>
+            <a href="#set-files" data-sec="set-files">Pages</a>
+          </nav>
 
-          <div class="set-group">
-            <div class="set-label">Pomodoro</div>
-            <label class="set-row"><span>Focus length</span><span class="num"><input type="number" min="1" max="180" id="sPomo"> min</span></label>
-            <label class="set-row"><span>Short break</span><span class="num"><input type="number" min="1" max="60" id="sShort"> min</span></label>
-            <label class="set-row"><span>Long break</span><span class="num"><input type="number" min="1" max="90" id="sLong"> min</span></label>
-            <label class="set-row"><span>Long break every</span><span class="num"><input type="number" min="2" max="12" id="sEvery"> pomodoros</span></label>
-            <label class="set-row"><span>Start breaks automatically</span><input type="checkbox" class="switch" id="sAuto"></label>
-            <div class="set-row"><span><span>The next focus block</span><div class="set-sub" id="startNextSub"></div></span></div>
-            <div class="amb-row seg-row" id="setStartNext"></div>
-            <div class="set-row"><span><span>When you finish early</span><div class="set-sub" id="earlySub"></div></span><div class="amb-row seg-row" id="setEarly"></div></div>
-            <div class="set-row"><span><span>Focus mode when a run starts</span><div class="set-sub">⇧⌘F turns it on or off any time.</div></span></div>
-            <div class="amb-row seg-row" id="setFocusStart"></div>
-          </div>
-          <div class="set-group">
-            <div class="set-label">Theme</div>
-            <div class="amb-row seg-row" id="setTheme"></div>
-          </div>
-          <div class="set-group native-only">
-            <div class="set-label">Menu bar panel</div>
-            <div class="amb-row seg-row" id="setPopStyle"></div>
-          </div>
-          <div class="set-group">
-            <div class="set-label">Type</div>
-            <div class="tf-grid" id="setFont"></div>
-            <div class="set-row"><span>Cursor</span><div class="amb-row caret-row" id="setCaret"></div></div>
-            <label class="set-row"><span>Weight</span><input type="range" class="range" id="sWght" min="300" max="700" step="10"></label>
-            <label class="set-row" id="rowRond"><span><span>Roundness</span><div class="set-sub">Sharp to soft</div></span><input type="range" class="range" id="sRond" min="0" max="100" step="1"></label>
-            <div class="set-row"><span>Line spacing</span><div class="amb-row seg-row" id="setSpacing"></div></div>
-            <label class="set-row"><span><span>Letter spacing</span><div class="set-sub">Tight to loose</div></span><input type="range" class="range" id="sTrack" min="-4" max="10" step="1"></label>
-          </div>
-          <div class="set-group">
-            <div class="set-label">Tags</div>
-            <div class="set-sub tg-intro">Offered when you type <b>#</b>. Click a dot to change its colour. Renaming one here doesn’t change your pages: lines keep the tag they have.</div>
-            <div id="setTags"></div>
-            <div class="set-row tg-acts"><button type="button" class="secondary small" id="tgAdd">Add a tag</button><button type="button" class="link-btn" id="tgReset">Reset to the starter set</button></div>
-            <label class="set-row"><span><span>Show unused tags in the sidebar</span><div class="set-sub">Faintly, with a count of 0, so you can see what’s there</div></span><input type="checkbox" class="switch" id="sTagStarters"></label>
-          </div>
-          <div class="set-group native-only">
-            <div class="set-label">Menu bar</div>
-            <div class="bar-picker in-settings" id="setBar"></div>
-            <label class="set-row"><span>Show the block name</span><input type="checkbox" class="switch" id="sBarTitle"></label>
-          </div>
-          <div class="set-group">
-            <div class="set-label">Sound · tap to listen</div>
-            <div class="snd-grid" id="setSound"></div>
-            <div class="set-label" style="padding-top:4px">Focus ambience</div>
-            <div class="amb-row" id="setAmb"></div>
-            <label class="set-row"><span>Volume</span><input type="range" class="range" id="sVol" min="0" max="100" step="1"></label>
-            <label class="set-row"><span><span>Gentle heads-up</span><div class="set-sub">A soft tone one minute before a block ends</div></span><input type="checkbox" class="switch" id="sWarn"></label>
-          </div>
-          <div class="set-group">
-            <div class="set-label">Pages</div>
-            <div class="set-row native-only"><span class="set-grow"><span>Saved as Markdown files in</span><div class="set-sub set-path" id="pgFolder"></div></span><span class="set-btns"><button type="button" class="secondary small" id="pgReveal">Show in Finder</button><button type="button" class="secondary small" id="pgChange">Change…</button></span></div>
-            <div class="set-row browser-only"><span><span>Saved in this browser</span><div class="set-sub">Export them as Markdown to keep a copy.</div></span></div>
-            <div class="set-row"><span><span>Markdown files</span><div class="set-sub">Each imported file becomes a page.</div></span><span class="set-btns"><button type="button" class="secondary small" id="pgImport">Import…</button><button type="button" class="secondary small" id="pgExport">Export all…</button></span></div>
-          </div>
-          <div class="set-group native-only">
-            <div class="set-label">Updates</div>
-            <div class="set-row"><span><span id="updTitle">Dynadoro</span><div class="set-sub" id="updSub"></div></span><button type="button" class="secondary small" id="updBtn">Check now</button></div>
-            <label class="set-row"><span><span>Look for updates</span><div class="set-sub">Once a day. Installing is always up to you.</div></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
-          </div>
+          <section class="set-sec" id="set-timer" aria-labelledby="set-timer-h">
+            <div class="set-sec-head"><h3 id="set-timer-h">Timer</h3><p>How long blocks run, and what happens between them.</p></div>
+            <div class="set-group">
+              <div class="set-durs">
+                <label class="set-dur"><span class="set-dur-l">Focus</span><span class="set-dur-v"><input type="number" min="1" max="180" id="sPomo"><i>min</i></span></label>
+                <label class="set-dur"><span class="set-dur-l">Short break</span><span class="set-dur-v"><input type="number" min="1" max="60" id="sShort"><i>min</i></span></label>
+                <label class="set-dur"><span class="set-dur-l">Long break</span><span class="set-dur-v"><input type="number" min="1" max="90" id="sLong"><i>min</i></span></label>
+                <label class="set-dur"><span class="set-dur-l">Long break every</span><span class="set-dur-v"><input type="number" min="2" max="12" id="sEvery"><i>pomodoros</i></span></label>
+              </div>
+              <label class="set-row"><span class="set-txt"><span>Start breaks automatically</span><span class="set-sub">A break begins the moment focus ends.</span></span><input type="checkbox" class="switch" id="sAuto"></label>
+              <div class="set-row stack"><span class="set-txt"><span>The next focus block</span><span class="set-sub" id="startNextSub"></span></span><div class="seg" id="setStartNext" role="group" aria-label="The next focus block"></div></div>
+              <div class="set-row"><span class="set-txt"><span>When you finish early</span><span class="set-sub" id="earlySub"></span></span><div class="seg" id="setEarly" role="group" aria-label="When you finish early"></div></div>
+              <div class="set-row"><span class="set-txt"><span>Focus mode when a run starts</span><span class="set-sub">⇧⌘F turns it on or off any time.</span></span><div class="seg" id="setFocusStart" role="group" aria-label="Focus mode when a run starts"></div></div>
+            </div>
+          </section>
+
+          <section class="set-sec" id="set-sound" aria-labelledby="set-sound-h">
+            <div class="set-sec-head"><h3 id="set-sound-h">Sound</h3><p>What you hear when a block ends, and behind you while you work.</p></div>
+            <div class="set-group">
+              <div class="set-cap">Chime <span>Tap one to listen</span></div>
+              <div class="snd-grid" id="setSound"></div>
+              <div class="set-row"><span class="set-txt"><span>Focus ambience</span><span class="set-sub">Plays during focus blocks only.</span></span><div class="seg" id="setAmb" role="group" aria-label="Focus ambience"></div></div>
+              <label class="set-row"><span class="set-txt"><span>Volume</span></span><input type="range" class="range" id="sVol" min="0" max="100" step="1"></label>
+              <label class="set-row"><span class="set-txt"><span>Gentle heads-up</span><span class="set-sub">A soft tone one minute before a block ends.</span></span><input type="checkbox" class="switch" id="sWarn"></label>
+            </div>
+          </section>
+
+          <section class="set-sec" id="set-look" aria-labelledby="set-look-h">
+            <div class="set-sec-head"><h3 id="set-look-h">Appearance</h3><p>The colours, and the type your plans are written in.</p></div>
+            <div class="set-group">
+              <div class="set-row"><span class="set-txt"><span>Theme</span></span><div class="seg" id="setTheme" role="group" aria-label="Theme"></div></div>
+              <div class="set-cap">Typeface</div>
+              <div class="tf-grid" id="setFont"></div>
+              <div class="set-row"><span class="set-txt"><span>Cursor</span></span><div class="seg" id="setCaret" role="group" aria-label="Cursor"></div></div>
+              <div class="set-row"><span class="set-txt"><span>Line spacing</span></span><div class="seg" id="setSpacing" role="group" aria-label="Line spacing"></div></div>
+              <label class="set-row"><span class="set-txt"><span>Weight</span><span class="set-sub">Light to bold</span></span><input type="range" class="range" id="sWght" min="300" max="700" step="10"></label>
+              <label class="set-row" id="rowRond"><span class="set-txt"><span>Roundness</span><span class="set-sub">Sharp to soft</span></span><input type="range" class="range" id="sRond" min="0" max="100" step="1"></label>
+              <label class="set-row"><span class="set-txt"><span>Letter spacing</span><span class="set-sub">Tight to loose</span></span><input type="range" class="range" id="sTrack" min="-4" max="10" step="1"></label>
+            </div>
+          </section>
+
+          <section class="set-sec" id="set-writing" aria-labelledby="set-writing-h">
+            <div class="set-sec-head"><h3 id="set-writing-h">Writing</h3><p>What stays on the page, and the tags offered as you type.</p></div>
+            <div class="set-group">
+              <label class="set-row"><span class="set-txt"><span>Hide done lines</span><span class="set-sub">Checked lines and finished branches leave the page. ⇧⌘H, or the View menu at the top right.</span></span><input type="checkbox" class="switch" id="sHideDone"></label>
+              <div class="set-cap">Tags <span>Offered when you type <b class="tg-hash">#</b></span></div>
+              <div class="set-sub tg-intro">Click a dot to change its colour. Renaming one here doesn’t change your pages: lines keep the tag they have.</div>
+              <div id="setTags"></div>
+              <div class="tg-acts"><button type="button" class="secondary small" id="tgAdd">Add a tag</button><button type="button" class="link-btn" id="tgReset">Reset to the starter set</button></div>
+              <label class="set-row"><span class="set-txt"><span>Show unused tags in the sidebar</span><span class="set-sub">Faintly, with a count of 0, so you can see what’s there.</span></span><input type="checkbox" class="switch" id="sTagStarters"></label>
+            </div>
+          </section>
+
+          <section class="set-sec native-only" id="set-bar" aria-labelledby="set-bar-h">
+            <div class="set-sec-head"><h3 id="set-bar-h">Menu bar</h3><p>How a running block shows at the top of your screen.</p></div>
+            <div class="set-group">
+              <div class="mb-preview" id="setBarPrev" aria-hidden="true"></div>
+              <div class="bar-picker in-settings" id="setBar"></div>
+              <label class="set-row"><span class="set-txt"><span>Show the block name</span><span class="set-sub">Next to the time, cut short when it’s long.</span></span><input type="checkbox" class="switch" id="sBarTitle"></label>
+              <div class="set-row"><span class="set-txt"><span>Panel</span><span class="set-sub">The look of the panel that opens from the menu bar.</span></span><div class="seg" id="setPopStyle" role="group" aria-label="Panel style"></div></div>
+            </div>
+          </section>
+
+          <section class="set-sec" id="set-files" aria-labelledby="set-files-h">
+            <div class="set-sec-head"><h3 id="set-files-h">Pages</h3><p>Where your pages are kept, and getting them in and out.</p></div>
+            <div class="set-group">
+              <div class="set-row native-only"><span class="set-txt set-grow"><span>Saved as Markdown files in</span><span class="set-sub set-path" id="pgFolder"></span></span><span class="set-btns"><button type="button" class="secondary small" id="pgReveal">Show in Finder</button><button type="button" class="secondary small" id="pgChange">Change…</button></span></div>
+              <div class="set-row browser-only"><span class="set-txt"><span>Saved in this browser</span><span class="set-sub">Export them as Markdown to keep a copy.</span></span></div>
+              <div class="set-row"><span class="set-txt"><span>Markdown files</span><span class="set-sub">Each imported file becomes a page.</span></span><span class="set-btns"><button type="button" class="secondary small" id="pgImport">Import…</button><button type="button" class="secondary small" id="pgExport">Export all…</button></span></div>
+            </div>
+            <div class="set-group native-only">
+              <div class="set-row"><span class="set-txt"><span id="updTitle">Dynadoro</span><span class="set-sub" id="updSub"></span></span><button type="button" class="secondary small" id="updBtn">Check now</button></div>
+              <label class="set-row"><span class="set-txt"><span>Look for updates</span><span class="set-sub">Once a day. Installing is always up to you.</span></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
+            </div>
+          </section>
         </section>
       </main>
     </div>

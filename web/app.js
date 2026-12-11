@@ -2530,6 +2530,7 @@ Marketing and planning - 3
     { id: 'bar', name: 'Bar', prev: '<svg width="26" height="10" viewBox="0 0 26 10"><rect x=".6" y=".6" width="24.8" height="8.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.4" y="2.4" width="14" height="5.2" rx="1.6" fill="currentColor"/></svg>' },
     { id: 'dots', name: 'Dots', prev: '<span class="bp-txt" style="font-size:8px;letter-spacing:1px">●●●○○</span>' },
     { id: 'moon', name: 'Moon', prev: '<span class="bp-emoji">🌖</span>' },
+    { id: 'face', name: 'Clockface', prev: '<span class="bp-emoji" data-faces>🕓</span>' },
     { id: 'words', name: 'Words', prev: '<span class="bp-txt">½ left</span>' },
     { id: 'icon', name: 'Hidden', prev: '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' },
   ];
@@ -5029,10 +5030,27 @@ Marketing and planning - 3
     const rd = $('#sRond'); if (document.activeElement !== rd) rd.value = s.alloRound;
     $('#rowRond').classList.toggle('hidden', fontOf(s.font).id !== 'allo');
     setHTML('#setBar', bar); setHTML('#setAmb', ambs(false));
+    { const b = BAR_STYLES.find((x) => x.id === s.barStyle) || BAR_STYLES[0];
+      setHTML('#setBarPrev', `<span class="mb-sys"><i></i><i></i><i></i></span><span class="mb-item">${b.prev}${s.barTitle ? '<span class="mb-name">Write the copy</span>' : ''}</span><span class="mb-clock">Thu 9:41</span>`); }
+    spinFaces();
     const early = s.earlyFinish === 'roll' ? 'roll' : 'won';
     setHTML('#setEarly', [['won', 'Keep the time'], ['roll', 'Roll on']].map(([id, n]) => `<button class="amb" data-early="${id}" aria-pressed="${early === id}" type="button">${n}</button>`).join(''));
     setText('#earlySub', early === 'roll' ? 'The next step starts now' : 'The plan keeps its times');
     setHTML('#setSound', SOUNDS.map((x) => `<button class="snd" data-snd="${x.id}" aria-pressed="${s.sound === x.id}" type="button"><b>${x.name}</b><span>${x.desc}</span><i><em></em><em></em><em></em></i></button>`).join(''));
+  }
+  // The Clockface style, shown moving: while Settings is open its emoji goes round the dial, as it does in the
+  // menu bar over a block (faster here, so you can see it). Stops when Settings closes or motion is reduced.
+  const FACES = '🕛🕧🕐🕜🕑🕝🕒🕞🕓🕟🕔🕠🕕🕡🕖🕢🕗🕣🕘🕤🕙🕥🕚🕦'.match(/\p{Extended_Pictographic}/gu);
+  let faceTimer = 0, faceAt = 8;
+  function spinFaces() {
+    const want = settingsOn && !IS_POP && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!want) { clearInterval(faceTimer); faceTimer = 0; return; }
+    if (faceTimer) return;
+    faceTimer = setInterval(() => {
+      if (!settingsOn) { clearInterval(faceTimer); faceTimer = 0; return; }
+      faceAt = (faceAt + 1) % FACES.length;
+      document.querySelectorAll('#settings [data-faces]').forEach((el) => { el.textContent = FACES[faceAt]; });
+    }, 320);
   }
   function setSetting(k, v) {
     S.settings[k] = v; save(); syncNative();
@@ -5095,7 +5113,7 @@ Marketing and planning - 3
     $('#sBarTitle').checked = S.settings.barTitle;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
-    renderPickers(); renderUpdate(); renderPages(); renderTagSettings();
+    renderPickers(); renderUpdate(); renderPages(); renderTagSettings(); markSetNav();
   }
   // Back to the page you were on (Done, Esc, or picking anything in the sidebar).
   function closeSettings() {
@@ -5103,6 +5121,25 @@ Marketing and planning - 3
     settingsOn = false; renderAll();
     const d = curDoc(); if (d && !tagView) focusEditor(d);
   }
+  // Settings' section nav: a click glides to the section; scrolling lights the one you're reading.
+  const setSecs = () => [...document.querySelectorAll('#settings .set-sec')].filter((x) => x.offsetParent);
+  function markSetNav() {
+    if (!settingsOn) return;
+    const secs = setSecs(); if (!secs.length) return;
+    const nav = $('#setNav'), line = nav.getBoundingClientRect().bottom + 24;
+    let cur = secs[0];
+    for (const x of secs) if (x.getBoundingClientRect().top <= line) cur = x;
+    // At the very end the last section may be too short to reach the line: it's the one you're reading.
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = secs[secs.length - 1];
+    nav.querySelectorAll('[data-sec]').forEach((a) => a.setAttribute('aria-current', String(a.dataset.sec === cur.id)));
+  }
+  $('#setNav').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-sec]'); if (!a) return;
+    e.preventDefault();
+    const el = document.getElementById(a.dataset.sec); if (!el) return;
+    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  });
+  addEventListener('scroll', () => { if (settingsOn) markSetNav(); }, { passive: true });
   $('#pgReveal').addEventListener('click', revealPage);
   $('#pgChange').addEventListener('click', () => native({ type: 'chooseFolder' }));
   $('#pgImport').addEventListener('click', () => { closeSettings(); pickImport(); });
