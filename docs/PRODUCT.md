@@ -13,7 +13,7 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - The text fills the window. Each line's meaning is shown on the same line, right-aligned: start time + duration (plan), dots + count (project), live countdown on the running line, which also fills up behind the text.
 - **Notes anywhere.** Any line that isn't a task is just text: details, links (⌘-click opens), ideas. Lines indented under a task are that task's notes; in focus mode they stay lit with it.
 - **Questions.** A line starting with `?` is answered on the right. Plan: finish, left, focus, breaks, next. Project: left, days, done, next.
-- A bottom dock holds the running block (or what's next between blocks), a one-line summary and the one action that matters.
+- ~~A bottom dock holds the running block…~~ Reversed in Dec 2026: there is no dock. The run is read and steered on its own line (see "The run lives on its line").
 - Every editor (main window, menu bar panel) is the same ledger component; compact variants only change density.
 
 ## Syntax rules (settled)
@@ -47,6 +47,40 @@ The owner asked: "I am thinking of getting rid of the timer page altogether and 
 - **The plan's summary** ("4 blocks and 1h 20m of focus, 2:00 to 3:30 PM. Planned 1h 15m · took 1h 20m") is the done card; Run it again and Clear sit beside it. Restart plan stays in the dock; restart block is in the run card and the Timer menu.
 - **Editing while it runs** is just the page (the drawer's job is gone).
 - "Show" (menu, notifications, ⌘T, the panel's Show) brings the window forward with the caret at the end of the running line.
+
+## The run lives on its line (decided Dec 2026)
+The owner: "we should get rid of the timer at the bottom altogether. It does not really add value, we should fold all interactions inline with the tasks or from the menu bar and make it all intuitive." This replaces the dock wherever this document mentions it (run card, between-blocks card, summary). Where each thing went:
+- **The running block** is its line: the countdown pill, the band filling behind it. Hover the line or put the caret on it and its controls slide out beside the pill, like the `done?` answers do: End, restart, +5, ✓ done, finish block, pause. Paused, play stays out (one click to resume) and the clock blinks. In the last minute `+5 min` and ✓ stay out and breathe. The pill's tooltip says what the block is and when it ends; clicking it is still focus mode.
+- **Between blocks** is asked on the line it's about. A project's break counts down on the step it leads to, with *Start now*; when it's over that step says *break's over* / *back to it?* with **Start ⌘↵**. Breaks that don't start on their own sit on the step just worked on (*5 min break*, *skip*). Won time counts down in mint on the step it can be spent on.
+- **The page's total and Start** are a quiet line under the title ("1h 35m · 4 blocks · done by 14:46 if you start now", **▶ Start ⌘↵**; Restart plan / Reset beside it while live).
+- **How a run ended** (the plan's summary with Run it again, a project done, "nothing left to start") is the last thing on the page, not a bar over it. So is a time's-up question about a line on another page.
+- **The run when its line is out of sight** (another page, scrolled away, a tag list, Settings): a chip in the top bar, "● 19:32 Work on proposal · Today". Click it or ⌘T to go to the line. It hides when the line is in view, so it never repeats what you're looking at.
+- **Roll-on notes** ("8 min early, so everything moves up · Take 8 min off instead") are a toast at the bottom.
+- The menu bar panel keeps its run card (the owner: "or from the menu bar"), and the mini timer (⇧⌘M) is unchanged.
+
+## Starting where you are (decided Dec 2026)
+The owner: "If I am focused on a particular line, and I start the timer, I expect to start from there." **⌘↵ starts where the caret is**; ⌥⌘↵ now does the same (kept for habit). The title's Start and each line's ▶ use the same rule.
+| Caret on | Plan | Project |
+|---|---|---|
+| a step | runs the plan from it (blocks above count as behind you) | that step |
+| a note under a step | that step | that step |
+| a parent | just that branch | its first open step, staying inside it |
+| a blank line, `?` or comment between steps | the next step below | the next open step below |
+| a done step | the next step below | the next open step after it |
+| the run's own line | carries on: resume if paused, start a block that's waiting, spend won time | same |
+| nothing below it / off the page | from the top (or the zoomed branch), as before | the next open step, as before |
+- **Only a caret you put there counts** (a click, typing, an arrow key, Back restoring yours). Where Tempo puts it (the window opening at the end of the page, ⌘T, switching pages) doesn't, or opening the app and pressing ⌘↵ would start the last line.
+- With a block running, ⌘↵ on another step asks first ("Press ⌘↵ again to start X instead"); a line's ▶ asks in place (*Switch?*). A run waiting between blocks or at a held block isn't busy, so starting elsewhere just goes.
+- The ⌘↵ hint on a line's Start shows only when the caret isn't on another line, so the hint never says something ⌘↵ won't do.
+
+## Intentional starts (decided Dec 2026)
+The owner: "Sometimes I take a break, go AFK, come back and notice the next timer has already started." A plan runs itself (that's what it's for), but a focus block that starts with nobody there counts down without you: you come back behind, and a block that's half gone feels like a failure before you've begun.
+- **Settings → Pomodoro → The next focus block**: *Waits if I'm away* (default), *Always waits*, *Starts on its own* (`startNext`: `away` / `ask` / `auto`).
+- **Waits if I'm away**: the plan runs on as planned while you're at the Mac. If there's been no keyboard or mouse input anywhere on the Mac for 2 minutes when a focus block is due, it waits at its start, full time, on its line: *ready when you are* · **Start ⌘↵**, the line breathing softly. Coming back later it says *waiting since 2:40*. Later start times move with it, since nothing started.
+- **Only focus waits.** Breaks still start on their own: resting while you're away is the point of a break. The pomodoros inside a `2p` line follow the same rule at each focus part.
+- A block end the clock only notices late (the Mac slept) counts as away. In a browser, which can't see the rest of the computer, that's the only case.
+- When it waits, there's no "focus starts" chime to an empty room; the notification says "Ready when you are: X waits for you to start it", and the menu bar shows ▶ instead of a countdown. Starting it plays the focus cue.
+- Projects already wait for you after every break (Start on the next step), so this is about plans.
 
 ## Wins: finishing early, and time's up isn't done (built, Dec 2026)
 Session 11 (`docs/handoff/11-wins.md`, prototype in `prototypes/wins/`). Finishing a step early should feel like a win, and a timer running out shouldn't quietly mark a step done.
