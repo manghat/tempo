@@ -552,6 +552,7 @@ Marketing and planning - 3
       if (doc.progress[o.key] && !doc.progress[n.key]) { doc.progress[n.key] = doc.progress[o.key]; delete doc.progress[o.key]; }
       if (doc.folded[o.key]) { doc.folded[n.key] = true; delete doc.folded[o.key]; }
       if (doc.zoom === o.key) doc.zoom = n.key;
+      navRekey(doc, o.key, n.key);
       if (mine) {
         if (r.taskKey === o.key) { r.taskKey = n.key; r.title = n.title; r.note = n.note || ''; }
         if (r.lastKey === o.key) r.lastKey = n.key;
@@ -2334,6 +2335,7 @@ Marketing and planning - 3
       // Edit → Find (the page usually handles the keys itself first).
       if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
       if (c === 'findNext' || c === 'findPrev') return findStep(c === 'findNext' ? 1 : -1);
+      if (c === 'back' || c === 'forward') return navGo(c === 'back' ? -1 : 1);
       if (c === 'zoomIn' || c === 'zoomOut' || c === 'zoomReset') { if (!IS_POP) pageZoom(c === 'zoomIn' ? 1 : c === 'zoomOut' ? -1 : 0); return; }
       cmd(c);
     },
@@ -2554,7 +2556,7 @@ Marketing and planning - 3
       <div class="lg-ans"></div>`;
     // Above the page when zoomed: breadcrumbs, then the zoomed line as an editable heading with its total.
     const crumbs = document.createElement('div'); crumbs.className = 'lg-zoom';
-    crumbs.innerHTML = `<div class="zc-path"></div><div class="zc-head"><button class="zc-out" data-zoom="" title="Back a level  ⌘[" aria-label="Back a level"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title" role="textbox" aria-label="Name of this part" spellcheck="false"></span><span class="zc-ans"></span></div>`;
+    crumbs.innerHTML = `<div class="zc-path"></div><div class="zc-head"><button class="zc-out" data-zoom="" title="Up a level  ⇧⌘." aria-label="Up a level"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="zc-title" role="textbox" aria-label="Name of this part" spellcheck="false"></span><span class="zc-ans"></span></div>`;
     host.parentNode.insertBefore(crumbs, host);
     // Above the page while it's filtered by a tag.
     const filt = document.createElement('div'); filt.className = 'lg-filter';
@@ -3197,8 +3199,8 @@ Marketing and planning - 3
         return checkOp();
       }
       if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
-      // ⌘[ goes back up a level (⌘] is Finish Block in the Mac menu).
-      if (mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
+      // ⌘[ goes back up a level in the menu bar panel (⌘] is Finish Block in the Mac menu). In the main window it's Back.
+      if (IS_POP && mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
       if (e.key === 'Enter' && plain) { e.preventDefault(); return enterKey(); }
       if (e.key === 'Backspace' && plain && s0 === s1) { if (backspaceKey()) e.preventDefault(); return; }
       if (e.key === 'Delete' && plain && s0 === s1) { if (deleteKey()) e.preventDefault(); return; }
@@ -3770,9 +3772,10 @@ Marketing and planning - 3
           ${startRow}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# later', 'a comment (a space after the #)')}`;
-    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
+    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⇧⌘.</b>, <b>Esc</b> or the path above it goes back up. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
       <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts, <b>⌥⌘↵</b> starts the line you're on, <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Finished early? <b>⌘D</b> (or the card's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, the dock asks if it's done. <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; ${isNative ? '<b>⌘T</b> goes back to it' : 'clicking the clock in the bar below goes back to it'}. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>
-      <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>`;
+      <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>
+      <p class="g-foot g-outline">Lost your place? <b>⌘[</b> goes back to where you just were (a page, the part of it you opened, a tag, Settings), with the caret where you left it, and <b>⇧⌘]</b> goes forward again. So do the arrows at the top${isNative ? ' and the Go menu' : ''}.</p>`;
     if (kind === 'plan') {
       const p2 = plan('Write pitch - 2p');
       return `<p class="g-lead">Write your day like a list. Blocks run back to back, top to bottom. <b>m</b> is minutes, <b>h</b> hours, <b>p</b> pomodoros, the same on every page. A number on its own is minutes here (the faint <i>m</i> after it says so).</p>
@@ -4903,6 +4906,151 @@ Marketing and planning - 3
   $('#sTagStarters').addEventListener('change', (e) => { S.settings.tagStarters = e.target.checked; save(); renderAll(); });
   $('#sHideDone').addEventListener('change', (e) => setHideDone(e.target.checked));
 
+  // ─── Back and forward ───
+  // "I was just there, take me back." The main window remembers the places you've been this session, like a browser:
+  // a page, a part of it you opened (zoom), a tag's list, Settings, and the every-page search list. Folds, a search on
+  // the page and a tag filter are how you're looking at a place, not places. Nothing here is saved or touches the text.
+  // Places aren't pushed by each way of getting somewhere (sidebar, ⌘1–9, links, backlinks, bullets, breadcrumbs, ⌘T,
+  // the panel's Show…): renderAll() calls navNote(), and once the task's work is done navCheck() compares what's in
+  // front of you with where history says you are. So a link that opens a page and then zooms is one step, and a new way
+  // of getting around needs nothing here. Each entry also keeps how you left it: the scroll, and the caret if the page
+  // had focus. `var`, not `let`: carryKeys (via navRekey) can run before this section does.
+  var nav = null; // { list: [place], at, busy }
+  const NAV_MAX = 50;
+  function navPlace() {
+    if (settingsOn) return { k: 'settings' };
+    if (find && find.all) return { k: 'find', q: find.q };
+    if (tagView) return { k: 'tag', tag: tagView };
+    const d = curDoc();
+    return { k: 'page', id: d.id, zoom: d.zoom || null, filter: tagFilter && tagFilter.docId === d.id ? tagFilter.tag : null };
+  }
+  const navSame = (a, b) => !!a && !!b && a.k === b.k && a.id === b.id && (a.zoom || null) === (b.zoom || null) && a.tag === b.tag && (a.filter || null) === (b.filter || null);
+  // Settings, a tag's list, the every-page list and a page filtered to a tag are views you step into from a page.
+  // Closing one (Done, Esc, ⌘,, Show everything) lands where you came from, which is a step back, so Forward reopens
+  // it instead of Back ping-ponging into it.
+  const navOverlay = (p) => p.k !== 'page' || !!p.filter;
+  function navNote() {
+    if (IS_POP) return;
+    if (!nav) nav = { list: [navPlace()], at: 0, busy: false, blurAt: 0 };
+    if (nav.queued) return;
+    nav.queued = true;
+    queueMicrotask(() => { nav.queued = false; navCheck(); });
+  }
+  function navCheck() {
+    navPrune();
+    const now = navPlace(), cur = nav.list[nav.at];
+    if (!cur) { nav.list = [now]; nav.at = 0; return navButtons(); }
+    if (navSame(now, cur)) { if (now.k === 'find') cur.q = now.q; return navButtons(); }
+    if (nav.busy) { nav.list[nav.at] = { ...cur, ...now }; return navButtons(); } // a place that couldn't be restored as it was (a zoomed line gone)
+    cur.focused = document.activeElement === homeEd.ta || Date.now() - nav.blurAt < 600; // a click elsewhere blurs the page first
+    if (navOverlay(cur) && nav.at > 0 && navSame(now, nav.list[nav.at - 1])) { nav.at--; navLand(nav.list[nav.at]); }
+    else {
+      nav.list = nav.list.slice(0, nav.at + 1); nav.list.push(now);
+      if (nav.list.length > NAV_MAX) nav.list.splice(0, nav.list.length - NAV_MAX);
+      nav.at = nav.list.length - 1;
+    }
+    navButtons();
+  }
+  // Pages that were deleted drop out of the history; a zoom whose line is gone becomes its page; repeats collapse.
+  function navPrune() {
+    let at = nav.at;
+    const out = [];
+    nav.list.forEach((p, i) => {
+      let q = p;
+      if (p.k === 'page') {
+        const d = docById(p.id);
+        if (!d) { if (i <= nav.at) at--; return; }
+        if (p.zoom && i !== nav.at && !parseLines(d.text, d.kind).some((l) => l.type !== 'blank' && l.key === p.zoom)) q = { ...p, zoom: null };
+      }
+      if (out.length && navSame(out[out.length - 1], q)) { if (i <= nav.at) at--; return; }
+      out.push(q);
+    });
+    nav.list = out; nav.at = Math.max(0, Math.min(at, out.length - 1));
+  }
+  // What a place is called, for the buttons' tooltips: "Launch › Copy", "#deep", "Settings".
+  function navName(p) {
+    if (p.k === 'settings') return 'Settings';
+    if (p.k === 'find') return p.q && p.q.trim() ? `search for “${p.q.trim()}”` : 'search every page';
+    if (p.k === 'tag') return '#' + p.tag;
+    const d = docById(p.id); if (!d) return '';
+    const l = p.zoom ? parseLines(d.text, d.kind).find((x) => x.type !== 'blank' && x.key === p.zoom) : null;
+    const clean = (t) => plainText(t).replace(TAG_RE, '$1').trim();
+    const name = l ? [docName(d), ...(l.path.length ? ['…'] : []), clean(l.title)].join(' › ') : docName(d);
+    return p.filter ? `${name}, #${p.filter} only` : name;
+  }
+  let navSig = '';
+  function navButtons() {
+    const b = nav.list[nav.at - 1], f = nav.list[nav.at + 1];
+    const sig = `${b ? navName(b) : ''}|${f ? navName(f) : ''}`;
+    if (sig === navSig) return;
+    navSig = sig;
+    const set = (el, p, word, key) => {
+      if (!el) return;
+      el.disabled = !p;
+      el.title = p ? `${word} to ${navName(p)}  ${key}` : word;
+      el.setAttribute('aria-label', p ? `${word} to ${navName(p)}` : word);
+    };
+    set($('#navBack'), b, 'Back', '⌘[');
+    set($('#navFwd'), f, 'Forward', '⇧⌘]');
+    native({ type: 'nav', back: !!b, forward: !!f });
+  }
+  // Go back (-1) or forward (1): put the place back as it was, then the caret and the scroll.
+  function navGo(dir) {
+    if (IS_POP || !nav) return;
+    navPrune();
+    const p = nav.list[nav.at + dir];
+    if (!p) return shake();
+    nav.at += dir; nav.busy = true;
+    const y = p.y || 0;
+    closeViewMenu();
+    if (p.k === 'settings') { if (find) find = null; tagView = null; openSettings(); }
+    else if (p.k === 'find') {
+      settingsOn = false; tagView = null; tagFilter = null;
+      find = { q: p.q || '', all: true, cur: -1, sel: 0, from: null };
+      renderAll(); findInput.focus(); findInput.select();
+    } else if (p.k === 'tag') openTag(p.tag);
+    else {
+      const d = docById(p.id);
+      if (S.current !== d.id || settingsOn || tagView || (find && find.all)) {
+        if (settingsOn) settingsOn = false;
+        if (S.current !== d.id) select(d.id); else { tagView = null; if (find && find.all) find = null; renderAll(); }
+      }
+      const z = p.zoom && parseLines(d.text, d.kind).some((l) => l.type !== 'blank' && l.key === p.zoom) ? p.zoom : null;
+      if ((d.zoom || null) !== z) setZoom(d, z);
+      if ((tagFilter && tagFilter.docId === d.id ? tagFilter.tag : null) !== (p.filter || null)) filterPage(d, p.filter || null);
+    }
+    navCheck(); // record what was actually restored (busy: no new step)
+    nav.busy = false;
+    if (p.k === 'page') navLand(p, y);
+  }
+  // Back on a page: the caret where it was if the page had focus (no caret remembered: no focus, rather than a guess),
+  // and, once it has re-rendered, the scroll where you left it (the caret was in view then).
+  function navLand(p, y = p.y || 0) {
+    if (p.focused && p.sel) homeEd.focusSel(p.sel);
+    else if (document.activeElement === homeEd.ta) homeEd.ta.blur();
+    requestAnimationFrame(() => { if (navSame(nav.list[nav.at], p)) scrollTo(0, y); });
+  }
+  // Keep each place's scroll and caret as you go, so leaving it needs nothing (the page has already changed by then).
+  if (!IS_POP) {
+    addEventListener('scroll', () => { if (nav && !nav.busy) nav.list[nav.at].y = scrollY; }, { passive: true });
+    document.addEventListener('selectionchange', () => {
+      const p = nav && nav.list[nav.at];
+      if (!p || p.k !== 'page' || p.id !== S.current || document.activeElement !== homeEd.ta) return;
+      p.sel = homeEd.selection();
+    });
+    homeEd.ta.addEventListener('focusout', () => { if (nav) nav.blurAt = Date.now(); });
+    // A mouse's back and forward buttons (WebKit and Chromium report them as buttons 3 and 4). Cancelled on the way
+    // down too, so a browser tab (the try-it copy) never leaves the page for its own history.
+    const navMouse = (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); if (e.type === 'mouseup') navGo(e.button === 3 ? -1 : 1); } };
+    addEventListener('mousedown', navMouse);
+    addEventListener('mouseup', navMouse);
+  }
+  // Renaming a line renames its key (carryKeys); history keeps up so Back still finds the part you'd opened.
+  function navRekey(doc, from, to) {
+    if (!nav) return;
+    nav.list.forEach((p) => { if (p.k === 'page' && p.id === doc.id && p.zoom === from) p.zoom = to; });
+  }
+
   // ───────────────────────── Clicks (one delegated handler) ─────────────────────────
   const ACTS = {
     settings: () => (settingsOn && !IS_POP ? closeSettings() : openSettings()),
@@ -4921,6 +5069,8 @@ Marketing and planning - 3
     startHere: () => timerCommand('start'),
     chip: () => revealAsk() || revealRun(true),
     side: () => toggleSide(),
+    back: () => navGo(-1),
+    forward: () => navGo(1),
     closeTag: () => { tagView = null; renderAll(); },
     find: () => openFind(false),
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
@@ -5019,8 +5169,11 @@ Marketing and planning - 3
       if (act) { e.preventDefault(); return pillKey(q, act); }
       if (k === 'arrowleft' || k === 'arrowright' || k === 'tab') { e.preventDefault(); const n = bs[(i + (k === 'arrowleft' || e.shiftKey ? -1 : 1) + bs.length) % bs.length]; if (n) n.focus(); return; }
     }
-    // ⌘[ goes back up a level, from anywhere (the editor handles it itself while you type).
-    if (mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
+    // ⌘[ is Back and ⇧⌘] Forward ("Back and forward"; ⇧⌘[ is Back too), from anywhere, typing or not. The menu bar
+    // panel has no history: there ⌘[ goes back up a level (the editor handles it itself while you type).
+    const navBk = e.code === 'BracketLeft' || e.key === '[' || e.key === '{', navFw = e.shiftKey && (e.code === 'BracketRight' || e.key === ']' || e.key === '}');
+    if (!IS_POP && mod && !e.altKey && (navBk || navFw)) { e.preventDefault(); navGo(navBk ? -1 : 1); return; }
+    if (IS_POP && mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     const tk = timerKey(e);
     if (tk && !(IS_POP && tk === 'sidebar')) { e.preventDefault(); timerCommand(tk); return; }
     if (IS_POP) {
@@ -5061,7 +5214,7 @@ Marketing and planning - 3
   function renderAll() {
     applyType();
     if (IS_POP) renderPop();
-    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); }
+    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); navNote(); }
     markFocus();
     renderTick();
   }

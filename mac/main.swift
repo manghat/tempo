@@ -81,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var sidebarMenuItem: NSMenuItem?
     var focusMenuItem: NSMenuItem?
     var hideDoneMenuItem: NSMenuItem?
+    var backMenuItem: NSMenuItem?
+    var forwardMenuItem: NSMenuItem?
+    var navBack = false, navForward = false // whether the page has somewhere to go (its `nav` message)
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
@@ -140,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         trace("window built")
         buildStatusItem()
         registerHotKey()
+        installSwipe()
 
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -324,6 +328,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Zoom Out", #selector(menuZoomOut), "-"),
             mi("Actual Size", #selector(menuZoomReset), "0"),
         ])
+        // Go → Back / Forward through the places you've been in the window (the page keeps the history and handles
+        // ⌘[ / ⇧⌘] itself first). Enabled only when there's somewhere to go (the page's `nav` message).
+        let back = mi("Back", #selector(menuBack), "[")
+        let forward = mi("Forward", #selector(menuForward), "]", [.command, .shift])
+        back.isEnabled = false; forward.isEnabled = false
+        backMenuItem = back; forwardMenuItem = forward
+        sub("Go", [back, forward])
+        main.items.last?.submenu?.autoenablesItems = false
         // There's no timer page: the page is the timer, and every control is here and on a key (the page handles the keys first).
         let focus = mi("Focus Mode", #selector(menuFocus), "f", [.command, .shift])
         focusMenuItem = focus
@@ -439,6 +451,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuFocus() { send("focusMode") }
     @objc func menuSidebar() { showWindow(); send("sidebar") }
     @objc func menuHideDone() { send("hideDone") }
+    @objc func menuBack() { showWindow(); send("back") }
+    // Two-finger swipe goes Back / Forward, as in Safari, when System Settings → Trackpad → "Swipe between pages" is
+    // set to scroll with two fingers (isSwipeTrackingFromScrollEventsEnabled). Only a gesture that starts clearly
+    // sideways is taken; anything else scrolls the page as usual (the page never scrolls sideways, so nothing is lost).
+    // trackSwipeEvent follows the fingers and reports whether the swipe was committed (.ended) or let go (.cancelled);
+    // a direction with nowhere to go is clamped to zero, so it can't commit.
+    func installSwipe() {
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+            guard let self, e.window === self.window, e.phase == .began, e.hasPreciseScrollingDeltas,
+                  NSEvent.isSwipeTrackingFromScrollEventsEnabled, self.navBack || self.navForward,
+                  abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) * 2 else { return e }
+            var last: CGFloat = 0, done = false
+            e.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
+                              dampenAmountThresholdMin: self.navForward ? -1 : 0, max: self.navBack ? 1 : 0) { amount, phase, _, stop in
+                if amount != 0 { last = amount }
+                if done { return }
+                if phase == .ended { done = true; if last != 0 { self.send(last > 0 ? "back" : "forward") } }
+                else if phase == .cancelled { done = true; stop.pointee = true }
+            }
+            return nil
+        }
+    }
+    @objc func menuForward() { showWindow(); send("forward") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
     @objc func menuZoomIn() { send("zoomIn") }
@@ -565,6 +600,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let shown = body["shown"] as? Bool { sidebarMenuItem?.title = shown ? "Hide Sidebar" : "Show Sidebar" }
         case "focusMode":
             if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
+        case "nav":
+            navBack = body["back"] as? Bool == true; navForward = body["forward"] as? Bool == true
+            backMenuItem?.isEnabled = navBack; forwardMenuItem?.isEnabled = navForward
         case "hideDone":
             if let on = body["on"] as? Bool { hideDoneMenuItem?.state = on ? .on : .off }
         case "size":
