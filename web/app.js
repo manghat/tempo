@@ -48,9 +48,9 @@ Marketing and planning - 3
     hideDone: false,
     // Focus mode when a run starts (Settings → Timer): 'last' keeps whatever ⇧⌘F last set, 'on' always, 'off' never.
     focusStart: 'last',
-    // When a plan's next focus block is due (Settings → Timer; docs/PRODUCT.md "Intentional starts"): 'away' starts it
-    // on its own unless you've stepped away from the Mac, then it waits for you; 'ask' always waits; 'auto' never does.
-    startNext: 'away',
+    // When a plan's next focus block is due (Settings → Timer; docs/PRODUCT.md "Intentional starts"): 'ask' (the default)
+    // always waits for you; 'away' starts it on its own unless you've stepped away from the Mac; 'auto' never waits.
+    startNext: 'ask',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -84,6 +84,8 @@ Marketing and planning - 3
     if (Array.isArray(s.docs)) {
       if (!(s.v > 4)) s.v = 4;
       s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+      // A confirmed start is the default (owner, Dec 2026). Builds before 2.x defaulted to 'away'; move those over once.
+      if (!s.settings.startNextSet) { if (s.settings.startNext === 'away') s.settings.startNext = 'ask'; s.settings.startNextSet = true; }
       s.onDisk = !!s.onDisk; if (typeof s.folder !== 'string' || !s.folder) s.folder = null;
       s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === 'string') : [];
       s.docs = s.docs.filter((d) => d && typeof d === 'object');
@@ -568,10 +570,14 @@ Marketing and planning - 3
   // Runnable steps of a plan (in reading order, depth first), as the timer will walk them.
   // A parent's spare time (its own number past its steps) is shown, never run.
   // `pin` (pinOf a live run) keeps the running block's place among the run's pomodoros; see planPomos.
-  function planSnapshot(doc, scope, pin) {
+  // `from`: a run started at a later line ({ key, skip }) runs from that line down; the lines above it aren't in the
+  // run at all (owner, Dec 2026: "start from that line and nothing happens to the ones at the top"). Its place is the
+  // start line's, while that line is on the page (checked or not); after that, the keys that were above it.
+  function planSnapshot(doc, scope, pin, from) {
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
     const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0; // the path keeps the zoomed branch's own name
-    const items = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line))
+    const head = from && L.find((l) => l.type === 'task' && l.key === from.key), skip = from && !head ? new Set(from.skip) : null;
+    const items = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
       .map(({ key, title, note, mins, isBreak, line, path, parent, count, focus }) => ({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent, count, focus }));
     planPomos(items, pin);
     // `ends`: the branches inside the run that this block finishes, outermost first.
@@ -605,6 +611,10 @@ Marketing and planning - 3
     });
     return items;
   }
+  // A live run's blocks, as it sees them (its branch, and where it started).
+  const runSnap = (doc, r, pin) => planSnapshot(doc, r.scope, pin, r.from);
+  // The lines above where a run started: not in it, and left as they are.
+  const aboveRun = (doc, l) => { const r = S.run; return !!(r && r.docId === doc.id && r.kind === 'plan' && r.from && planSnapshot(doc, r.scope).some((x) => x.key === l.key) && !runSnap(doc, r).some((x) => x.key === l.key)); };
   function pinOf(r) {
     const it = r && r.kind === 'plan' && r.curKey != null && r.items && r.items[r.index];
     return it ? { key: r.curKey, index: r.index, n: it.n0 || 0, lead: !!it.lead } : null;
@@ -1708,13 +1718,13 @@ Marketing and planning - 3
     return end - lastActive() >= AWAY_MS;
   }
   function holdsAt(end) {
-    const m = S.settings.startNext || 'away';
+    const m = S.settings.startNext || 'ask';
     return m === 'ask' || (m === 'away' && awayAt(end));
   }
   // Wait at the start of the block the run now points at: paused at full time, so the schedule, the line and the
   // keys all treat it as the block that's next. Starting it is a resume (cmd toggle).
   function hold(r, end) {
-    Object.assign(r, { phase: 'paused', pausedAt: end, segStart: end, extra: 0, held: { at: end, away: (S.settings.startNext || 'away') === 'away' } });
+    Object.assign(r, { phase: 'paused', pausedAt: end, segStart: end, extra: 0, held: { at: end, away: (S.settings.startNext || 'ask') === 'away' } });
   }
   // Native reports the Mac's idle seconds now and then while a run is on, and just before a block ends. If a block
   // was held in the last few seconds because the report was stale, and the Mac was in use when it ended, let it run.
@@ -1931,7 +1941,7 @@ Marketing and planning - 3
     const doc = docById(r.docId); if (!doc) return false;
     if (r.kind === 'plan') {
       if (r.phase === 'done') return false;
-      let items = planSnapshot(doc, r.scope, pinOf(r));
+      let items = runSnap(doc, r, pinOf(r));
       const old = r.items || [];
       if (r.won) return syncWon(r, items, old, doc);
       const gone = isActive(r) && r.curKey != null && old.length && !items.some((x) => x.key === r.curKey);
@@ -1951,7 +1961,7 @@ Marketing and planning - 3
         const after = old.slice(r.index + 1).find(has), before = old.slice(0, r.index).reverse().find(has);
         const idx = after ? locate(items, after.key, r.index) : before ? locate(items, before.key, r.index - 1) + 1 : 0;
         const atEnd = idx >= items.length;
-        if (it && after) items = planSnapshot(doc, r.scope, pinAfter(it, items[idx].key, idx, !resting));
+        if (it && after) items = runSnap(doc, r, pinAfter(it, items[idx].key, idx, !resting));
         if (resting && !atEnd && items[idx].lead) { r.items = items; r.index = idx; r.curKey = items[idx].key; return true; }
         r.extra = 0; r.segStart = now; if (r.phase === 'paused') r.pausedAt = now;
         if (won) {
@@ -1990,7 +2000,7 @@ Marketing and planning - 3
     const after = old.slice(r.index + 1).find((x) => items.some((y) => y.key === x.key));
     if (!after) return end();
     const idx = locate(items, after.key, r.index);
-    r.items = planSnapshot(doc, r.scope, pinAfter(old[r.index], after.key, idx, false)); r.index = idx; r.curKey = after.key;
+    r.items = runSnap(doc, r, pinAfter(old[r.index], after.key, idx, false)); r.index = idx; r.curKey = after.key;
     return true;
   }
 
@@ -2188,7 +2198,7 @@ Marketing and planning - 3
   // "10 more min": the run goes back to that step for ten minutes; the rest of the plan waits, then carries on.
   function moreTime(doc, key) {
     const r = S.run; if (!r || r.docId !== doc.id || r.kind !== 'plan') return;
-    const items = planSnapshot(doc, r.scope), i = items.findIndex((x) => x.key === key); if (i < 0) return;
+    const items = runSnap(doc, r), i = items.findIndex((x) => x.key === key); if (i < 0) return;
     Object.assign(r, { items, index: i, curKey: key, more: key, subKey: null, ask: null, won: null, toast: null, phase: 'running', pausedAt: null, finishedAt: null,
       segStart: Date.now(), extra: (10 - items[i].mins) * 60000 });
     cueFired('focus', true); commit();
@@ -2232,12 +2242,15 @@ Marketing and planning - 3
   // Runs the plan from the top, or just one branch of it (scope = the zoomed line's key); `from` starts at a later block (⌥⌘↵).
   function restartPlan(docId, scope = null, from = 0) {
     const doc = docById(docId); if (!doc) return;
-    const items = planSnapshot(doc, scope); if (!items[from]) return shake();
+    const all = planSnapshot(doc, scope); if (!all[from]) return shake();
+    // From a later line: only that line and the ones after it run (the pomodoros count from there too).
+    const start = from ? { key: all[from].key, skip: all.slice(0, from).map((x) => x.key) } : null;
+    const items = start ? planSnapshot(doc, scope, null, start) : all;
     const now = Date.now();
-    S.run = { docId, kind: 'plan', phase: 'running', items, index: from, curKey: items[from].key, scope, log: [], segStart: now, pausedAt: null, extra: 0, startedAt: now };
+    S.run = { docId, kind: 'plan', phase: 'running', items, index: 0, curKey: items[0].key, scope, from: start, log: [], segStart: now, pausedAt: null, extra: 0, startedAt: now };
     // Started at a block whose break is before it (⌥⌘↵): nothing ran before it, so it starts with its focus.
     skipLead(S.run);
-    afterStart(items[from].isBreak ? 'break' : 'focus');
+    afterStart(items[0].isBreak ? 'break' : 'focus');
   }
 
   function commit() { save(); syncNative(); renderAll(); }
@@ -2310,7 +2323,7 @@ Marketing and planning - 3
   // timeline stops there: that end sounds the heads-up and says the block is waiting. Starting when present, native
   // checks the Mac's idle time at that end (holdAway) and stays quiet if you're away; the page holds the block.
   function heldTimeline(out) {
-    const m = S.settings.startNext || 'away', res = [];
+    const m = S.settings.startNext || 'ask', res = [];
     for (const e of out) {
       const fx = e.fx; delete e.fx; res.push(e);
       if (!fx) continue;
@@ -2524,7 +2537,7 @@ Marketing and planning - 3
     doneBranches(doc).forEach((k) => { const l = L.find((x) => x.key === k); if (l) marks[l.line] = 'ln-done'; });
     if (doc.kind === 'plan') {
       if (!r || r.docId !== doc.id || r.kind !== 'plan' || !r.items) return marks;
-      const items = planSnapshot(doc, r.scope);
+      const items = runSnap(doc, r);
       const idx = r.phase === 'done' || r.curKey == null ? items.length : locate(items, r.curKey, r.index);
       items.forEach((x, i) => {
         // A block whose time ran out unchecked isn't done: it stays lit, asking.
@@ -3647,7 +3660,7 @@ Marketing and planning - 3
     const r = S.run, now = Date.now();
     const mine = !!r && r.docId === doc.id && r.kind === 'plan';
     const live = mine && isActive(r), finished = mine && r.phase === 'done';
-    const tasks = planSnapshot(doc, live || finished ? r.scope : doc.zoom, live ? pinOf(r) : null);
+    const tasks = live || finished ? runSnap(doc, r, live ? pinOf(r) : null) : planSnapshot(doc, doc.zoom);
     // During won time the block at idx hasn't started: it starts when the won time runs out.
     const won = live && !!r.won;
     const idx = live ? (r.curKey == null ? tasks.length : locate(tasks, r.curKey, r.index)) : -1;
@@ -3853,6 +3866,8 @@ Marketing and planning - 3
         const brk = l.isBreak ? ' b' : '', i = pos.get(l.line);
         if (l.done) { out[l.line] = planDoneRow(l, log); return; }
         const due = i != null && planDue(doc, l, i, P, log); if (due) { out[l.line] = due; return; }
+        // Above where the run started: untouched, and you can still start there.
+        if (i == null && (P.live || P.finished) && aboveRun(doc, l)) { out[l.line] = { html: `${playBtn(doc, l, 'Start the plan here')}<span class="a-d${brk}">${fmtDur(l.mins)}</span>` }; return; }
         if (i == null) { out[l.line] = { html: `<span class="a-d${brk}">${fmtDur(l.mins)}</span>`, cls: 'oos' }; return; }
         if (P.live && i < P.idx) {
           const m = took(l, i), diff = m != null && Math.round(m) !== Math.round(l.mins);
@@ -4984,8 +4999,8 @@ Marketing and planning - 3
     if (!settingsOn) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
-    { const sn = s.startNext || 'away';
-      setHTML('#setStartNext', [['away', 'Waits if I’m away'], ['ask', 'Always waits'], ['auto', 'Starts on its own']].map(([id, n]) => `<button class="amb" data-start-next="${id}" aria-pressed="${sn === id}" type="button">${n}</button>`).join(''));
+    { const sn = s.startNext || 'ask';
+      setHTML('#setStartNext', [['ask', 'Always waits'], ['away', 'Waits if I’m away'], ['auto', 'Starts on its own']].map(([id, n]) => `<button class="amb" data-start-next="${id}" aria-pressed="${sn === id}" type="button">${n}</button>`).join(''));
       setText('#startNextSub', sn === 'away' ? (isNative ? 'Runs on as planned. If you’ve been away from the Mac for 2 minutes, it waits for you.' : 'In a browser it can only tell you were away if the computer slept.') : sn === 'ask' ? 'Every focus block waits for ⌘↵. Breaks still start on their own.' : 'The plan runs itself, block after block.'); }
     setHTML('#setFocusStart', [['last', 'As last time'], ['on', 'Always'], ['off', 'Never']].map(([id, name]) => `<button class="amb" data-focus-start="${id}" aria-pressed="${(s.focusStart || 'last') === id}" type="button">${name}</button>`).join(''));
     setHTML('#setPopStyle', popStyles());

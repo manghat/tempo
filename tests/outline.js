@@ -614,8 +614,23 @@
       const d = doc('plan', 'A - 1p\nB - 1p', {}, { id: 'leadstart' });
       const keepDocs = S.docs, keepRun = S.run;
       S.docs = [d];
-      try { T.restartPlan(d.id, null, 1); eq('on B focus', [S.run.index, S.run.sub, T.segInfo().isBreak], [1, 1, false]); }
+      try { T.restartPlan(d.id, null, 1); eq('on B focus', [S.run.curKey, S.run.items.length, T.segInfo().isBreak], ['b', 1, false]); }
       finally { S.docs = keepDocs; S.run = keepRun; }
+    });
+    check('plan · starting at a later line leaves the lines above it alone', ({ eq }) => {
+      const d = doc('plan', 'A - 20\nB - 10\nC - 15', {}, { id: 'fromline' });
+      const keepDocs = S.docs, keepRun = S.run, keepCur = S.current;
+      S.docs = [d]; S.current = d.id;
+      try {
+        T.restartPlan(d.id, null, 1);
+        const rows = T.ledgerRows(d), marks = T.lineMarks(d);
+        eq('A untouched', [/✓/.test(rows[0].html), rows[0].cls || '', marks[0] || ''], [false, '', '']);
+        eq('A can start', /data-startline="0"/.test(rows[0].html), true);
+        eq('B runs, then C', [S.run.curKey, S.run.items.map((x) => x.key)], ['b', ['b', 'c']]);
+        // B checked off: the run moves to C and A still isn't in it.
+        d.text = 'A - 20\n✓ B - 10\nC - 15'; T.syncRunFromDoc();
+        eq('after B', [S.run.curKey, S.run.items.map((x) => x.key), /✓/.test(T.ledgerRows(d)[0].html)], ['c', ['c'], false]);
+      } finally { S.docs = keepDocs; S.run = keepRun; S.current = keepCur; }
     });
     const runProject = (text, key, fn, progress = {}) => {
       const d = doc('project', text, progress, { id: 'brk' + n++ });

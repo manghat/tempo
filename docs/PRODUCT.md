@@ -62,7 +62,7 @@ The owner: "we should get rid of the timer at the bottom altogether. It does not
 The owner: "If I am focused on a particular line, and I start the timer, I expect to start from there." **⌘↵ starts where the caret is**; ⌥⌘↵ now does the same (kept for habit). The title's Start and each line's ▶ use the same rule.
 | Caret on | Plan | Project |
 |---|---|---|
-| a step | runs the plan from it (blocks above count as behind you) | that step |
+| a step | runs the plan from it; the blocks above aren't in the run and stay as they are | that step |
 | a note under a step | that step | that step |
 | a parent | just that branch | its first open step, staying inside it |
 | a blank line, `?` or comment between steps | the next step below | the next open step below |
@@ -72,11 +72,13 @@ The owner: "If I am focused on a particular line, and I start the timer, I expec
 - **Only a caret you put there counts** (a click, typing, an arrow key, Back restoring yours). Where Tempo puts it (the window opening at the end of the page, ⌘T, switching pages) doesn't, or opening the app and pressing ⌘↵ would start the last line.
 - With a block running, ⌘↵ on another step asks first ("Press ⌘↵ again to start X instead"); a line's ▶ asks in place (*Switch?*). A run waiting between blocks or at a held block isn't busy, so starting elsewhere just goes.
 - The ⌘↵ hint on a line's Start shows only when the caret isn't on another line, so the hint never says something ⌘↵ won't do.
+- **Starting from a later line leaves the lines above alone** (owner, Dec 2026: "start from that line and nothing happens to the ones at the top"). The first build counted them as behind you (✓, dimmed). Now they keep their length and a ▶, with no time and no tick: they weren't skipped, just not part of this run. The run's totals, `? finish` and the sidebar count only what's in it; pomodoros count from the line you started on.
 
 ## Intentional starts (decided Dec 2026)
 The owner: "Sometimes I take a break, go AFK, come back and notice the next timer has already started." A plan runs itself (that's what it's for), but a focus block that starts with nobody there counts down without you: you come back behind, and a block that's half gone feels like a failure before you've begun.
-- **Settings → Pomodoro → The next focus block**: *Waits if I'm away* (default), *Always waits*, *Starts on its own* (`startNext`: `away` / `ask` / `auto`).
-- **Waits if I'm away**: the plan runs on as planned while you're at the Mac. If there's been no keyboard or mouse input anywhere on the Mac for 2 minutes when a focus block is due, it waits at its start, full time, on its line: *ready when you are* · **Start ⌘↵**, the line breathing softly. Coming back later it says *waiting since 2:40*. Later start times move with it, since nothing started.
+- **Settings → Pomodoro → The next focus block**: *Always waits* (default), *Waits if I'm away*, *Starts on its own* (`startNext`: `ask` / `away` / `auto`).
+- **A confirmed start is the default** (owner, Dec 2026: "I am thinking more of a confirmed start"). Every focus block waits at its start, full time, for ⌘↵ (or Start on its line, or the menu bar); breaks still start on their own. The first build defaulted to *Waits if I'm away*; installs still on that untouched default moved to *Always waits* once (`settings.startNextSet`).
+- **Waits if I'm away** (the choice for a plan that should run itself): the plan runs on as planned while you're at the Mac. If there's been no keyboard or mouse input anywhere on the Mac for 2 minutes when a focus block is due, it waits at its start, full time, on its line: *ready when you are* · **Start ⌘↵**, the line breathing softly. Coming back later it says *waiting since 2:40*. Later start times move with it, since nothing started.
 - **Only focus waits.** Breaks still start on their own: resting while you're away is the point of a break. The pomodoros inside a `2p` line follow the same rule at each focus part.
 - A block end the clock only notices late (the Mac slept) counts as away. In a browser, which can't see the rest of the computer, that's the only case.
 - When it waits, there's no "focus starts" chime to an empty room; the notification says "Ready when you are: X waits for you to start it", and the menu bar shows ▶ instead of a countdown. Starting it plays the focus cue.
