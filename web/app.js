@@ -685,6 +685,65 @@ Marketing and planning - 3
     return { text: out.join('\n'), order, at: order.indexOf(f), shift, unfold };
   }
 
+  // ─── Drag to move (docs/PRODUCT.md "Drag to move") ───
+  // A dragged line f takes its subtree along (folded and hidden-done lines too, as ⌥⇧↑↓ does). `f` can also be a list of
+  // lines (the tops of a selection): each goes with its subtree, and they land together as siblings, in their order.
+  // They're dropped in the gap before page line `at` (the next line shown, or the end of what's shown), at a depth
+  // picked by where you let go. `above` is the line shown above the gap (default: the nearest line above it), `min` the
+  // shallowest depth allowed (inside a zoom, one under the zoomed line, so a block can't leave the branch).
+  const dragBlocks = (L, f) => (Array.isArray(f) ? f : [f]).filter((x) => L[x] && L[x].type !== 'blank').sort((x, y) => x - y)
+    .filter((x, i, a) => !a.some((y) => y < x && x <= L[y].end)).map((x) => [x, L[x].end]);
+  // The depths a drop can take there, shallowest first, each with the indentation it gets and the parent it lands under:
+  // never deeper than one level under the line above, never so shallow that the line below would become its child.
+  function dropDepths(text, kind, f, at, o = {}) {
+    const L = parseLines(text, kind), bs = dragBlocks(L, f);
+    if (!bs.length || at < 0 || at > L.length || bs.some(([a, e]) => at > a && at <= e)) return [];
+    const out = (i) => !bs.some(([a, e]) => i >= a && i <= e);
+    let A = o.above != null ? L[o.above] : null;
+    if (o.above == null) for (let i = at - 1; i >= 0; i--) if (out(i) && L[i].type !== 'blank') { A = L[i]; break; }
+    if (A && (A.type === 'blank' || !out(A.line))) A = null;
+    let B = null; for (let i = at; i < L.length; i++) if (out(i) && L[i].type !== 'blank') { B = L[i]; break; }
+    const lo = Math.max(o.min || 0, B ? B.depth : 0), hi = A ? A.depth + 1 : 0, res = [];
+    for (let d = lo; d <= hi; d++) {
+      let ind, parent = null;
+      if (A && d === A.depth + 1) {
+        parent = A;
+        const kid = L.find((x) => x.parent === A.line && x.type !== 'blank');
+        ind = kid ? kid.ind : A.ind + 2;
+      } else if (A) {
+        let x = A; while (x.depth > d) x = L[x.parent];
+        ind = x.ind; parent = x.parent >= 0 ? L[x.parent] : null;
+      } else ind = B ? B.ind : L[bs[0][0]].ind;
+      res.push({ depth: d, ind, parent: parent ? parent.line : -1 });
+    }
+    return res;
+  }
+  // Drop it there: { text, order, at, shift, shiftOf, tops, parent } (order[newLine] = oldLine, as moveBlock; `at` and
+  // `tops` the new lines of the moved tops; shiftOf(oldLine) its indent change), or null when the drop changes nothing.
+  // The depth is clamped to what dropDepths allows. Under its new parent the block goes where the gap is, but never past
+  // the end of that parent's branch: lines hidden in the gap (folded, done, not matching a search) that belong
+  // elsewhere stay where they were.
+  function dropBlock(text, kind, f, at, depth, o = {}) {
+    const ds = dropDepths(text, kind, f, at, o); if (!ds.length) return null;
+    const raws = text.split('\n'), L = parseLines(text, kind), bs = dragBlocks(L, f);
+    const blockOf = (i) => bs.find(([a, e]) => i >= a && i <= e), out = (i) => !blockOf(i);
+    const pick = ds.find((x) => x.depth === depth) || (depth < ds[0].depth ? ds[0] : ds[ds.length - 1]);
+    let ip = at;
+    if (pick.parent >= 0) {
+      const pe = L[pick.parent].end + 1;
+      for (let i = pe; i < at; i++) if (out(i) && L[i].type !== 'blank') { ip = pe; break; }
+    }
+    const kept = [], moved = [];
+    raws.forEach((_, i) => (out(i) ? kept : moved).push(i));
+    const order = [...kept.filter((i) => i < ip), ...moved, ...kept.filter((i) => i >= ip)];
+    const shiftOf = (i) => { const b = blockOf(i); return b ? pick.ind - L[b[0]].ind : 0; };
+    const outText = order.map((i) => { const sh = shiftOf(i); return sh && raws[i].trim() ? (sh > 0 ? ' '.repeat(sh) + raws[i] : dedent(raws[i], -sh)) : raws[i]; }).join('\n');
+    if (outText === text) return null;
+    const tops = bs.map(([a]) => order.indexOf(a));
+    return { text: outText, order, at: tops[0], tops, shift: shiftOf(bs[0][0]), shiftOf, parent: pick.parent >= 0 ? L[pick.parent].key : null };
+  }
+
+
   const projectTasks = (doc) => parse(doc.text, 'project');
   // A project step is open until it's checked, or its pomodoros (minutes, for a line written in minutes) have run.
   // What's left of a step, in its own unit: "2 pomodoros", "10m".
@@ -2780,6 +2839,7 @@ Marketing and planning - 3
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
       layoutAnswers(d, L);
       renderCrumbs(d, L);
+      placeGrip();
       scheduleCaret();
     }
     // Rewrites only the lines that changed ([class, html, indent] each), so a keystroke lays out one line, not the page.
@@ -2827,7 +2887,7 @@ Marketing and planning - 3
         // So does a parent whose children are all done and hidden.
         const hid = (v.only || v.hidden) && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
         const shut = !!(l.kids && (v.only ? hid : folded[l.key] || hid)), name = esc(l.title || '');
-        g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
+        g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘.  ·  Drag to move" aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
         if (!v.only) g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
         if (!shut) {
@@ -3228,7 +3288,7 @@ Marketing and planning - 3
       for (let k = 0; k < ls.length; k++) { const t = o.top + ls[k].offsetTop; if (y >= t && y < t + ls[k].offsetHeight) return k; }
       return -1;
     };
-    const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); } };
+    const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); placeGrip(); } };
     host.addEventListener('mousemove', (e) => setHov(lineAtY(e.clientY)));
     host.addEventListener('mouseleave', () => setHov(-1));
     crumbs.addEventListener('click', (e) => {
@@ -3395,6 +3455,175 @@ Marketing and planning - 3
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }); ro.observe(host); ro.observe(ce); }
     // Below the last line is still the page: a click there puts the caret at the end.
     textEl.addEventListener('mousedown', (e) => { if (e.target === textEl && e.button === 0) { e.preventDefault(); ed.focusEnd(); } });
+
+    // ─── Drag to move (docs/PRODUCT.md "Drag to move"). While the pointer is on a line, a grip takes the place of its
+    // bullet (or sits where a bullet would be); it, or the bullet, picks the line up with everything under it. A click on
+    // it still does what the bullet does (zoom, ⌥ folds). Dragging a line inside a selection of several lines moves
+    // every selected block, landing together as siblings. The rest of the page stays put; a line shows where it will
+    // land, its left edge at the depth it will take (move left or right to change it). Esc cancels, letting go where it
+    // was changes nothing, and the drop is one structural edit (dropBlock), so ⌘Z puts it back. While searching, lines
+    // hidden in a gap stay with the lines they belong to (dropBlock). ───
+    const grip = document.createElement('button');
+    grip.className = 'lg-grip'; grip.type = 'button'; grip.tabIndex = -1; grip.title = 'Drag to move'; grip.setAttribute('aria-hidden', 'true');
+    grip.innerHTML = '<svg viewBox="0 0 8 14" width="8" height="14" fill="currentColor"><circle cx="2" cy="2.5" r="1.15"/><circle cx="6" cy="2.5" r="1.15"/><circle cx="2" cy="7" r="1.15"/><circle cx="6" cy="7" r="1.15"/><circle cx="2" cy="11.5" r="1.15"/><circle cx="6" cy="11.5" r="1.15"/></svg>';
+    // The gutter strip keeps the hover alive while the pointer travels up and down beside the text toward a grip.
+    const gripZone = document.createElement('div'); gripZone.className = 'lg-gripzone'; gripZone.setAttribute('aria-hidden', 'true');
+    const dropEl = document.createElement('div'); dropEl.className = 'lg-drop'; dropEl.setAttribute('aria-hidden', 'true');
+    textEl.append(gripZone, grip, dropEl);
+    let drag = null;
+    const canDrag = () => !!ed.view && !ed.view.empty && !composing;
+    const colW = () => parseFloat(getComputedStyle(ce).fontSize) * 0.8;
+    function placeGrip() {
+      const v = ed.view, k = hoverLine, el = k >= 0 && ce.children[k], d = doc();
+      const l = el && d && canDrag() ? parseLines(d.text, d.kind)[v.vis[k]] : null;
+      // The grip stands in for the line's bullet while the pointer is on it (the bullet hides under it).
+      const show = !drag && l && l.type !== 'blank', bul = show && gut.querySelector(`.lg-bul[data-k="${k}"]`);
+      grip.classList.toggle('on', !!show);
+      mark(gut, 'gripped', bul ? `.lg-bul[data-k="${k}"]` : null);
+      if (show) {
+        grip.dataset.k = k; grip.style.top = `${el.offsetTop}px`; grip.style.left = `${Math.round((shown[k] ? shown[k][2] : 0) * colW())}px`;
+        grip.title = bul ? 'Drag to move  ·  Click to zoom in  ⌘.' : 'Drag to move';
+      }
+    }
+    // A click on the grip (not a drag) is a click on the bullet under it.
+    grip.addEventListener('click', (e) => {
+      const k = +grip.dataset.k, d = doc(), b = gut.querySelector(`.lg-bul[data-k="${k}"]`); if (!b || !d || !ed.view) return;
+      const l = parseLines(d.text, d.kind)[ed.view.vis[k]]; if (!l) return;
+      if (e.altKey) { if (l.kids) toggleFold(d, l.key); return; }
+      openLine(l);
+    });
+    const scrollerOf = (el) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p).overflowY; if ((s === 'auto' || s === 'scroll') && p.scrollHeight > p.clientHeight) return p; }
+      return document.scrollingElement || document.documentElement;
+    };
+    function pickUp(e) {
+      const h = e.target.closest('.lg-bul, .lg-grip');
+      if (!h || e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || drag || !canDrag()) return;
+      const k = +h.dataset.k, d = doc(), v = ed.view; if (!d || !(k >= 0) || v.vis[k] == null) return;
+      // Inside a selection of several lines, the drag takes every selected block (dropBlock keeps only the tops).
+      let f = v.vis[k], k0 = k;
+      if (focused()) {
+        readSel(); const [a, b] = selLines();
+        if (a !== b && k >= a && k <= b) { f = v.vis.slice(a, b + 1); k0 = a; }
+      }
+      drag = { k: k0, f0: v.vis[k0], f, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, text: d.text, docId: d.id, target: null };
+      addEventListener('pointermove', dragMove); addEventListener('pointerup', dragUp); addEventListener('pointercancel', dragCancel);
+      addEventListener('keydown', dragKey, true); addEventListener('blur', dragCancel);
+    }
+    function dragMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (!drag.on) { if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 5) return; if (!lift()) return dragCancel(); }
+      e.preventDefault();
+      dragTrack();
+    }
+    // Lift the line and what's under it: a copy follows the pointer, the lines themselves fade where they are.
+    function lift() {
+      const d = doc(), v = ed.view; if (!d || d.text !== drag.text || v.vis[drag.k] !== drag.f0) return false;
+      const L = parseLines(d.text, d.kind), fs = (Array.isArray(drag.f) ? drag.f : [drag.f]).filter((x) => L[x].type !== 'blank');
+      if (!fs.length) return false;
+      const end = Math.max(...fs.map((x) => L[x].end)); let k1 = drag.k;
+      while (k1 + 1 < v.vis.length && v.vis[k1 + 1] <= end) k1++;
+      const tr = textEl.getBoundingClientRect(), first = ce.children[drag.k];
+      Object.assign(drag, { on: true, k1, scroller: scrollerOf(host), dx: drag.x0 - tr.left, hang: Math.round(first.offsetHeight * 0.3), lead: (shown[drag.k] ? shown[drag.k][2] : 0) * colW() });
+      const ghost = document.createElement('div'); ghost.className = 'lg-ghost'; ghost.setAttribute('aria-hidden', 'true');
+      const most = 8;
+      for (let k = drag.k; k <= Math.min(k1, drag.k + most - 1); k++) ghost.append(ce.children[k].cloneNode(true));
+      if (k1 - drag.k + 1 > most) { const more = document.createElement('div'); more.className = 'lg-ghost-more'; more.textContent = `and ${k1 - drag.k + 1 - most} more lines`; ghost.append(more); }
+      ghost.style.top = `${first.offsetTop}px`;
+      textEl.append(ghost); drag.ghost = ghost;
+      host.classList.add('dragging'); document.body.classList.add('lg-dragging');
+      grip.classList.remove('on'); closeAc(); chip.classList.remove('on');
+      requestAnimationFrame(() => ghost.classList.add('up'));
+      drag.raf = requestAnimationFrame(autoScroll);
+      return true;
+    }
+    // Near the top or bottom of what's visible, the page scrolls, faster the closer you are to the edge.
+    function autoScroll() {
+      if (!drag || !drag.on) return;
+      const sc = drag.scroller, doc0 = sc === document.scrollingElement || sc === document.documentElement;
+      const r = doc0 ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect(), edge = Math.min(56, (r.bottom - r.top) / 4);
+      const over = drag.y < r.top + edge ? drag.y - (r.top + edge) : drag.y > r.bottom - edge ? drag.y - (r.bottom - edge) : 0;
+      if (over) {
+        const before = sc.scrollTop;
+        sc.scrollTop += Math.max(-1, Math.min(1, over / edge)) * 16;
+        if (sc.scrollTop !== before) dragTrack();
+      }
+      drag.raf = requestAnimationFrame(autoScroll);
+    }
+    // Where the block would land: the gap nearest the pointer (between lines that aren't being moved), and the depth
+    // whose indentation is nearest to where the block's text now starts.
+    function dragTrack() {
+      const d = doc(), v = ed.view, rows = ce.children, n = rows.length;
+      if (!d || d.text !== drag.text || v.vis[drag.k] !== drag.f0) return dragCancel();
+      const tr = textEl.getBoundingClientRect(), py = drag.y - tr.top, k0 = drag.k, k1 = drag.k1;
+      // The copy hangs just under the pointer, so the line showing where it lands stays in sight above it.
+      drag.ghost.style.transform = `translate(${Math.round(drag.x - tr.left - drag.dx)}px, ${Math.round(py + drag.hang - rows[k0].offsetTop)}px)`;
+      for (let k = k0; k <= k1; k++) rows[k].classList.add('ln-lift');
+      let gap = 0;
+      for (let j = 0; j < n; j++) { if (j >= k0 && j <= k1) continue; if (py > rows[j].offsetTop + rows[j].offsetHeight / 2) gap = j + 1; else break; }
+      if (gap > k0 && gap <= k1 + 1) gap = k0;
+      const L = parseLines(d.text, d.kind), at = gap < n ? v.vis[gap] : v.to + 1;
+      let above = v.root >= 0 ? v.root : -1;
+      for (let j = gap - 1; j >= 0; j--) if ((j < k0 || j > k1) && L[v.vis[j]].type !== 'blank') { above = v.vis[j]; break; }
+      const o = { above, min: v.root >= 0 ? L[v.root].depth + 1 : 0 }, ds = dropDepths(d.text, d.kind, drag.f, at, o);
+      if (!ds.length) { drag.target = null; dropEl.classList.remove('on'); return; }
+      const col = colW(), want = drag.x - tr.left - drag.dx + drag.lead, xOf = (x) => Math.max(0, x.ind - v.base) * col;
+      const pick = ds.reduce((b, x) => (Math.abs(xOf(x) - want) < Math.abs(xOf(b) - want) ? x : b));
+      drag.target = { at, depth: pick.depth, o };
+      const same = !dropBlock(d.text, d.kind, drag.f, at, pick.depth, o), x = Math.round(xOf(pick)), y = gap < n ? rows[gap].offsetTop : rows[n - 1].offsetTop + rows[n - 1].offsetHeight;
+      dropEl.classList.add('on'); dropEl.classList.toggle('same', same);
+      dropEl.style.transform = `translate(${x}px, ${y}px)`; dropEl.style.width = `${Math.max(24, textEl.clientWidth - x)}px`;
+    }
+    function dragUp(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.on) return dragEnd();
+      // The click that follows a drag isn't a click on the bullet (it would open the line).
+      const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
+      const t = drag.target, f = drag.f, d = doc(), ok = t && d && d.id === drag.docId && d.text === drag.text && ed.view.vis[drag.k] === drag.f0;
+      const m = ok && dropBlock(d.text, d.kind, f, t.at, t.depth, t.o);
+      if (!m) return dragEnd(true);
+      dragEnd(false);
+      // The caret (or selection) stays with its text; dragging from outside the page puts it at the end of the moved
+      // line, so ⌘Z (and carrying on typing) work straight away.
+      const nf = (x) => m.order.indexOf(x);
+      let sel;
+      if (focused()) {
+        readSel(); const sf = selFull();
+        sel = { f0: nf(sf.fa), c0: sf.ca + m.shiftOf(sf.fa), f1: nf(sf.fb), c1: sf.cb + m.shiftOf(sf.fb), back };
+      } else { ce.focus({ preventScroll: true }); sel = { f0: m.at, c0: Infinity }; }
+      // A search remembers lines (its current match, where you were): they follow the move.
+      if (opts.find && find) {
+        if (find.cur >= 0) find.cur = nf(find.cur);
+        const fr = find.from && find.from.docId === d.id && find.from.sel;
+        if (fr) { const s0 = fr.f0, s1 = fr.f1; fr.f0 = nf(s0); fr.c0 += m.shiftOf(s0); if (s1 != null) { fr.f1 = nf(s1); fr.c1 += m.shiftOf(s1); } }
+      }
+      applyFull(d, m.text, { ...sel, pairs: m.order.map((o, i) => [o, i]), unfold: (dd) => { if (m.parent && dd.folded) delete dd.folded[m.parent]; } });
+      wantScroll = false;
+      m.tops.forEach((x) => ed.flash(x));
+    }
+    function dragKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dragCancel(); } }
+    function dragCancel() { if (drag) dragEnd(true); }
+    // Put everything back. A drag that didn't land floats its copy back to where it came from.
+    function dragEnd(back) {
+      const g = drag && drag.ghost;
+      removeEventListener('pointermove', dragMove); removeEventListener('pointerup', dragUp); removeEventListener('pointercancel', dragCancel);
+      removeEventListener('keydown', dragKey, true); removeEventListener('blur', dragCancel);
+      if (drag && drag.raf) cancelAnimationFrame(drag.raf);
+      drag = null;
+      host.classList.remove('dragging'); document.body.classList.remove('lg-dragging'); dropEl.classList.remove('on');
+      ce.querySelectorAll('.ln-lift').forEach((el) => el.classList.remove('ln-lift'));
+      if (g) {
+        if (back && !reduceMotion()) { g.classList.add('home'); g.style.transform = ''; g.classList.remove('up'); setTimeout(() => g.remove(), 200); }
+        else g.remove();
+      }
+      placeGrip(); scheduleCaret();
+    }
+    gut.addEventListener('pointerdown', pickUp);
+    grip.addEventListener('pointerdown', pickUp);
+    grip.addEventListener('mousedown', (e) => e.preventDefault());
+
     editors.push(ed);
     return ed;
   }
@@ -3721,6 +3950,7 @@ Marketing and planning - 3
       editors, curDoc: () => curDoc(), select: (id) => select(id),
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
       startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c) };
+    Object.assign(window.TempoTest, { dropBlock, dropDepths });
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
@@ -3772,7 +4002,7 @@ Marketing and planning - 3
           ${startRow}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# later', 'a comment (a space after the #)')}`;
-    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it. Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⇧⌘.</b>, <b>Esc</b> or the path above it goes back up. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
+    const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it, or drag it by the grip that shows in its bullet's place (left or right sets its depth; a selection moves together). Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
       <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts from the line you're on (or carries on with the run), <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Hover the running line for its controls. Finished early? <b>⌘D</b> (or the line's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, its line asks if it's done. If you've stepped away when the next focus block is due, it waits for you (Settings, "The next focus block"). <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; <b>⌘T</b> or the chip at the top goes back to it. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>
       <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>
       <p class="g-foot g-outline">Lost your place? <b>⌘[</b> goes back to where you just were (a page, the part of it you opened, a tag, Settings), with the caret where you left it, and <b>⇧⌘]</b> goes forward again. So do the arrows at the top${isNative ? ' and the Go menu' : ''}.</p>`;

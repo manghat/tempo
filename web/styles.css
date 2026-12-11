@@ -1413,3 +1413,41 @@ body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
 @media (prefers-reduced-motion: reduce) { .rc, .rc-acts, .rc-b, .a-go, .run-chip, .toast { transition: none; animation: none; } .band.held { animation: none; } }
 /* ⌘↵ follows the caret, so the hint shows on a Start only when the caret isn't on another line. */
 .lg-ans:has(.ans-row.caret) .ans-row:not(.caret) .a-go kbd { display: none; }
+/* Drag to move (docs/PRODUCT.md "Drag to move"). While the pointer is on a line, a grip takes its bullet's place
+   (or sits where a bullet would be); the bullet hides under it (.gripped). The lifted copy follows the pointer (translate, set from JS) on a
+   raised card; the lines themselves stay where they are, faded. The drop line's left edge is the depth it lands at. */
+.lg-gripzone { position: absolute; top: 0; bottom: 0; left: calc((var(--bul) + var(--chev)) * -1); width: calc(var(--bul) + var(--chev)); z-index: 1; }
+.lg-grip {
+  position: absolute; z-index: 2; width: var(--bul); height: var(--lh); margin-left: calc(var(--bul) * -1); display: grid; place-items: center;
+  padding: 0; border: 0; background: none; color: var(--faint); border-radius: 6px; cursor: grab; opacity: 0; pointer-events: none; transition: opacity .15s, color .15s;
+}
+.lg-grip.on { opacity: 1; pointer-events: auto; }
+.lg-bul.gripped { opacity: 0; }
+.lg-grip:hover { color: var(--text-2); }
+.ledger.compact .lg-grip svg { width: 7px; height: 12px; }
+.ledger.dragging .lg-caret, .ledger.dragging .lg-fold { display: none; }
+.lg-mirror .ln.ln-lift { opacity: .28; transition: opacity .12s; }
+body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.lg-ghost {
+  position: absolute; z-index: 5; left: -10px; width: max-content; max-width: calc(100% + 20px); box-sizing: border-box; padding: 0 14px 0 10px; pointer-events: none; border-radius: 9px; opacity: .94;
+  font-family: var(--ed-font); font-size: var(--fs); line-height: var(--lh); font-weight: var(--ed-wght); font-variation-settings: "ROND" var(--ed-rond);
+  font-kerning: none; font-variant-ligatures: none; letter-spacing: var(--ed-track, 0); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text);
+  background: rgb(var(--raised) / .94); box-shadow: 0 0 0 1px var(--line-hi);
+  transition: box-shadow .16s var(--ease), scale .16s var(--ease), opacity .16s;
+}
+.lg-ghost.up { scale: 1.012; box-shadow: 0 0 0 1px var(--line-hi), 0 10px 28px rgb(var(--shadow) / calc(.38 * var(--shadow-k))), 0 2px 6px rgb(var(--shadow) / calc(.22 * var(--shadow-k))); }
+.lg-ghost.home { transition: transform .18s var(--ease), box-shadow .18s, scale .18s, opacity .18s; opacity: 0; }
+.lg-ghost .ln { padding-left: calc(var(--n, 0) * var(--fs) * .8); opacity: 1; }
+.lg-ghost .ln-done { opacity: .5; }
+.lg-ghost-more { font: 500 12px/26px var(--sans); color: var(--muted); }
+.lg-drop {
+  position: absolute; z-index: 6; left: 0; top: -1px; height: 2px; border-radius: 1px; background: var(--focus-b); pointer-events: none;
+  opacity: 0; transition: transform .07s linear, width .07s linear, opacity .12s;
+}
+.lg-drop::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--focus-b); background: var(--bg); }
+.lg-drop.on { opacity: 1; }
+.lg-drop.same { opacity: .35; }
+@media (prefers-reduced-motion: reduce) {
+  .lg-ghost, .lg-ghost.up, .lg-drop, .lg-mirror .ln.ln-lift { transition: none; }
+  .lg-ghost.up { scale: none; }
+}
