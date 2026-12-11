@@ -681,6 +681,60 @@ Marketing and planning - 3
     return { text: out.join('\n'), order, at: order.indexOf(f), shift, unfold };
   }
 
+  // ─── Drag to move (docs/PRODUCT.md "Drag to move") ───
+  // A dragged line f takes its subtree along (folded and hidden-done lines too, as ⌥⇧↑↓ does). It's dropped in the gap
+  // before page line `at` (the next line shown, or the end of what's shown), at a depth picked by where you let go.
+  // `above` is the line shown above the gap (default: the nearest line above it), `min` the shallowest depth allowed
+  // (inside a zoom, one under the zoomed line, so a block can't leave the branch).
+  // The depths a drop can take there, shallowest first, each with the indentation it gets and the parent it lands under:
+  // never deeper than one level under the line above, never so shallow that the line below would become its child.
+  function dropDepths(text, kind, f, at, o = {}) {
+    const L = parseLines(text, kind), l = L[f];
+    if (!l || l.type === 'blank' || at < 0 || at > L.length || (at > f && at <= l.end)) return [];
+    const out = (i) => i < f || i > l.end;
+    let A = o.above != null ? L[o.above] : null;
+    if (o.above == null) for (let i = at - 1; i >= 0; i--) if (out(i) && L[i].type !== 'blank') { A = L[i]; break; }
+    if (A && (A.type === 'blank' || !out(A.line))) A = null;
+    let B = null; for (let i = at; i < L.length; i++) if (out(i) && L[i].type !== 'blank') { B = L[i]; break; }
+    const lo = Math.max(o.min || 0, B ? B.depth : 0), hi = A ? A.depth + 1 : 0, res = [];
+    for (let d = lo; d <= hi; d++) {
+      let ind, parent = null;
+      if (A && d === A.depth + 1) {
+        parent = A;
+        const kid = L.find((x) => x.parent === A.line && x.type !== 'blank');
+        ind = kid ? kid.ind : A.ind + 2;
+      } else if (A) {
+        let x = A; while (x.depth > d) x = L[x.parent];
+        ind = x.ind; parent = x.parent >= 0 ? L[x.parent] : null;
+      } else ind = B ? B.ind : l.ind;
+      res.push({ depth: d, ind, parent: parent ? parent.line : -1 });
+    }
+    return res;
+  }
+  // Drop it there: { text, order, at, shift, parent } (order[newLine] = oldLine, as moveBlock), or null when the
+  // drop changes nothing. The depth is clamped to what dropDepths allows. Under its new parent the block goes where the
+  // gap is, but never past the end of that parent's branch: lines hidden in the gap (folded, done) that belong
+  // elsewhere stay where they were.
+  function dropBlock(text, kind, f, at, depth, o = {}) {
+    const ds = dropDepths(text, kind, f, at, o); if (!ds.length) return null;
+    const raws = text.split('\n'), L = parseLines(text, kind), l = L[f];
+    const pick = ds.find((x) => x.depth === depth) || (depth < ds[0].depth ? ds[0] : ds[ds.length - 1]);
+    let ip = at;
+    if (pick.parent >= 0) {
+      const pe = L[pick.parent].end + 1;
+      for (let i = pe; i < at; i++) if ((i < f || i > l.end) && L[i].type !== 'blank') { ip = pe; break; }
+    }
+    const shift = pick.ind - l.ind;
+    if (ip >= f && ip <= l.end + 1 && !shift) return null;
+    const idx = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
+    const block = idx(f, l.end);
+    const order = ip <= f
+      ? [...idx(0, ip - 1), ...block, ...idx(ip, f - 1), ...idx(l.end + 1, raws.length - 1)]
+      : [...idx(0, f - 1), ...idx(l.end + 1, ip - 1), ...block, ...idx(ip, raws.length - 1)];
+    const outText = order.map((i) => (i >= f && i <= l.end && shift && raws[i].trim() ? (shift > 0 ? ' '.repeat(shift) + raws[i] : dedent(raws[i], -shift)) : raws[i]));
+    return { text: outText.join('\n'), order, at: order.indexOf(f), shift, parent: pick.parent >= 0 ? L[pick.parent].key : null };
+  }
+
   const projectTasks = (doc) => parse(doc.text, 'project');
   // A project step is open until it's checked, or its pomodoros (minutes, for a line written in minutes) have run.
   // What's left of a step, in its own unit: "2 pomodoros", "10m".
@@ -3576,6 +3630,7 @@ Marketing and planning - 3
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary };
+    Object.assign(window.TempoTest, { dropBlock, dropDepths });
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });

@@ -255,6 +255,65 @@
       eq('progress into Q', d2.progress, { 'q › x': 2 });
     });
 
+    // ─── Drag to move (dropBlock / dropDepths) ───
+    const dr = (text, title, at, depth, o) => {
+      const f = T.parseLines(text, 'project').findIndex((l) => l.name === title);
+      const m = T.dropBlock(text, 'project', f, at, depth, o);
+      return m ? m.text : null;
+    };
+    check('drag · down and up past siblings', ({ eq }) => {
+      eq('down to the end', dr('A\n  b\n  c', 'b', 3, 1), 'A\n  c\n  b');
+      eq('up to the first child', dr('A\n  b\n  c', 'c', 1, 1), 'A\n  c\n  b');
+    });
+    check('drag · into and out of a branch', ({ eq }) => {
+      eq('into, as the first child', dr('P\n  x\nQ - 1\nR\n  y', 'q', 1, 1), 'P\n  Q - 1\n  x\nR\n  y');
+      eq('out, under the parent', dr('P\n  x\n  y\nQ', 'y', 3, 0), 'P\n  x\ny\nQ');
+      eq('out in place (last child)', dr('P\n  x\n  y\nQ', 'y', 2, 0), 'P\n  x\ny\nQ');
+      eq('a middle child can\'t step out in place (y would become its child)', dr('P\n  x\n  y\nQ', 'x', 1, 0), null);
+      eq('into a deeper level: one under the line above', dr('A\n  b\nC', 'c', 2, 5), 'A\n  b\n    C');
+    });
+    check('drag · a block with children keeps its shape', ({ eq }) => {
+      eq('to the top', dr('A - 1\nB\n  b1 - 1\n  b2 - 1\nC - 1', 'b', 0, 0), 'B\n  b1 - 1\n  b2 - 1\nA - 1\nC - 1');
+      eq('under the last line', dr('A - 1\nB\n  b1 - 1\n  b2 - 1\nC - 1', 'b', 5, 1), 'A - 1\nC - 1\n  B\n    b1 - 1\n    b2 - 1');
+      eq('out of a deep branch', dr('A\n  B\n    b1\n      b2\nC', 'b1', 4, 0), 'A\n  B\nb1\n  b2\nC');
+    });
+    check('drag · folded children ride along; dropping on a folded parent goes to the end of its branch', ({ eq }) => {
+      eq('folded block', dr('P\n  p1\nQ\n  q1\nR', 'p', 5, 0), 'Q\n  q1\nR\nP\n  p1');
+      const t = 'P\n  p1\nQ\n  q1\nR', f = 0, m = T.dropBlock(t, 'project', f, 4, 1, { above: 2 });
+      eq('under folded Q', m && m.text, 'Q\n  q1\n  P\n    p1\nR');
+      eq('says which parent to open', m && m.parent, 'q');
+    });
+    check('drag · the first and the last line', ({ eq }) => {
+      eq('first to the end', dr('A\nB\nC', 'a', 3, 0), 'B\nC\nA');
+      eq('last to the top', dr('A\nB\nC', 'c', 0, 0), 'C\nA\nB');
+    });
+    check('drag · dropping where it was changes nothing', ({ eq }) => {
+      eq('the gap above it', dr('A\nB\nC', 'b', 1, 0), null);
+      eq('the gap below it', dr('A\nB\n  b1\nC', 'b', 3, 0), null);
+    });
+    check('drag · depths allowed at a gap', ({ eq }) => {
+      const t = 'A\n  b\n  c\nD', ds = (at, f = 3, o) => T.dropDepths(t, 'project', f, at, o).map((x) => x.depth);
+      eq('between siblings', ds(2), [1, 2]);
+      eq('after the last child', ds(3, 0 + 1), [0, 1, 2]);
+      eq('at the top', ds(0), [0]);
+      eq('inside a zoom (min)', T.dropDepths('P\n  x\n  y\nQ', 'project', 2, 1, { min: 1 }).map((x) => x.depth), [1]);
+      eq('zoomed: clamped to the branch', T.dropBlock('P\n  x\n  y\nQ', 'project', 2, 1, 0, { min: 1 }).text, 'P\n  y\n  x\nQ');
+    });
+    check('drag · lines hidden in the gap (done, folded) stay where they belong', ({ eq }) => {
+      const t = 'X\nA\n  a1\n✓ D\n  d1\nB', go = (depth) => { const m = T.dropBlock(t, 'project', 0, 5, depth, { above: 2 }); return m && m.text; };
+      eq('beside a1', go(1), 'A\n  a1\n  X\n✓ D\n  d1\nB');
+      eq('under a1', go(2), 'A\n  a1\n    X\n✓ D\n  d1\nB');
+      eq('top level, after the hidden lines', go(0), 'A\n  a1\n✓ D\n  d1\nX\nB');
+      eq('a blank line in the gap', dr('A\n  a1\n\nB', 'b', 2, 1, { above: 1 }), 'A\n  a1\n  B\n');
+    });
+    check('drag · logged pomodoros follow a re-parented line', ({ eq }) => {
+      const d = doc('project', 'P\n  x - 2\nQ\n  y - 1', { 'p › x': 1 });
+      const m = T.dropBlock(d.text, 'project', 1, 4, 1, { above: 3 });
+      eq('text', m.text, 'P\nQ\n  y - 1\n  x - 2');
+      T.carryKeys(d, d.text, m.text, m.order.map((o, i) => [o, i]));
+      eq('progress', d.progress, { 'q › x': 1 });
+    });
+
     // Tags and links (docs/PRODUCT.md "Tags and links").
     check('tags · #word is a tag, # word is a comment, tags nest with /', ({ eq }) => {
       const d = doc('plan', 'Call Priya #work/clients - 30\n# later\n#idea one\n## heading\nIssue #12 - 5');
