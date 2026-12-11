@@ -976,6 +976,7 @@ extension AppDelegate {
 
     // After an update the helper leaves the previous version next to this one, as Dynadoro.app.old, and puts it back if
     // this one never comes up. Being up for a few seconds is the all-clear, so the old copy can go.
+    // The update from Tempo (2.6 and before) leaves Tempo.app.old, and renameBundleIfNeeded moved this one to Dynadoro.app.
     func confirmUpdate() {
         let here = Bundle.main.bundleURL
         for old in [URL(fileURLWithPath: here.path + ".old"), here.deletingLastPathComponent().appendingPathComponent("Tempo.app.old")]
@@ -983,7 +984,6 @@ extension AppDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { try? FileManager.default.removeItem(at: old) }
         }
     }
-    // The update from Tempo (2.6 and before) leaves Tempo.app.old, and renameBundleIfNeeded moved this one to Dynadoro.app.
 
     func checkIfDue() {
         guard autoCheck, updateStatus != "checking", updateStatus != "downloading", updateStatus != "available" else { return }
@@ -1243,11 +1243,6 @@ extension AppDelegate {
         watchPages()
     }
 
-    func backupState(tag: String) {
-        let fm = FileManager.default
-        let names = (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? []
-        guard fm.fileExists(atPath: stateURL.path), !names.contains(where: { $0.hasSuffix("-\(tag).json") }) else { return }
-        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
     // Until 2.7 the app was Tempo, and so was its pages folder. A folder called Tempo in its usual place (iCloud Drive
     // or ~/Documents) is renamed to Dynadoro once, the whole folder in one move, only if nothing is called that yet.
     // Returns the folder to use.
@@ -1271,6 +1266,11 @@ extension AppDelegate {
         try? s.write(to: stateURL, atomically: true, encoding: .utf8)
     }
 
+    func backupState(tag: String) {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? []
+        guard fm.fileExists(atPath: stateURL.path), !names.contains(where: { $0.hasSuffix("-\(tag).json") }) else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
         try? fm.copyItem(at: stateURL, to: supportDir.appendingPathComponent("state.backup-\(f.string(from: Date()))-\(tag).json"))
     }
 
