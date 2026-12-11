@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var sidebarMenuItem: NSMenuItem?
     var focusMenuItem: NSMenuItem?
     var hideDoneMenuItem: NSMenuItem?
+    var backMenuItem: NSMenuItem?
+    var forwardMenuItem: NSMenuItem?
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
@@ -323,6 +325,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Zoom Out", #selector(menuZoomOut), "-"),
             mi("Actual Size", #selector(menuZoomReset), "0"),
         ])
+        // Go → Back / Forward through the places you've been in the window (the page keeps the history and handles
+        // ⌘[ / ⇧⌘] itself first). Enabled only when there's somewhere to go (the page's `nav` message).
+        let back = mi("Back", #selector(menuBack), "[")
+        let forward = mi("Forward", #selector(menuForward), "]", [.command, .shift])
+        back.isEnabled = false; forward.isEnabled = false
+        backMenuItem = back; forwardMenuItem = forward
+        sub("Go", [back, forward])
+        main.items.last?.submenu?.autoenablesItems = false
         // There's no timer page: the page is the timer, and every control is here and on a key (the page handles the keys first).
         let focus = mi("Focus Mode", #selector(menuFocus), "f", [.command, .shift])
         focusMenuItem = focus
@@ -438,6 +448,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuFocus() { send("focusMode") }
     @objc func menuSidebar() { showWindow(); send("sidebar") }
     @objc func menuHideDone() { send("hideDone") }
+    @objc func menuBack() { showWindow(); send("back") }
+    @objc func menuForward() { showWindow(); send("forward") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
     @objc func menuZoomIn() { send("zoomIn") }
@@ -564,6 +576,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let shown = body["shown"] as? Bool { sidebarMenuItem?.title = shown ? "Hide Sidebar" : "Show Sidebar" }
         case "focusMode":
             if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
+        case "nav":
+            backMenuItem?.isEnabled = body["back"] as? Bool == true
+            forwardMenuItem?.isEnabled = body["forward"] as? Bool == true
         case "hideDone":
             if let on = body["on"] as? Bool { hideDoneMenuItem?.state = on ? .on : .off }
         case "size":
