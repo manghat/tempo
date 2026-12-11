@@ -1,4 +1,4 @@
-// Tempo — native macOS shell around the web UI.
+// Dynadoro — native macOS shell around the web UI.
 // Owns: window, menu bar item + popover, notifications, sound + ambience, persistence,
 // global hotkey, floating mini timer, App Nap prevention.
 import Cocoa
@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
-    var known: [String: String] = [:]      // file name → the bytes Tempo last wrote or read there
+    var known: [String: String] = [:]      // file name → the bytes Dynadoro last wrote or read there
     var missing = Set<String>()            // files gone in the last scan (dropped only if still gone in the next)
     var pendingFiles: [String] = []        // iCloud files not downloaded yet (their pages are kept from the copy)
     var diskOK = false
@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var ambPreviewUntil = Date.distantPast
 
     // The page's --bg in each theme (web/styles.css), so the window never shows a different colour behind the page.
-    let bg = NSColor(name: "TempoBackground") { a in
+    let bg = NSColor(name: "DynadoroBackground") { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .aqua
             ? NSColor(srgbRed: 250/255, green: 247/255, blue: 242/255, alpha: 1)
             : NSColor(srgbRed: 14/255, green: 13/255, blue: 12/255, alpha: 1)
@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     lazy var webDir: URL = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
     lazy var stateURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Tempo", isDirectory: true)
+            .appendingPathComponent("Tempo", isDirectory: true) // the app's name before 2.7; kept, so settings stay put
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("state.json")
     }()
@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         trace("didFinishLaunching")
+        if renameBundleIfNeeded() { return }
         latestState = try? String(contentsOf: stateURL, encoding: .utf8)
         // Start in the saved theme, so the page's "system" check (prefers-color-scheme) is right on first paint.
         if let s = latestState?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: s) as? [String: Any],
@@ -161,6 +162,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         showWindow()
         trace("window ordered in")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finishLaunch() }
+    }
+
+    // Dynadoro was called Tempo until 2.7, and a copy that updated itself in place still sits in Tempo.app. Before
+    // anything loads, rename the bundle once (same folder, nothing overwritten) and reopen from there. Skipped where
+    // the folder isn't writable or macOS runs a translocated copy; the app works the same either way.
+    func renameBundleIfNeeded() -> Bool {
+        let fm = FileManager.default, here = Bundle.main.bundleURL
+        guard here.lastPathComponent == "Tempo.app", !here.path.contains("/AppTranslocation/"),
+              fm.isWritableFile(atPath: here.deletingLastPathComponent().path) else { return false }
+        let to = here.deletingLastPathComponent().appendingPathComponent("Dynadoro.app")
+        guard !fm.fileExists(atPath: to.path), (try? fm.moveItem(at: here, to: to)) != nil else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done; /usr/bin/open \"$2\"",
+                       "dynadoro-rename", String(getpid()), to.path]
+        guard (try? p.run()) != nil else { try? fm.moveItem(at: to, to: here); return false }
+        exit(0)
     }
 
     var launched = false
@@ -244,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Tempo"
+        window.title = "Dynadoro"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.backgroundColor = bg
@@ -283,16 +301,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         let upd = mi("Check for Updates…", #selector(menuCheckUpdates))
         updateMenuItem = upd
-        sub("Tempo", [
-            mi("About Tempo", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+        sub("Dynadoro", [
+            mi("About Dynadoro", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             upd,
             .separator(),
             mi("Settings…", #selector(openSettings), ","),
             .separator(),
-            mi("Hide Tempo", #selector(NSApplication.hide(_:)), "h"),
+            mi("Hide Dynadoro", #selector(NSApplication.hide(_:)), "h"),
             mi("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             .separator(),
-            mi("Quit Tempo", #selector(NSApplication.terminate(_:)), "q"),
+            mi("Quit Dynadoro", #selector(NSApplication.terminate(_:)), "q"),
         ])
         sub("File", [
             mi("New Plan", #selector(menuNewPlan), "n"),
@@ -650,7 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             return Segment(startAt: Date(timeIntervalSince1970: s / 1000), endAt: Date(timeIntervalSince1970: e / 1000),
                            title: d["title"] as? String ?? "", isBreak: d["isBreak"] as? Bool ?? false,
                            cue: d["cue"] as? String ?? "focus",
-                           nTitle: d["nTitle"] as? String ?? "Tempo", nBody: d["nBody"] as? String ?? "",
+                           nTitle: d["nTitle"] as? String ?? "Dynadoro", nBody: d["nBody"] as? String ?? "",
                            holdAway: d["holdAway"] as? Bool ?? false)
         }
         lastPassed = timeline.filter { $0.endAt <= Date() }.count
@@ -694,7 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // MARK: Presence
 
-    // Seconds since the last keyboard, mouse or trackpad input anywhere on the Mac (not just in Tempo).
+    // Seconds since the last keyboard, mouse or trackpad input anywhere on the Mac (not just in Dynadoro).
     func idleSeconds() -> Double {
         guard let any = CGEventType(rawValue: ~0) else { return 0 }
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
@@ -774,7 +792,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             statusKey = "idle|\(phase)"
             b.image = phase == "ready" ? symbol("play.circle") : markImage(0.75, track: false)
             b.attributedTitle = NSAttributedString(string: "")
-            b.toolTip = phase == "ready" ? "Ready when you are" : phase == "done" ? "Plan complete" : "Tempo"
+            b.toolTip = phase == "ready" ? "Ready when you are" : phase == "done" ? "Plan complete" : "Dynadoro"
             return
         }
         let tip = "\(t) · \(clock(rem)) left"
@@ -798,7 +816,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         default: txt = clock(rem)
         }
         // The tick runs 4 times a second but the item changes about once a second (a drawn glyph, in steps of 1/200).
-        // Redrawing it when nothing changed kept Tempo at ~3% CPU for as long as a block ran.
+        // Redrawing it when nothing changed kept Dynadoro at ~3% CPU for as long as a block ran.
         let key = "\(phase)|\(barStyle)|\(barTitle)|\(t)|\(brk)|\(txt)|\(glyph == nil ? -1 : Int((f * 200).rounded()))"
         guard key != statusKey else { return }
         statusKey = key
@@ -833,7 +851,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func symbol(_ name: String) -> NSImage? {
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Tempo")?
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Dynadoro")?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         img?.isTemplate = true
         return img
@@ -868,7 +886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
-    // Tempo's mark: a ring that empties as the block runs.
+    // Dynadoro's mark: a ring that empties as the block runs.
     func markImage(_ f: Double, track: Bool) -> NSImage {
         template(NSSize(width: 16, height: 16)) { _ in
             let c = NSPoint(x: 8, y: 8)
@@ -907,7 +925,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
-    // Banners only when Tempo isn't in front; the chime is ours.
+    // Banners only when Dynadoro isn't in front; the chime is ours.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler(window.isKeyWindow ? [] : [.banner, .list])
@@ -921,18 +939,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 }
 
 // MARK: - Updates
-// Releases are GitHub releases on manghat/tempo (made by release.sh). Tempo looks for the latest one at most
+// Releases are GitHub releases on manghat/dynadoro (manghat/tempo before 2.7; GitHub redirects it) (made by release.sh). Dynadoro looks for the latest one at most
 // once a day; installing is always the user's choice. The check is a plain GET: no identifiers, nothing from the
 // user's pages. docs/ARCHITECTURE.md "Updates" lists what every installed copy depends on; don't change those.
 // For testing, launch the binary with TEMPO_UPDATE_FEED=<url> to use another feed.
 extension AppDelegate {
-    static let releasesAPI = URL(string: "https://api.github.com/repos/manghat/tempo/releases/latest")!
-    static let releasesPage = URL(string: "https://github.com/manghat/tempo/releases/latest")!
+    static let releasesAPI = URL(string: "https://api.github.com/repos/manghat/dynadoro/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/manghat/dynadoro/releases/latest")!
     // A second feed on the site, in the same shape as GitHub's. Nothing is published there today; it's the way to
     // reach installed copies if the GitHub repo or its release assets ever have to change.
-    static let mirrorFeed = URL(string: "https://tempo-xi-livid.vercel.app/latest.json")!
-    // The public half of the release signing key (mac/update-key.swift). An update installs only if Tempo.zip.sig
-    // is this key's signature of the downloaded Tempo.zip.
+    static let mirrorFeed = URL(string: "https://dynadoro.app/latest.json")!
+    // The public half of the release signing key (mac/update-key.swift). An update installs only if Dynadoro.zip.sig
+    // is this key's signature of the downloaded Dynadoro.zip.
     static let updatePublicKey = "L8tYcm9zXoyrgPFyE8S7bfrgPiVlaYeMjYcgNyV6jpo="
     static let lastCheckKey = "LastUpdateCheck", notifiedKey = "NotifiedUpdate"
     // A version that can't be installed on this Mac (it needs a newer macOS, or it didn't start and was rolled
@@ -956,13 +974,16 @@ extension AppDelegate {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
     }
 
-    // After an update the helper leaves the previous version next to this one, as Tempo.app.old, and puts it back if
+    // After an update the helper leaves the previous version next to this one, as Dynadoro.app.old, and puts it back if
     // this one never comes up. Being up for a few seconds is the all-clear, so the old copy can go.
     func confirmUpdate() {
-        let old = URL(fileURLWithPath: Bundle.main.bundleURL.path + ".old")
-        guard FileManager.default.fileExists(atPath: old.path) else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { try? FileManager.default.removeItem(at: old) }
+        let here = Bundle.main.bundleURL
+        for old in [URL(fileURLWithPath: here.path + ".old"), here.deletingLastPathComponent().appendingPathComponent("Tempo.app.old")]
+        where FileManager.default.fileExists(atPath: old.path) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { try? FileManager.default.removeItem(at: old) }
+        }
     }
+    // The update from Tempo (2.6 and before) leaves Tempo.app.old, and renameBundleIfNeeded moved this one to Dynadoro.app.
 
     func checkIfDue() {
         guard autoCheck, updateStatus != "checking", updateStatus != "downloading", updateStatus != "available" else { return }
@@ -991,8 +1012,8 @@ extension AppDelegate {
             (assets.first { $0["name"] as? String == name }?["browser_download_url"] as? String).flatMap(URL.init(string:))
                 .flatMap { $0.scheme == "https" || (testFeed && $0.scheme == "http") ? $0 : nil }
         }
-        guard let zip = asset("Tempo.zip") else { return nil }
-        return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, zip: zip, sig: asset("Tempo.zip.sig"),
+        guard let zip = asset("Dynadoro.zip") else { return nil }
+        return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, zip: zip, sig: asset("Dynadoro.zip.sig"),
                        page: (j["html_url"] as? String).flatMap(URL.init(string:)))
     }
 
@@ -1008,7 +1029,7 @@ extension AppDelegate {
         for feed in feeds {
             var req = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            req.setValue("Tempo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            req.setValue("Dynadoro/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             group.enter()
             URLSession.shared.dataTask(with: req) { data, resp, err in
                 let r = err == nil && (resp as? HTTPURLResponse)?.statusCode == 200 ? Self.release(from: data) : nil
@@ -1043,14 +1064,14 @@ extension AppDelegate {
         UserDefaults.standard.set(v, forKey: Self.notifiedKey)
         guard banner else { return }
         let c = UNMutableNotificationContent()
-        c.title = "Tempo \(v) is ready"
+        c.title = "Dynadoro \(v) is ready"
         c.body = "Click to update. Your pages and any running timer carry over."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "tempo.update", content: c, trigger: nil))
     }
 
     func setUpdate(_ status: String, error: String = "") {
         updateStatus = status; updateError = error
-        updateMenuItem?.title = status == "available" ? "Update to Tempo \(updateLatest)…" : "Check for Updates…"
+        updateMenuItem?.title = status == "available" ? "Update to Dynadoro \(updateLatest)…" : "Check for Updates…"
         pushUpdate()
     }
 
@@ -1067,14 +1088,14 @@ extension AppDelegate {
     func installUpdate() {
         guard updateStatus == "available", let zip = updateZip else { return }
         let fm = FileManager.default, dest = Bundle.main.bundleURL
-        // Tempo can only swap itself if it may write where it lives. Otherwise (a read-only folder, or macOS
+        // Dynadoro can only swap itself if it may write where it lives. Otherwise (a read-only folder, or macOS
         // running a translocated copy) the release page is the way.
         if dest.path.contains("/AppTranslocation/") || !fm.isWritableFile(atPath: dest.deletingLastPathComponent().path)
             || !fm.isWritableFile(atPath: dest.path) {
             NSWorkspace.shared.open(updatePage ?? Self.releasesPage); return
         }
         let expect = updateLatest
-        let unsigned = "This download isn't signed by Tempo, so it wasn't installed. Get Tempo from the release page."
+        let unsigned = "This download isn't signed by Dynadoro, so it wasn't installed. Get Dynadoro from the release page."
         guard let sigURL = updateSig else { setUpdate("available", error: unsigned); return }
         setUpdate("downloading")
         let done: (Staged) -> Void = { [weak self] result in
@@ -1101,7 +1122,7 @@ extension AppDelegate {
         }.resume()
     }
 
-    // Checks the download is signed with the release key, then unzips it and checks it really is a Tempo of the
+    // Checks the download is signed with the release key, then unzips it and checks it really is a Dynadoro of the
     // expected version, intact, that runs on this Mac. Nil means the signature didn't match.
     func stage(_ zip: URL, signature: Data, version: String) -> Staged? {
         guard let zipData = try? Data(contentsOf: zip), let keyData = Data(base64Encoded: Self.updatePublicKey),
@@ -1109,8 +1130,8 @@ extension AppDelegate {
               let sig = Data(base64Encoded: String(decoding: signature, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
               key.isValidSignature(sig, for: zipData) else { return nil }
         let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("TempoUpdate-\(UUID().uuidString)", isDirectory: true)
-        let z = dir.appendingPathComponent("Tempo.zip"), app = dir.appendingPathComponent("Tempo.app")
+        let dir = fm.temporaryDirectory.appendingPathComponent("DynadoroUpdate-\(UUID().uuidString)", isDirectory: true)
+        let z = dir.appendingPathComponent("Dynadoro.zip"), app = dir.appendingPathComponent("Dynadoro.app")
         guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
               (try? fm.moveItem(at: zip, to: z)) != nil,
               runTool("/usr/bin/ditto", ["-x", "-k", z.path, dir.path]),
@@ -1128,7 +1149,7 @@ extension AppDelegate {
             let need = OperatingSystemVersion(majorVersion: p.first ?? 0, minorVersion: p.count > 1 ? p[1] : 0, patchVersion: p.count > 2 ? p[2] : 0)
             if !ProcessInfo.processInfo.isOperatingSystemAtLeast(need) {
                 try? fm.removeItem(at: dir)
-                return .unsupported("Tempo \(version) needs macOS \(min) or later. You have the latest Tempo for this Mac.")
+                return .unsupported("Dynadoro \(version) needs macOS \(min) or later. You have the latest Dynadoro for this Mac.")
             }
         }
         return .ready(app)
@@ -1141,8 +1162,8 @@ extension AppDelegate {
         do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
     }
 
-    // A small shell helper waits for Tempo to quit (state is saved on the way out), swaps the bundle, and opens the
-    // new one. The old one stays as Tempo.app.old until the new one has been up a few seconds (confirmUpdate);
+    // A small shell helper waits for Dynadoro to quit (state is saved on the way out), swaps the bundle, and opens the
+    // new one. The old one stays as Dynadoro.app.old until the new one has been up a few seconds (confirmUpdate);
     // if the new one never comes up, the helper puts the old one back, opens it, and skips that version from then on.
     func relaunch(into app: URL, version: String) {
         let script = """
@@ -1153,10 +1174,10 @@ extension AppDelegate {
             /usr/bin/xattr -dr com.apple.quarantine "$2" 2>/dev/null
             /usr/bin/open "$2"
             i=0; while [ -e "$2.old" ] && [ $i -lt 60 ]; do /bin/sleep 0.5; i=$((i+1)); done
-            if [ -e "$2.old" ] && ! /usr/bin/pgrep -f "$2/Contents/MacOS/Tempo" >/dev/null; then
+            if [ -e "$2.old" ] && ! /usr/bin/pgrep -f "$2/Contents/MacOS/Dynadoro" >/dev/null; then
               /bin/rm -rf "$2" && /bin/mv "$2.old" "$2"
               /usr/bin/defaults write "$7" SkipUpdate -string "$5"
-              /usr/bin/defaults write "$7" SkipUpdateNote -string "Tempo $5 didn't start on this Mac, so Tempo went back to $6."
+              /usr/bin/defaults write "$7" SkipUpdateNote -string "Dynadoro $5 didn't start on this Mac, so Dynadoro went back to $6."
               /usr/bin/open "$2"
             fi
           else /bin/mv "$2.old" "$2"; /usr/bin/open "$2"; fi
@@ -1165,11 +1186,11 @@ extension AppDelegate {
         """
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", script, "tempo-update", String(getpid()), Bundle.main.bundleURL.path, app.path,
+        p.arguments = ["-c", script, "dynadoro-update", String(getpid()), Bundle.main.bundleURL.path, app.path,
                        app.deletingLastPathComponent().path, version, currentVersion,
                        Bundle.main.bundleIdentifier ?? "app.tempo.timer"]
         do { try p.run() } catch {
-            setUpdate("available", error: "Tempo couldn't restart itself. Get the update from the release page."); return
+            setUpdate("available", error: "Dynadoro couldn't restart itself. Get the update from the release page."); return
         }
         // Not NSApp.terminate directly: we're inside a main-queue block, and the quit waits on main-queue
         // callbacks (the views' flush, the 1.5s fallback) that can't run until this block returns.
@@ -1178,18 +1199,19 @@ extension AppDelegate {
 }
 
 // MARK: - Pages on disk
-// Each page is a Markdown file in one folder (iCloud Drive/Tempo by default, else ~/Documents/Tempo; docs/ARCHITECTURE.md "Pages on disk").
+// Each page is a Markdown file in one folder (iCloud Drive/Dynadoro by default, else ~/Documents/Dynadoro; docs/ARCHITECTURE.md "Pages on disk").
 // The web side owns the format, names and merging; this side owns the folder and the bytes: listing, atomic writes,
 // renames, the Trash, and watching for edits made in other apps. It never overwrites a file that belongs to
-// another page, and before it first rewrites a file Tempo didn't write, it keeps a copy of the original.
+// another page, and before it first rewrites a file Dynadoro didn't write, it keeps a copy of the original.
 extension AppDelegate {
-    // iCloud Drive when it's on (so pages sync to the owner's other Macs), otherwise ~/Documents/Tempo.
-    var localPagesDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Tempo", isDirectory: true) }
+    // iCloud Drive when it's on (so pages sync to the owner's other Macs), otherwise ~/Documents/Dynadoro.
+    var documentsDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true) }
+    var localPagesDir: URL { documentsDir.appendingPathComponent("Dynadoro", isDirectory: true) }
     var iCloudDrive: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true) }
     var defaultPagesDir: URL {
-        FileManager.default.fileExists(atPath: iCloudDrive.path) ? iCloudDrive.appendingPathComponent("Tempo", isDirectory: true) : localPagesDir
+        FileManager.default.fileExists(atPath: iCloudDrive.path) ? iCloudDrive.appendingPathComponent("Dynadoro", isDirectory: true) : localPagesDir
     }
-    // Pages written by 2.2 (or before iCloud Drive was on) live in ~/Documents/Tempo. If the default is now iCloud Drive
+    // Pages written by 2.2 (or before iCloud Drive was on) live in ~/Documents/Dynadoro (renamed from ~/Documents/Tempo). If the default is now iCloud Drive
     // and it has no pages yet, move them over (a rename on the same volume: contents and dates are kept). Nothing is
     // overwritten, and anything that isn't a page stays where it was.
     func moveLocalPagesToDefault() {
@@ -1207,8 +1229,14 @@ extension AppDelegate {
     func setupPages() {
         let state = latestState.flatMap { $0.data(using: .utf8) }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         if let p = state?["folder"] as? String, !p.isEmpty {
-            pagesDir = URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true)
-        } else { moveLocalPagesToDefault(); pagesDir = defaultPagesDir }
+            let saved = URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true)
+            pagesDir = renameLegacyFolder(saved)
+            if pagesDir != saved { rememberFolder(pagesDir) }
+        } else {
+            _ = renameLegacyFolder(iCloudDrive.appendingPathComponent("Tempo", isDirectory: true))
+            _ = renameLegacyFolder(documentsDir.appendingPathComponent("Tempo", isDirectory: true))
+            moveLocalPagesToDefault(); pagesDir = defaultPagesDir
+        }
         // First launch of the Markdown build: keep the old state file exactly as it was.
         if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
         rescanAll()
@@ -1220,6 +1248,29 @@ extension AppDelegate {
         let names = (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? []
         guard fm.fileExists(atPath: stateURL.path), !names.contains(where: { $0.hasSuffix("-\(tag).json") }) else { return }
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+    // Until 2.7 the app was Tempo, and so was its pages folder. A folder called Tempo in its usual place (iCloud Drive
+    // or ~/Documents) is renamed to Dynadoro once, the whole folder in one move, only if nothing is called that yet.
+    // Returns the folder to use.
+    func renameLegacyFolder(_ dir: URL) -> URL {
+        let fm = FileManager.default, parent = dir.deletingLastPathComponent().standardizedFileURL.path
+        guard dir.lastPathComponent == "Tempo", [iCloudDrive, documentsDir].contains(where: { $0.standardizedFileURL.path == parent }),
+              fm.fileExists(atPath: dir.path) else { return dir }
+        let to = dir.deletingLastPathComponent().appendingPathComponent("Dynadoro", isDirectory: true)
+        guard !fm.fileExists(atPath: to.path), (try? fm.moveItem(at: dir, to: to)) != nil else { return dir }
+        return to
+    }
+
+    // A saved folder that moved: write the new path into the state before the page reads it.
+    func rememberFolder(_ dir: URL) {
+        guard var o = latestState.flatMap({ $0.data(using: .utf8) }).flatMap({ (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }),
+              o["folder"] != nil else { return }
+        backupState(tag: "pre-dynadoro")
+        o["folder"] = dir.path
+        guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return }
+        latestState = s
+        try? s.write(to: stateURL, atomically: true, encoding: .utf8)
+    }
+
         try? fm.copyItem(at: stateURL, to: supportDir.appendingPathComponent("state.backup-\(f.string(from: Date()))-\(tag).json"))
     }
 
@@ -1238,7 +1289,7 @@ extension AppDelegate {
         guard let d = try? Data(contentsOf: u) else { return nil }
         return String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
     }
-    // The page id in a file's front matter (top-level `id:`), so Tempo knows which file is whose.
+    // The page id in a file's front matter (top-level `id:`), so Dynadoro knows which file is whose.
     static func frontMatter(_ s: String) -> [String] {
         let lines = s.split(separator: "\n", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
         guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else { return [] }
@@ -1267,12 +1318,12 @@ extension AppDelegate {
         var isDir: ObjCBool = false
         if !fm.fileExists(atPath: pagesDir.path, isDirectory: &isDir) {
             do { try fm.createDirectory(at: pagesDir, withIntermediateDirectories: true) }
-            catch { return Listing(ok: false, error: "Tempo couldn’t create \(folderDisplay).", files: [:], pending: []) }
+            catch { return Listing(ok: false, error: "Dynadoro couldn’t create \(folderDisplay).", files: [:], pending: []) }
         } else if !isDir.boolValue {
             return Listing(ok: false, error: "\(folderDisplay) isn’t a folder.", files: [:], pending: [])
         }
         guard let names = try? fm.contentsOfDirectory(atPath: pagesDir.path) else {
-            return Listing(ok: false, error: "Tempo can’t open \(folderDisplay). If macOS asked about access, allow it in System Settings → Privacy & Security → Files and Folders.", files: [:], pending: [])
+            return Listing(ok: false, error: "Dynadoro can’t open \(folderDisplay). If macOS asked about access, allow it in System Settings → Privacy & Security → Files and Folders.", files: [:], pending: [])
         }
         var files: [String: String] = [:], pending: [String] = []
         for n in names {
@@ -1336,7 +1387,7 @@ extension AppDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
     }
 
-    // Compare the folder with what Tempo last wrote or read, and tell the main window what changed elsewhere.
+    // Compare the folder with what Dynadoro last wrote or read, and tell the main window what changed elsewhere.
     func rescan() {
         let l = listPages()
         guard l.ok else {
@@ -1416,12 +1467,12 @@ extension AppDelegate {
             if let current, !Self.isTempoFile(current) { keepOriginal(dest, current) }
             do {
                 try Data(md.utf8).write(to: dest, options: .atomic)
-                if verify, read(dest) != md { throw NSError(domain: "Tempo", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(file) didn’t read back the same."]) }
+                if verify, read(dest) != md { throw NSError(domain: "Dynadoro", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(file) didn’t read back the same."]) }
                 known[file] = md
                 wrote.append(["id": id, "file": file])
             } catch {
                 failed.append(id)
-                err = "Tempo couldn’t save “\(file)” in \(folderDisplay). \(error.localizedDescription)"
+                err = "Dynadoro couldn’t save “\(file)” in \(folderDisplay). \(error.localizedDescription)"
             }
         }
         diskOK = failed.isEmpty ? diskOK : false
@@ -1429,7 +1480,7 @@ extension AppDelegate {
         return ["wrote": wrote, "failed": failed, "ok": failed.isEmpty && diskOK, "error": failed.isEmpty ? diskError : err]
     }
 
-    // Before Tempo first rewrites a file it didn't write (front matter, ids, list markers), keep the original.
+    // Before Dynadoro first rewrites a file it didn't write (front matter, ids, list markers), keep the original.
     func keepOriginal(_ u: URL, _ s: String) {
         let dir = supportDir.appendingPathComponent("originals", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1497,14 +1548,14 @@ extension AppDelegate {
         showWindow()
         let p = NSOpenPanel()
         p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
-        p.message = "Tempo makes a new folder here with every page as a Markdown file."
+        p.message = "Dynadoro makes a new folder here with every page as a Markdown file."
         p.prompt = "Export Here"
         p.beginSheetModal(for: window) { [weak self] resp in
             guard let self, resp == .OK, let base = p.url else { return }
             let fm = FileManager.default
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-            var dir = base.appendingPathComponent("Tempo pages \(f.string(from: Date()))", isDirectory: true), n = 2
-            while fm.fileExists(atPath: dir.path) { dir = base.appendingPathComponent("Tempo pages \(f.string(from: Date())) \(n)", isDirectory: true); n += 1 }
+            var dir = base.appendingPathComponent("Dynadoro pages \(f.string(from: Date()))", isDirectory: true), n = 2
+            while fm.fileExists(atPath: dir.path) { dir = base.appendingPathComponent("Dynadoro pages \(f.string(from: Date())) \(n)", isDirectory: true); n += 1 }
             guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
             for x in files {
                 guard let name = x["name"] as? String, let md = x["md"] as? String, self.isSafeName(name) else { continue }
@@ -1526,7 +1577,7 @@ extension AppDelegate {
         let p = NSOpenPanel()
         p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
         p.directoryURL = pagesDir
-        p.message = "Tempo keeps each page here as a Markdown file. Markdown files already in the folder become pages too."
+        p.message = "Dynadoro keeps each page here as a Markdown file. Markdown files already in the folder become pages too."
         p.prompt = "Use This Folder"
         p.beginSheetModal(for: window) { [weak self] resp in
             guard let self, resp == .OK, let u = p.url, u.standardizedFileURL != self.pagesDir.standardizedFileURL else { return }

@@ -1,6 +1,6 @@
-# Tempo
+# Dynadoro
 
-A macOS timer you drive with plain text. Write your day or your project like a note; Tempo answers each line on the right and runs the timer, block after block.
+A macOS timer you drive with plain text. Write your day or your project like a note; Dynadoro answers each line on the right and runs the timer, block after block.
 
 ```
 Write the proposal - 45                 10:00 am   45m
@@ -17,37 +17,39 @@ Ship pricing - 1.5h                     11:25 am  1h 30m
 Free and open source (MIT). Any Mac on macOS 13 or later, Apple silicon or Intel.
 
 ```bash
-curl -fsSL https://tempo-xi-livid.vercel.app/install.sh | bash   # one line
-brew install --cask manghat/tempo/tempo                         # or Homebrew
+curl -fsSL https://dynadoro.app/install.sh | bash      # one line
+brew install --cask manghat/dynadoro/dynadoro        # or Homebrew
 ```
 
-Or download [Tempo.zip](https://github.com/manghat/tempo/releases/latest/download/Tempo.zip) from the latest release. Tempo isn't notarised by Apple, so the first time you open a hand-downloaded copy macOS says it can't check it: open System Settings, then Privacy & Security, and click Open Anyway. The two commands above don't hit that.
+Or download [Dynadoro.zip](https://github.com/manghat/dynadoro/releases/latest/download/Dynadoro.zip) from the latest release. Dynadoro isn't notarised by Apple, so the first time you open a hand-downloaded copy macOS says it can't check it: open System Settings, then Privacy & Security, and click Open Anyway. The two commands above don't hit that.
 
 ### Updates
 
-Tempo looks for a new release once a day and, when there is one, says so in the sidebar, in Settings → Updates and with one notification. Click Update: it downloads the new version, checks it, saves your pages, swaps itself and reopens. A running timer carries over. **Tempo → Check for Updates…** checks right away, and the daily check can be turned off in Settings. If Tempo can't write to its own folder, Update opens the release page instead. Homebrew users can also run `brew upgrade --cask tempo`.
+Dynadoro looks for a new release once a day and, when there is one, says so in the sidebar, in Settings → Updates and with one notification. Click Update: it downloads the new version, checks it, saves your pages, swaps itself and reopens. A running timer carries over. **Dynadoro → Check for Updates…** checks right away, and the daily check can be turned off in Settings. If Dynadoro can't write to its own folder, Update opens the release page instead. Homebrew users can also run `brew upgrade --cask dynadoro`.
 
 ### Build from source
 
 Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
 
 ```bash
-./build.sh              # builds dist/Tempo.app (Apple silicon)
+./build.sh              # builds dist/Dynadoro.app (Apple silicon)
 ./build.sh --install    # also copies it to ~/Applications and opens it
 ./build.sh --universal  # Apple silicon + Intel
 ```
 
 ### Releasing
 
-Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Tempo.zip` as a GitHub release and updates the Homebrew tap (`manghat/homebrew-tempo`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
+Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, then run `./release.sh "what changed"`. It builds a universal app, publishes `Dynadoro.zip` as a GitHub release (plus `Tempo.zip`, the same app for copies from before the rename) and updates the Homebrew tap (`manghat/homebrew-dynadoro`). `site/install.sh` always fetches the latest release, and installed copies (2.1 and later) find it within a day and offer to update. The notes you pass become the release page that the app's "What's new" link opens.
 
-Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/tempo/update-signing.key` (see `mac/update-key.swift`), and Tempo 2.5 and later install only updates carrying that signature. Keep a copy of the key somewhere safe: without it, installed copies can't be updated.
+Releases are signed. `release.sh` signs both zips with the key at `~/.config/tempo/update-signing.key` (see `mac/update-key.swift`), and Dynadoro 2.5 and later install only updates carrying that signature. Keep a copy of the key somewhere safe: without it, installed copies can't be updated.
 
-**Your pages** are Markdown files, one per page, in iCloud Drive's `Tempo` folder, so they sync between your Macs (`~/Documents/Tempo/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Tempo straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+**Your pages** are Markdown files, one per page, in iCloud Drive's `Dynadoro` folder, so they sync between your Macs (`~/Documents/Dynadoro/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Dynadoro straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+
+Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and moves a pages folder called `Tempo` (in iCloud Drive or `~/Documents`) to `Dynadoro`; settings stay in `~/Library/Application Support/Tempo`.
 
 ## What's in it
 
-- **A page you write on, like a notepad.** Tempo answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (click a link to open it).
+- **A page you write on, like a notepad.** Dynadoro answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (click a link to open it).
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
 - **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
 - **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`, `? wins`. Projects: `? left`, `? days`, `? done`, `? next`, `? wins`. Indented under a branch, a question answers for that branch.
@@ -59,7 +61,7 @@ Releases are signed. `release.sh` signs `Tempo.zip` with the key at `~/.config/t
 - **Edit while it runs.** Changes settle for a second, then the running timer adopts them. Renaming a task keeps its logged pomodoros. Checking off (or deleting) the step that's running counts as finishing it: its time is logged and the next step starts fresh.
 - **Honest estimates.** Plans log how long each block really took; the done screen says *Planned 2h · took 2h 10m*. Projects show `4/3` in gold when a step goes over. Gold, never red.
 - **Menu bar.** The countdown sits in the menu bar in one of eight styles: Clock, Minutes, Pie, Bar, Dots, Moon, Words ("half left"), or Hidden. Click it or press ⌃⌥Space for a panel with the running block, pause and skip, and the same page to type on.
-- **Pages are Markdown files.** Each page is a `.md` file: tasks become checkboxes (`- [ ] Write - 20`), notes become list items, and logged pomodoros and folds sit in a small front matter block at the top. Check a box in another app and it's checked in Tempo. File → Import Markdown… (⌘O) or dropping files on the window adds them as pages; File → Export Page as Markdown… (⇧⌘E) and Export All Pages… share them. In a browser, pages stay in the browser and export downloads them.
+- **Pages are Markdown files.** Each page is a `.md` file: tasks become checkboxes (`- [ ] Write - 20`), notes become list items, and logged pomodoros and folds sit in a small front matter block at the top. Check a box in another app and it's checked in Dynadoro. File → Import Markdown… (⌘O) or dropping files on the window adds them as pages; File → Export Page as Markdown… (⇧⌘E) and Export All Pages… share them. In a browser, pages stay in the browser and export downloads them.
 - **Search.** ⌘F finds on the page you're on: the page shows only the lines that match and what they sit under, like Dynalist, ↵ walks them, Esc puts the caret there and ⌥⌘↵ starts what you found. ⌘F again (or ⌥⌘F) looks through every page; before you type it lists the pages you edited last. Words can come in any order, accents and case don't matter, and `#tag` works too.
 - **Mini timer.** ⇧⌘M shrinks the window into a small timer that floats above everything.
 - **A sidebar that folds away.** ⌘\ (or the top-left button, or View → Hide Sidebar) folds it into a slim rail of page rings; narrow windows hide it and slide it over the page when you ask.

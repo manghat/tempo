@@ -1,4 +1,4 @@
-// Tempo launch page: a small, faithful copy of the app's ledger (parser, answers, timer) so the page shows the product working.
+// Dynadoro launch page: a small, faithful copy of the app's ledger (parser, answers, timer) so the page shows the product working.
 // Syntax rules match web/app.js. No dependencies, no network.
 (() => {
   'use strict';
@@ -639,7 +639,7 @@ Newsletter #writing - 1h
     fmUntil.textContent = fmtTime(now + rem);
     fmProg.style.strokeDashoffset = (C * (1 - f)).toFixed(2);
     const b = barItem(f, rem);
-    if (b !== lastBar) { mbItem.innerHTML = b; lastBar = b; mbItem.setAttribute('aria-label', `Tempo: ${fmtClock(rem)} left`); }
+    if (b !== lastBar) { mbItem.innerHTML = b; lastBar = b; mbItem.setAttribute('aria-label', `Dynadoro: ${fmtClock(rem)} left`); }
     mbClock.textContent = `${DF.format(now)} ${fmtTime(now)}`;
   }
 

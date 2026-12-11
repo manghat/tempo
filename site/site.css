@@ -1,4 +1,4 @@
-/* Tempo launch page. Tokens match web/styles.css. */
+/* Dynadoro launch page. Tokens match web/styles.css. */
 :root {
   --bg: #0e0d0c;
   --panel: rgba(255, 246, 232, 0.028);
@@ -277,8 +277,8 @@ h3 { margin: 0; font: 650 19px/1.2 var(--display); letter-spacing: -0.015em; }
   background: rgba(40, 36, 32, .85); border: 1px solid var(--line); font: 500 13.5px/1 var(--sans); color: #ece6de;
 }
 .mb-item { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mb-tempo { background: rgba(255, 246, 232, .1); }
-.mb-tempo svg { display: block; }
+.mb-dynadoro { background: rgba(255, 246, 232, .1); }
+.mb-dynadoro svg { display: block; }
 .mb-dots { font-size: 9px; letter-spacing: 1.5px; }
 .mb-clock { color: var(--text-2); }
 .bar-styles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }

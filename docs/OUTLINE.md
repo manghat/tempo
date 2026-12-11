@@ -1,4 +1,4 @@
-# Outlining in Tempo
+# Outlining in Dynadoro
 
 The owner asked for Dynalist-style depth: indent to go deeper into any line and flesh it out, while keeping the Numi-style ledger, the timer and the pomodoros. This doc is the design. It is the reference for `web/app.js` (`// Outline` section) and `prototypes/outline/`.
 

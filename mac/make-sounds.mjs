@@ -1,4 +1,4 @@
-// Tempo sound design. Synthesises every cue offline, then encodes to AAC (.m4a) with macOS afconvert.
+// Dynadoro sound design. Synthesises every cue offline, then encodes to AAC (.m4a) with macOS afconvert.
 //
 // Each pack has four cues, written as a small musical gesture in D major pentatonic:
 //   focus  — moving INTO focus: falls and settles, low and grounding
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const OUT = process.argv[2] || 'web/sounds';
-const TMP = mkdtempSync(join(tmpdir(), 'tempo-snd-'));
+const TMP = mkdtempSync(join(tmpdir(), 'dynadoro-snd-'));
 mkdirSync(OUT, { recursive: true });
 
 const SR = 44100;

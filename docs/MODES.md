@@ -20,7 +20,7 @@ Four problems come out of that:
 1. **The meaning isn't on the line.** It's in the page kind, which is shown in a label under the title. That label is hidden at narrow widths and never shown in the menu bar panel. So you have to remember which kind of page you're on every time you type a number.
 2. **`p` doesn't mean pomodoro.** In a plan it's only a unit of 25 minutes. Nothing about the Pomodoro method (the break, the count, the estimate vs actual) comes with it. The word promises something the plan doesn't do.
 3. **Lines change meaning when they move.** Paste a line from a project into a plan, or link it, and `- 2` silently becomes two minutes.
-4. **The two pages never talk to each other.** In real life a project is *what* you're working on and a day plan is *when*. "Tempo onboarding - 2p" in today's plan logs nothing on the Tempo project. You end up keeping the same work in two places, which is the double entry Tempo was built to remove ("I kept writing my day in a notes file … then retyping it into a timer").
+4. **The two pages never talk to each other.** In real life a project is *what* you're working on and a day plan is *when*. "Dynadoro onboarding - 2p" in today's plan logs nothing on the Dynadoro project. You end up keeping the same work in two places, which is the double entry Dynadoro was built to remove ("I kept writing my day in a notes file … then retyping it into a timer").
 
 ## Stepping back: what each page is actually for
 
@@ -41,7 +41,7 @@ So the two kinds of page are right. They're two real jobs, not an accident. What
 - `m`, `h` and `p` mean the same thing everywhere.
 - **`p` is a real pomodoro everywhere.** In a plan, `Proposal - 2p` runs as focus, short break, focus (long breaks every N, as set). It takes 55 minutes on the schedule, shows dots, and asks "done?" at the end like a project step does. Minutes stay plain blocks: `Email - 20m` runs 20 minutes straight, in a project too (a project can hold small timed chores without pretending they're pomodoros).
 - **A bare number takes the page's default unit**: minutes in a plan, pomodoros in a project, as now, so nothing written so far changes meaning. **The line shows that unit**, as quiet ghost text right after the number (`Research - 3` reads `Research - 3 pomo`; `Email - 20` reads `Email - 20 min`). The meaning is on the line, at every width, in every editor. The "numbers are minutes / pomodoros" label under the title goes away.
-- **Lines moving between pages keep their meaning.** Paste, drag, link or move a line into a page whose default differs and Tempo writes the unit in (`- 2` becomes `- 2p`). The text stays the source of truth, and Markdown files read the same in any app.
+- **Lines moving between pages keep their meaning.** Paste, drag, link or move a line into a page whose default differs and Dynadoro writes the unit in (`- 2` becomes `- 2p`). The text stays the source of truth, and Markdown files read the same in any app.
 - Break words (`lunch`, `walk`, `coffee` …) mean a rest block on any page, in minutes. (Built, session 14.)
 
 ### 2. "Done" means checked, on both
@@ -49,7 +49,7 @@ A timer running out never means done. The wins work (session 11) already moved p
 
 ### 3. Today draws from the projects
 This is the interaction that makes the two pages one system. It uses links, which already exist.
-- **In a plan, a line can be a project step:** `[[Tempo › Welcome copy]] - 2p`. It's scheduled like any line (start time, place in the run). The pomodoros it runs **land as dots on the project step**, and checking it off here checks it off there.
+- **In a plan, a line can be a project step:** `[[Dynadoro › Welcome copy]] - 2p`. It's scheduled like any line (start time, place in the run). The pomodoros it runs **land as dots on the project step**, and checking it off here checks it off there.
 - **From a project, "Plan for today"** on a step (a key, plus the step's row action) adds that linked line to the end of today's plan, carrying its pomodoros left as the size. Today's plan is the plan you last ran, or one named Today if none.
 - **The project shows what's planned:** a step that's on today's plan shows `today 2:00` in its column. So the backlog answers "is this handled?" at a glance, which is the "everything's in a trusted system" relief that GTD is built on.
 - **The project's questions grow a when:** `? days` already estimates from your pace. `? next` can say "Welcome copy, planned for 2:00".
@@ -93,7 +93,7 @@ Five rows, all following from "when" vs "what". Everything else (units, done, li
 
 ## Decided (owner, Dec 2026)
 1. **`p` in a plan runs real pomodoros**, breaks between them included (`2p` takes 55 min). Yes. Also: make clear wherever a time includes breaks (see "Say when time includes breaks").
-2. **Faint unit** after a bare number. Tempo writes the unit only when a line moves to a page with a different default.
+2. **Faint unit** after a bare number. Dynadoro writes the unit only when a line moves to a page with a different default.
 3. **Plan for…** goes to a list of plans the user chooses: Today, Tomorrow and Someday to start, customisable (see "Where Plan for… puts things").
 4. **Order:** (1) one language, faint units and the breaks wording, (2) done means checked, (3) the bridge and Plan for…, (4) shared questions.
 

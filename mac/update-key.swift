@@ -1,12 +1,12 @@
-// The key that signs Tempo releases. Installed copies of Tempo only install an update whose Tempo.zip
-// carries a valid signature from this key (Tempo.zip.sig, made by release.sh), so a release published by
+// The key that signs Dynadoro releases. Installed copies only install an update whose zip (Dynadoro.zip, or Tempo.zip for
+// copies from before the 2.7 rename) carries a valid signature from this key (the .sig beside it, made by release.sh), so a release published by
 // anyone else (a stolen GitHub login or token, say) is refused.
 //
 //   swift mac/update-key.swift generate        makes the key (once, ever) and prints its public half
 //   swift mac/update-key.swift public          prints the public half (it goes in main.swift, updatePublicKey)
 //   swift mac/update-key.swift sign FILE       prints FILE's signature, base64
 //
-// The private key lives outside the repo, at ~/.config/tempo/update-signing.key (or $TEMPO_UPDATE_KEY_FILE).
+// The private key lives outside the repo, at ~/.config/tempo/update-signing.key (the pre-2.7 name, kept) (or $TEMPO_UPDATE_KEY_FILE).
 // Keep a copy in a password manager: without it, no installed copy will accept another update.
 import CryptoKit
 import Foundation
@@ -29,7 +29,7 @@ func load() -> Curve25519.Signing.PrivateKey {
 let args = CommandLine.arguments.dropFirst()
 switch args.first {
 case "generate":
-    if fm.fileExists(atPath: path) { fail("✗ \(path) already exists. Tempo has one key for good; don't replace it.") }
+    if fm.fileExists(atPath: path) { fail("✗ \(path) already exists. Dynadoro has one key for good; don't replace it.") }
     let k = Curve25519.Signing.PrivateKey()
     try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
                             attributes: [.posixPermissions: 0o700])

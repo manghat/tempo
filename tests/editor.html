@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Tempo: editor keys</title>
+  <title>Dynadoro: editor keys</title>
   <style>
     body { font: 13px/1.5 -apple-system, system-ui, sans-serif; background: #0e0d0c; color: #f4eee6; margin: 24px; }
     h1 { font-size: 18px; margin: 0 0 4px; }
@@ -17,7 +17,7 @@
 </head>
 <body>
   <h1>Editor keys</h1>
-  <p>Drives the real editor (web/?test, in a hidden frame) with the keys from docs/OUTLINE.md "Interactions" and checks the page text and the caret. Keys go through the editor's own handlers (keydown, then beforeinput as the browser would send it), so this checks Tempo's behaviour, not the browser's caret movement; ↑/↓ by visual row are the browser's and are checked by hand. Serve the repo root (<code>python3 -m http.server 4301 -d .</code>) and open <code>/tests/editor.html</code>; results are left in <code>window.__results</code>.</p>
+  <p>Drives the real editor (web/?test, in a hidden frame) with the keys from docs/OUTLINE.md "Interactions" and checks the page text and the caret. Keys go through the editor's own handlers (keydown, then beforeinput as the browser would send it), so this checks Dynadoro's behaviour, not the browser's caret movement; ↑/↓ by visual row are the browser's and are checked by hand. Serve the repo root (<code>python3 -m http.server 4301 -d .</code>) and open <code>/tests/editor.html</code>; results are left in <code>window.__results</code>.</p>
   <p id="sum">Running…</p>
   <table id="out"></table>
   <iframe id="app" src="../web/?test"></iframe>

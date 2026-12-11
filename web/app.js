@@ -1,4 +1,4 @@
-/* Tempo — type your plan, then follow it. */
+/* Dynadoro — type your plan, then follow it. */
 (() => {
   'use strict';
   const T_SCRIPT = performance.now(); // launch timing, sent with 'ready' (TEMPO_TRACE=1 prints it)
@@ -66,7 +66,7 @@ Marketing and planning - 3
     earlyFinish: 'won',
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
-  // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
+  // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Dynadoro doesn't know.
   const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
   function fresh() {
@@ -1158,7 +1158,7 @@ Marketing and planning - 3
   // then the text written as a list. Reading strips exactly what writing added, so the round trip is exact.
   const MD_FORMAT = 1;
   const MD_KEEP = /^(?:\d+[.)]|•)\s/; // already a list item: written as is
-  // One line of a Tempo file back to page text.
+  // One line of a Dynadoro file back to page text.
   function mdReadLine(line) {
     const ws = line.match(/^[ \t]*/)[0], c = line.slice(ws.length);
     if (/^[-*] \[[xX]\] /.test(c)) return ws + '✓ ' + c.slice(6);
@@ -1182,7 +1182,7 @@ Marketing and planning - 3
   const textToBody = (text) => text.split('\n').map(mdWriteLine).join('\n') + '\n';
   const bodyToText = (body) => body.replace(/\n$/, '').split('\n').map(mdReadLine).join('\n');
 
-  // Markdown that Tempo didn't write: headings become parents, list markers go, checkboxes become ✓.
+  // Markdown that Dynadoro didn't write: headings become parents, list markers go, checkboxes become ✓.
   function foreignToText(body) {
     const out = [], heads = [];
     let fence = null;
@@ -1227,7 +1227,7 @@ Marketing and planning - 3
   }
   const yKey = (k) => { k = k.trim(); return /^["']/.test(k) ? yScalar(k) : k; };
   const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"][^:]*?)\s*:(?:\s+(.*))?\s*$/;
-  // Returns { fields, extra }: the keys Tempo knows, and every other line kept verbatim.
+  // Returns { fields, extra }: the keys Dynadoro knows, and every other line kept verbatim.
   function readFront(lines) {
     const KNOWN = ['tempo', 'id', 'kind', 'name', 'created', 'zoom', 'progress', 'folded', 'took'];
     const fields = {}, extra = [], blocks = [];
@@ -1288,7 +1288,7 @@ Marketing and planning - 3
     return fm.join('\n') + '\n' + textToBody(doc.text || '');
   }
 
-  // A file's text as page fields. `tempo` says whether Tempo wrote it (then the body is read exactly).
+  // A file's text as page fields. `tempo` says whether Dynadoro wrote it (then the body is read exactly).
   function fromMarkdown(md, file) {
     md = String(md || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     const lines = md.split('\n');
@@ -1422,7 +1422,7 @@ Marketing and planning - 3
     markWritten(PRIMARY ? S.docs.filter((d) => clean.has(d.id)) : S.docs);
   }
 
-  // Files changed or removed outside Tempo, while it runs.
+  // Files changed or removed outside Dynadoro, while it runs.
   // `diskNames` lists every file in the folder (sent with each change), to tell a rename in Finder (old file gone)
   // from a copy (both there).
   let diskNames = null;
@@ -2370,10 +2370,10 @@ Marketing and planning - 3
   function renderUpdate() {
     if (!UPD) return;
     const { status, current, latest, error } = UPD, ready = status === 'available' || status === 'downloading';
-    const title = ready ? `Tempo ${latest} is ready` : `Tempo ${current}`;
+    const title = ready ? `Dynadoro ${latest} is ready` : `Dynadoro ${current}`;
     const sub = error || {
-      checking: 'Checking…', current: 'You have the latest version.', downloading: 'Downloading. Tempo restarts by itself.',
-      available: `You have ${current}. Tempo restarts to update; your pages and timer carry over.`,
+      checking: 'Checking…', current: 'You have the latest version.', downloading: 'Downloading. Dynadoro restarts by itself.',
+      available: `You have ${current}. Dynadoro restarts to update; your pages and timer carry over.`,
     }[status] || '';
     setHTML('#updTitle', esc(title));
     setHTML('#updSub', esc(sub) + (ready ? ` <button type="button" class="g-link" id="updNotes">What’s new</button>` : ''));
@@ -2579,7 +2579,7 @@ Marketing and planning - 3
   }
 
   // ───────────────────────── Ledger (the one editor, used everywhere) ─────────────────────────
-  // Numi-style: you write on the left, Tempo answers on the same line on the right.
+  // Numi-style: you write on the left, Dynadoro answers on the same line on the right.
   // Any line without a time is a note; lines starting with ? are questions; indentation nests (docs/OUTLINE.md).
   // The editor shows a *view* of the page (zoomed branch, folded children hidden); edits are mapped back onto the full text.
   // Used by the main window, the timer's edit drawer and the menu bar panel ({ compact: true }).
@@ -3987,7 +3987,7 @@ Marketing and planning - 3
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
   const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true }) : null;
-  // ⌘↵ follows the caret only when you put it there (a click, typing, an arrow). Where Tempo put it (the window
+  // ⌘↵ follows the caret only when you put it there (a click, typing, an arrow). Where Dynadoro put it (the window
   // opening at the end of the page, ⌘T on the running line) doesn't count: then ⌘↵ starts or carries on as before.
   [homeEd, popEd].forEach((ed) => {
     if (!ed) return;
@@ -4443,7 +4443,7 @@ Marketing and planning - 3
       <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
       ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}
       ${tagsHTML()}
-      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Tempo ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`);
+      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`);
   }
 
   // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of page
@@ -4885,7 +4885,7 @@ Marketing and planning - 3
   // ───────────────────────── Window title ─────────────────────────
   function renderTitle() {
     const r = S.run;
-    const t = isActive(r) ? `${r.phase === 'paused' ? '❙❙ ' : ''}${fmtClock(remainingMs())} · ${segInfo().title}` : 'Tempo';
+    const t = isActive(r) ? `${r.phase === 'paused' ? '❙❙ ' : ''}${fmtClock(remainingMs())} · ${segInfo().title}` : 'Dynadoro';
     if (document.title !== t) document.title = t;
   }
 

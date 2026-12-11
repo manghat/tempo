@@ -1,4 +1,4 @@
-# Tempo — product direction
+# Dynadoro — product direction
 
 ## What it's for
 Two jobs, one surface:
@@ -69,7 +69,7 @@ The owner: "If I am focused on a particular line, and I start the timer, I expec
 | a done step | the next step below | the next open step after it |
 | the run's own line | carries on: resume if paused, start a block that's waiting, spend won time | same |
 | nothing below it / off the page | from the top (or the zoomed branch), as before | the next open step, as before |
-- **Only a caret you put there counts** (a click, typing, an arrow key, Back restoring yours). Where Tempo puts it (the window opening at the end of the page, ⌘T, switching pages) doesn't, or opening the app and pressing ⌘↵ would start the last line.
+- **Only a caret you put there counts** (a click, typing, an arrow key, Back restoring yours). Where Dynadoro puts it (the window opening at the end of the page, ⌘T, switching pages) doesn't, or opening the app and pressing ⌘↵ would start the last line.
 - With a block running, ⌘↵ on another step asks first ("Press ⌘↵ again to start X instead"); a line's ▶ asks in place (*Switch?*). A run waiting between blocks or at a held block isn't busy, so starting elsewhere just goes.
 - The ⌘↵ hint on a line's Start shows only when the caret isn't on another line, so the hint never says something ⌘↵ won't do.
 - **Starting from a later line leaves the lines above alone** (owner, Dec 2026: "start from that line and nothing happens to the ones at the top"). The first build counted them as behind you (✓, dimmed). Now they keep their length and a ▶, with no time and no tick: they weren't skipped, just not part of this run. The run's totals, `? finish` and the sidebar count only what's in it; pomodoros count from the line you started on.
@@ -143,7 +143,7 @@ The owner found the earlier "budget, never an override" rule produced numbers th
 - ⌥⇧↑/↓ now leaves a branch at its first/last child: into the neighbouring branch if that one has children, otherwise out next to the parent. It never turns a plain step into a branch and never leaves a zoomed branch.
 
 ## Launch page (built, Nov 2026)
-`site/` is a single static page to introduce Tempo: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
+`site/` is a single static page to introduce Dynadoro: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
 
 ## Try it in the browser (built, Dec 2026)
 The owner asked for "a web version of the app … where data is stored in local storage so that the user can actually experience the app before downloading." The site serves the whole app at `/app/` (the same `web/` code, copied in at deploy), with the sample plan and project on first visit. The hero leads with *Try it in your browser* next to *Get it for Mac*; the app's header says pages stay in this browser and links back to the Mac app. Moving to the Mac app is Export all, then Import. No account, no sync, no tracking.
@@ -153,11 +153,11 @@ Installed copies check GitHub releases once a day and offer a one-click update t
 
 ## Pages as Markdown files (built, Dec 2026)
 The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:
-- Each page is a `.md` file in iCloud Drive's `Tempo` folder, so pages sync to the owner's other Macs (owner's call, Dec 2026); `~/Documents/Tempo/` when iCloud Drive is off. Pages from 2.2 move there on first launch. Settings → Pages shows the folder, opens it in Finder, and can move it. The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.
+- Each page is a `.md` file in iCloud Drive's `Dynadoro` folder, so pages sync to the owner's other Macs (owner's call, Dec 2026); `~/Documents/Dynadoro/` when iCloud Drive is off. Pages from 2.2 move there on first launch, and a folder still called `Tempo` (the app's name until 2.7) is renamed to `Dynadoro`. Settings → Pages shows the folder, opens it in Finder, and can move it. The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.
 - The file name is the page name; renaming either renames the other. What isn't text (id, kind, logged pomodoros, folds, zoom, created) goes in YAML front matter.
-- The body is written as a Markdown list (tasks as `- [ ]`/`- [x]` checkboxes) so it reads well in any Markdown app, and it round-trips exactly. `#` comments stay comments in files Tempo wrote; in other Markdown files headings become parents.
+- The body is written as a Markdown list (tasks as `- [ ]`/`- [x]` checkboxes) so it reads well in any Markdown app, and it round-trips exactly. `#` comments stay comments in files Dynadoro wrote; in other Markdown files headings become parents.
 - Edits made elsewhere show up live. If someone edits a page in another app while you're typing in it, your version stays and theirs becomes a separate page, "Name (edited elsewhere)": nothing is overwritten.
-- Deleting a page moves its file to the Trash. Before Tempo first rewrites a Markdown file it didn't write, it keeps the original in `~/Library/Application Support/Tempo/originals/`.
+- Deleting a page moves its file to the Trash. Before Dynadoro first rewrites a Markdown file it didn't write, it keeps the original in `~/Library/Application Support/Tempo/originals/`.
 - File menu: Import Markdown… (⌘O, or drop files on the window), Export Page as Markdown… (⇧⌘E), Export All Pages…, Show Pages in Finder.
 
 ## Editor feel (built, Dec 2026)
@@ -169,14 +169,14 @@ The owner asked: "We should be able to export and import as markdown files (and 
 - **Line spacing** (Compact / Regular / Airy: 0.86×, 1×, 1.18× the line height) and **letter spacing** (−0.04em to +0.10em) under Settings → Type, so the page can be tuned "until it feels like yours" (owner's words).
 
 ## Writing feels like Dynalist (Dec 2026)
-The owner: "Keyboard functionality while editing. This really feels broken … when I do cmd + left it goes to the start of the line instead of the start of the bullet", "The lines wrap and make a mess, we need to maintain indentation", and "Linked stuff still shows as `[[linked]]`". All three came from the page being a transparent textarea over a coloured copy. The page itself is now editable (one line per row, indentation as a margin), and Tempo makes every edit. Studied against Dynalist (`docs/handoff/08-editor.REPORT.md`). Decisions:
+The owner: "Keyboard functionality while editing. This really feels broken … when I do cmd + left it goes to the start of the line instead of the start of the bullet", "The lines wrap and make a mess, we need to maintain indentation", and "Linked stuff still shows as `[[linked]]`". All three came from the page being a transparent textarea over a coloured copy. The page itself is now editable (one line per row, indentation as a margin), and Dynadoro makes every edit. Studied against Dynalist (`docs/handoff/08-editor.REPORT.md`). Decisions:
 - **Wrapped lines hang under their own text** at every depth, in every font and editor (the menu bar panel included).
 - **⌘← / Home go to where the words start**: after the indentation and after a `✓ ` (again: before the `✓`). ⌘→ / End go to the end. On a wrapped line's later rows they go to that row's start and end, as everywhere on the Mac (Dynalist does the same). The caret can't sit inside indentation.
 - **Backspace at the start of a line joins it to the line above straight away**, at any depth, as in Dynalist (owner's call, Dec 2026; the first build stepped it out a level first). ⇧Tab outdents. A second ⌘← on a wrapped line's later row goes to where the line's words start; a second ⌘→ to its end. On an empty line it removes it and lands at the end of the line above. Delete at the end joins the next line.
 - **Enter at the very start** opens a line above and keeps the caret on your text (Dynalist moves the caret to the new empty line).
-- **Undo is Tempo's own**: a run of typing is one step, each structural edit (Tab, Enter, a move, a check) is its own step, so Tab then ⇧Tab undoes one at a time in Safari too. ⌘⇧Z redoes. An edit arriving from another app or the other view starts the history afresh, so ⌘Z never undoes someone else's change.
+- **Undo is Dynadoro's own**: a run of typing is one step, each structural edit (Tab, Enter, a move, a check) is its own step, so Tab then ⇧Tab undoes one at a time in Safari too. ⌘⇧Z redoes. An edit arriving from another app or the other view starts the history afresh, so ⌘Z never undoes someone else's change.
 - **Links show as their label** and open with a click (see "Tags and links").
-- Kept from before: ⌥⇧↑/↓ moves lines (Dynalist uses ⌘↑/↓, which on the Mac is the start and end of the page, so Tempo keeps them), ⌘↵ starts, ⌘⇧↵ checks, ⌘. zooms, ⌘⇧. / Esc go back up (⌘[ is Back, see "Back and forward").
+- Kept from before: ⌥⇧↑/↓ moves lines (Dynalist uses ⌘↑/↓, which on the Mac is the start and end of the page, so Dynadoro keeps them), ⌘↵ starts, ⌘⇧↵ checks, ⌘. zooms, ⌘⇧. / Esc go back up (⌘[ is Back, see "Back and forward").
 
 ## Tags and links (built, Dec 2026)
 The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready to browse) and "wiki links … exactly like Dynalist, so notes become a web you can walk through". This reverses the earlier "Not doing: links, tags" line in `docs/OUTLINE.md`. Decisions (owner's picks where noted):
@@ -195,7 +195,7 @@ Not done yet: renaming a page doesn't rewrite links to it (they turn dashed); ta
 The owner: "we should have a predefined list to start off with so that the user knows these are available." Five tags. They show what tags are *for* when you're planning focused work, without becoming a taxonomy. Each one answers a question you ask when choosing the next block:
 - **`#essential`**: must happen, even if the day goes sideways. The owner already uses it, and it's the first step toward "priority assignment". It answers *what can't slip?*
 - **`#quick`**: under a pomodoro, good for low-energy moments. It answers *I have 15 minutes and no energy, what fits?* It turns a slump into a small win instead of scrolling.
-- **`#deep`**: needs a long, unbroken block. It answers *what deserves my best hours?* That's the counterpart of `#quick`, and the reason Tempo exists.
+- **`#deep`**: needs a long, unbroken block. It answers *what deserves my best hours?* That's the counterpart of `#quick`, and the reason Dynadoro exists.
 - **`#waiting`**: stuck on someone else. Naming it gets it out of your head (the Zeigarnik itch) without deleting it, and the tag view becomes a list of people to nudge.
 - **`#someday`**: not now, not forgotten. It's permission to park an idea, which keeps today's list honest.
 
@@ -223,7 +223,7 @@ The owner: "We should also add a search for the app … think about the differen
 
 ## Hide done (built, Dec 2026)
 The owner: "One feature we should adopt from Dynalist is the show/hide completed feature."
-- **⇧⌘H**, the **View menu** (the sliders at the top right of the window), View → Hide Done in the Mac menu bar (ticked while on), or Settings → Page → *Hide done lines*. Off by default. One switch for every page and both windows (saved in settings as `hideDone`), like Dynalist's, because "I only want to see what's left" is a mood, not a property of one page. ⌘H was taken by Hide Tempo.
+- **⇧⌘H**, the **View menu** (the sliders at the top right of the window), View → Hide Done in the Mac menu bar (ticked while on), or Settings → Page → *Hide done lines*. Off by default. One switch for every page and both windows (saved in settings as `hideDone`), like Dynalist's, because "I only want to see what's left" is a mood, not a property of one page. ⌘H was taken by Hide Dynadoro.
 - **What leaves:** what the page shows as done: a checked line (and everything under it), and a branch with nothing left open. A project parent with spare pomodoros isn't done, so it stays, and its bullet shows that its lines are hidden. A step at its estimate but unchecked (`done?`) stays too.
 - **It never feels like losing work.** Under the page, *5 done, hidden · Show* says how many and gets them back. A page where everything is done shows everything rather than an empty page. A line you check off stays for a moment (its ✓, and a win's flash and sparks, are seen), then goes; if you're mid-word on it, it waits until you pause. A done line you jump to (a tag, a link, a backlink) stays shown.
 - Hidden lines behave like folded ones: they ride with the visible line above, so typing, Enter and deleting around them never lose them (a new line typed after a line goes after its hidden done lines). Enter on a parent whose steps are all hidden makes a new step. Search ignores it, as it ignores folds (done lines are worth finding). Totals, the dock and `?` answers don't change: it's only what you see.

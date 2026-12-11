@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# Times Tempo's launch: the click (or process start) → each milestone → window visible, as medians over several runs.
+# Times Dynadoro's launch: the click (or process start) → each milestone → window visible, as medians over several runs.
 #   mac/bench-launch.sh [app] [runs] [pages]
-#   app    the .app to time (default dist/Tempo.app)
+#   app    the .app to time (default dist/Dynadoro.app)
 #   runs   timed launches after one warm-up (default 8)
 #   pages  "real" copies your pages and state into the scratch home (default), or a number to
 #          generate that many sample pages instead
-# Each run uses its own scratch home (CFFIXED_USER_HOME), so your real Tempo, its data and its
+# Each run uses its own scratch home (CFFIXED_USER_HOME), so your real Dynadoro, its data and its
 # window position are never touched. The window does appear briefly each run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="${1:-dist/Tempo.app}"; RUNS="${2:-8}"; PAGES="${3:-real}"
-BIN="$APP/Contents/MacOS/Tempo"
+APP="${1:-dist/Dynadoro.app}"; RUNS="${2:-8}"; PAGES="${3:-real}"
+BIN="$APP/Contents/MacOS/Dynadoro"
 [ -x "$BIN" ] || { echo "No app at $APP (run ./build.sh)"; exit 1; }
-HOME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tempo-bench.XXXXXX")"
-SUP="$HOME_DIR/Library/Application Support/Tempo"; DOCS="$HOME_DIR/Documents/Tempo"
+HOME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dynadoro-bench.XXXXXX")"
+SUP="$HOME_DIR/Library/Application Support/Tempo"; DOCS="$HOME_DIR/Documents/Dynadoro"   # the data folder kept its pre-2.7 name
 mkdir -p "$SUP" "$DOCS"
 
 if [ "$PAGES" = "real" ]; then
   REAL_SUP="$HOME/Library/Application Support/Tempo"
-  REAL_PAGES="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Tempo"; [ -d "$REAL_PAGES" ] || REAL_PAGES="$HOME/Documents/Tempo"
-  # The copy reads pages from the scratch Documents/Tempo, whatever folder the real state names.
+  REAL_PAGES="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Dynadoro"; [ -d "$REAL_PAGES" ] || REAL_PAGES="$HOME/Documents/Dynadoro"
+  # The copy reads pages from the scratch Documents/Dynadoro, whatever folder the real state names.
   python3 -I - "$REAL_SUP/state.json" "$SUP/state.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1])); s.pop("folder", None)
@@ -34,8 +34,8 @@ else
 fi
 
 APP_ABS="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
-# Only the copies this script started: they're the ones running with its scratch home (never your own Tempo).
-ours() { for p in $(pgrep -f "MacOS/Tempo"); do ps eww -o command= -p "$p" 2>/dev/null | grep -qF "CFFIXED_USER_HOME=$HOME_DIR" && echo "$p"; done; true; }
+# Only the copies this script started: they're the ones running with its scratch home (never your own Dynadoro).
+ours() { for p in $(pgrep -f "MacOS/Dynadoro"); do ps eww -o command= -p "$p" 2>/dev/null | grep -qF "CFFIXED_USER_HOME=$HOME_DIR" && echo "$p"; done; true; }
 stop_ours() {
   local p; for p in $(ours); do kill "$p" 2>/dev/null || true; done
   for _ in $(seq 1 40); do [ -z "$(ours)" ] && break; sleep 0.05; done

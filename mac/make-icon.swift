@@ -1,4 +1,4 @@
-// Renders Tempo's app icon (1024px PNG): a warm squircle with a glowing, depleting ring.
+// Renders Dynadoro's app icon (1024px PNG): a warm squircle with a glowing, depleting ring.
 import Cocoa
 let size: CGFloat = 1024
 let out = CommandLine.arguments[1]
