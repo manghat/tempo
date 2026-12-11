@@ -4689,7 +4689,7 @@ Marketing and planning - 3
     if (navSame(now, cur)) { if (now.k === 'find') cur.q = now.q; return navButtons(); }
     if (nav.busy) { nav.list[nav.at] = { ...cur, ...now }; return navButtons(); } // a place that couldn't be restored as it was (a zoomed line gone)
     cur.focused = document.activeElement === homeEd.ta || Date.now() - nav.blurAt < 600; // a click elsewhere blurs the page first
-    if (navOverlay(cur) && nav.at > 0 && navSame(now, nav.list[nav.at - 1])) nav.at--;
+    if (navOverlay(cur) && nav.at > 0 && navSame(now, nav.list[nav.at - 1])) { nav.at--; navLand(nav.list[nav.at]); }
     else {
       nav.list = nav.list.slice(0, nav.at + 1); nav.list.push(now);
       if (nav.list.length > NAV_MAX) nav.list.splice(0, nav.list.length - NAV_MAX);
@@ -4762,13 +4762,16 @@ Marketing and planning - 3
       }
       const z = p.zoom && parseLines(d.text, d.kind).some((l) => l.type !== 'blank' && l.key === p.zoom) ? p.zoom : null;
       if ((d.zoom || null) !== z) setZoom(d, z);
-      if (p.focused && p.sel) homeEd.focusSel(p.sel);
-      else if (p.focused) homeEd.focusEnd();
-      else if (document.activeElement === homeEd.ta) homeEd.ta.blur();
     }
     navCheck(); // record what was actually restored (busy: no new step)
     nav.busy = false;
-    // The page has re-rendered by the next frame; the scroll goes back to where you left it (the caret was in view then).
+    if (p.k === 'page') navLand(p, y);
+  }
+  // Back on a page: the caret where it was if the page had focus (no caret remembered: no focus, rather than a guess),
+  // and, once it has re-rendered, the scroll where you left it (the caret was in view then).
+  function navLand(p, y = p.y || 0) {
+    if (p.focused && p.sel) homeEd.focusSel(p.sel);
+    else if (document.activeElement === homeEd.ta) homeEd.ta.blur();
     requestAnimationFrame(() => { if (navSame(nav.list[nav.at], p)) scrollTo(0, y); });
   }
   // Keep each place's scroll and caret as you go, so leaving it needs nothing (the page has already changed by then).
