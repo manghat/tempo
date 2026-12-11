@@ -2759,6 +2759,7 @@ Marketing and planning - 3
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
       layoutAnswers(d, L);
       renderCrumbs(d, L);
+      placeGrip();
       scheduleCaret();
     }
     // Rewrites only the lines that changed ([class, html, indent] each), so a keystroke lays out one line, not the page.
@@ -2806,7 +2807,7 @@ Marketing and planning - 3
         // So does a parent whose children are all done and hidden.
         const hid = (v.only || v.hidden) && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
         const shut = !!(l.kids && (v.only ? hid : folded[l.key] || hid)), name = esc(l.title || '');
-        g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘." aria-label="Zoom into ${name}"><i></i></button>`;
+        g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘.  ·  Drag to move" aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
         if (!v.only) g += `<button class="lg-fold ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="${shut ? 'Unfold' : 'Fold'}" aria-label="${shut ? 'Unfold' : 'Fold'} ${name}" aria-expanded="${!shut}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></button>`;
         if (!shut) {
@@ -3207,7 +3208,7 @@ Marketing and planning - 3
       for (let k = 0; k < ls.length; k++) { const t = o.top + ls[k].offsetTop; if (y >= t && y < t + ls[k].offsetHeight) return k; }
       return -1;
     };
-    const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); } };
+    const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); placeGrip(); } };
     host.addEventListener('mousemove', (e) => setHov(lineAtY(e.clientY)));
     host.addEventListener('mouseleave', () => setHov(-1));
     crumbs.addEventListener('click', (e) => {
@@ -3374,6 +3375,148 @@ Marketing and planning - 3
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!roRaf) roRaf = requestAnimationFrame(() => { roRaf = 0; paint(); }); }); ro.observe(host); ro.observe(ce); }
     // Below the last line is still the page: a click there puts the caret at the end.
     textEl.addEventListener('mousedown', (e) => { if (e.target === textEl && e.button === 0) { e.preventDefault(); ed.focusEnd(); } });
+
+    // ─── Drag to move (docs/PRODUCT.md "Drag to move"). A line's bullet, or the grip that shows beside a line without
+    // one while the pointer is on it, picks the line up with everything under it. The rest of the page stays put; a line
+    // shows where it will land, its left edge at the depth it will take (move left or right to change it). Esc cancels,
+    // letting go where it was changes nothing, and the drop is one structural edit (dropBlock), so ⌘Z puts it back.
+    // Not while searching: the page shows only matches there, so where a line lands among the hidden ones can't be seen. ───
+    const grip = document.createElement('button');
+    grip.className = 'lg-grip'; grip.type = 'button'; grip.tabIndex = -1; grip.title = 'Drag to move'; grip.setAttribute('aria-hidden', 'true');
+    grip.innerHTML = '<svg viewBox="0 0 8 14" width="8" height="14" fill="currentColor"><circle cx="2" cy="2.5" r="1.15"/><circle cx="6" cy="2.5" r="1.15"/><circle cx="2" cy="7" r="1.15"/><circle cx="6" cy="7" r="1.15"/><circle cx="2" cy="11.5" r="1.15"/><circle cx="6" cy="11.5" r="1.15"/></svg>';
+    // The gutter strip keeps the hover alive while the pointer travels up and down beside the text toward a grip.
+    const gripZone = document.createElement('div'); gripZone.className = 'lg-gripzone'; gripZone.setAttribute('aria-hidden', 'true');
+    const dropEl = document.createElement('div'); dropEl.className = 'lg-drop'; dropEl.setAttribute('aria-hidden', 'true');
+    textEl.append(gripZone, grip, dropEl);
+    let drag = null;
+    const canDrag = () => !!ed.view && !ed.view.empty && !ed.view.only && !composing;
+    const colW = () => parseFloat(getComputedStyle(ce).fontSize) * 0.8;
+    function placeGrip() {
+      const v = ed.view, k = hoverLine, el = k >= 0 && ce.children[k], d = doc();
+      const l = el && d && canDrag() ? parseLines(d.text, d.kind)[v.vis[k]] : null;
+      // A line with a bullet is picked up by its bullet; the grip is for the lines that have none.
+      const show = !drag && l && l.type !== 'blank' && !gut.querySelector(`.lg-bul[data-k="${k}"]`);
+      grip.classList.toggle('on', !!show);
+      if (show) { grip.dataset.k = k; grip.style.top = `${el.offsetTop}px`; grip.style.left = `${Math.round((shown[k] ? shown[k][2] : 0) * colW())}px`; }
+    }
+    const scrollerOf = (el) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p).overflowY; if ((s === 'auto' || s === 'scroll') && p.scrollHeight > p.clientHeight) return p; }
+      return document.scrollingElement || document.documentElement;
+    };
+    function pickUp(e) {
+      const h = e.target.closest('.lg-bul, .lg-grip');
+      if (!h || e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || drag || !canDrag()) return;
+      const k = +h.dataset.k, d = doc(); if (!d || !(k >= 0) || ed.view.vis[k] == null) return;
+      drag = { k, f: ed.view.vis[k], x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, text: d.text, docId: d.id, target: null };
+      addEventListener('pointermove', dragMove); addEventListener('pointerup', dragUp); addEventListener('pointercancel', dragCancel);
+      addEventListener('keydown', dragKey, true); addEventListener('blur', dragCancel);
+    }
+    function dragMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (!drag.on) { if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 5) return; if (!lift()) return dragCancel(); }
+      e.preventDefault();
+      dragTrack();
+    }
+    // Lift the line and what's under it: a copy follows the pointer, the lines themselves fade where they are.
+    function lift() {
+      const d = doc(), v = ed.view; if (!d || d.text !== drag.text || v.vis[drag.k] !== drag.f) return false;
+      const l = parseLines(d.text, d.kind)[drag.f]; let k1 = drag.k;
+      while (k1 + 1 < v.vis.length && v.vis[k1 + 1] <= l.end) k1++;
+      const tr = textEl.getBoundingClientRect(), first = ce.children[drag.k];
+      Object.assign(drag, { on: true, k1, scroller: scrollerOf(host), dx: drag.x0 - tr.left, hang: Math.round(first.offsetHeight * 0.3), lead: (shown[drag.k] ? shown[drag.k][2] : 0) * colW() });
+      const ghost = document.createElement('div'); ghost.className = 'lg-ghost'; ghost.setAttribute('aria-hidden', 'true');
+      const most = 8;
+      for (let k = drag.k; k <= Math.min(k1, drag.k + most - 1); k++) ghost.append(ce.children[k].cloneNode(true));
+      if (k1 - drag.k + 1 > most) { const more = document.createElement('div'); more.className = 'lg-ghost-more'; more.textContent = `and ${k1 - drag.k + 1 - most} more lines`; ghost.append(more); }
+      ghost.style.top = `${first.offsetTop}px`;
+      textEl.append(ghost); drag.ghost = ghost;
+      host.classList.add('dragging'); document.body.classList.add('lg-dragging');
+      grip.classList.remove('on'); closeAc(); chip.classList.remove('on');
+      requestAnimationFrame(() => ghost.classList.add('up'));
+      drag.raf = requestAnimationFrame(autoScroll);
+      return true;
+    }
+    // Near the top or bottom of what's visible, the page scrolls, faster the closer you are to the edge.
+    function autoScroll() {
+      if (!drag || !drag.on) return;
+      const sc = drag.scroller, doc0 = sc === document.scrollingElement || sc === document.documentElement;
+      const r = doc0 ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect(), edge = Math.min(56, (r.bottom - r.top) / 4);
+      const over = drag.y < r.top + edge ? drag.y - (r.top + edge) : drag.y > r.bottom - edge ? drag.y - (r.bottom - edge) : 0;
+      if (over) {
+        const before = sc.scrollTop;
+        sc.scrollTop += Math.max(-1, Math.min(1, over / edge)) * 16;
+        if (sc.scrollTop !== before) dragTrack();
+      }
+      drag.raf = requestAnimationFrame(autoScroll);
+    }
+    // Where the block would land: the gap nearest the pointer (between lines that aren't being moved), and the depth
+    // whose indentation is nearest to where the block's text now starts.
+    function dragTrack() {
+      const d = doc(), v = ed.view, rows = ce.children, n = rows.length;
+      if (!d || d.text !== drag.text || v.vis[drag.k] !== drag.f) return dragCancel();
+      const tr = textEl.getBoundingClientRect(), py = drag.y - tr.top, k0 = drag.k, k1 = drag.k1;
+      // The copy hangs just under the pointer, so the line showing where it lands stays in sight above it.
+      drag.ghost.style.transform = `translate(${Math.round(drag.x - tr.left - drag.dx)}px, ${Math.round(py + drag.hang - rows[k0].offsetTop)}px)`;
+      for (let k = k0; k <= k1; k++) rows[k].classList.add('ln-lift');
+      let gap = 0;
+      for (let j = 0; j < n; j++) { if (j >= k0 && j <= k1) continue; if (py > rows[j].offsetTop + rows[j].offsetHeight / 2) gap = j + 1; else break; }
+      if (gap > k0 && gap <= k1 + 1) gap = k0;
+      const L = parseLines(d.text, d.kind), at = gap < n ? v.vis[gap] : v.to + 1;
+      let above = v.root >= 0 ? v.root : -1;
+      for (let j = gap - 1; j >= 0; j--) if ((j < k0 || j > k1) && L[v.vis[j]].type !== 'blank') { above = v.vis[j]; break; }
+      const o = { above, min: v.root >= 0 ? L[v.root].depth + 1 : 0 }, ds = dropDepths(d.text, d.kind, drag.f, at, o);
+      if (!ds.length) { drag.target = null; dropEl.classList.remove('on'); return; }
+      const col = colW(), want = drag.x - tr.left - drag.dx + drag.lead, xOf = (x) => Math.max(0, x.ind - v.base) * col;
+      const pick = ds.reduce((b, x) => (Math.abs(xOf(x) - want) < Math.abs(xOf(b) - want) ? x : b));
+      drag.target = { at, depth: pick.depth, o };
+      const same = gap === k0 && pick.ind === L[drag.f].ind, x = Math.round(xOf(pick)), y = gap < n ? rows[gap].offsetTop : rows[n - 1].offsetTop + rows[n - 1].offsetHeight;
+      dropEl.classList.add('on'); dropEl.classList.toggle('same', same);
+      dropEl.style.transform = `translate(${x}px, ${y}px)`; dropEl.style.width = `${Math.max(24, textEl.clientWidth - x)}px`;
+    }
+    function dragUp(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.on) return dragEnd();
+      // The click that follows a drag isn't a click on the bullet (it would open the line).
+      const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
+      const t = drag.target, f = drag.f, d = doc(), ok = t && d && d.id === drag.docId && d.text === drag.text && ed.view.vis[drag.k] === f;
+      const m = ok && dropBlock(d.text, d.kind, f, t.at, t.depth, t.o);
+      if (!m) return dragEnd(true);
+      dragEnd(false);
+      // The caret stays with its text; dragging from outside the page puts it at the end of the moved line, so ⌘Z
+      // (and carrying on typing) work straight away.
+      const L = parseLines(d.text, d.kind), inBlock = (x) => x >= f && x <= L[f].end, nf = (x) => m.order.indexOf(x);
+      let sel;
+      if (focused()) {
+        readSel(); const sf = selFull();
+        sel = { f0: nf(sf.fa), c0: sf.ca + (inBlock(sf.fa) ? m.shift : 0), f1: nf(sf.fb), c1: sf.cb + (inBlock(sf.fb) ? m.shift : 0), back };
+      } else { ce.focus({ preventScroll: true }); sel = { f0: m.at, c0: Infinity }; }
+      applyFull(d, m.text, { ...sel, pairs: m.order.map((o, i) => [o, i]), unfold: (dd) => { if (m.parent && dd.folded) delete dd.folded[m.parent]; } });
+      wantScroll = false;
+      ed.flash(m.at);
+    }
+    function dragKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dragCancel(); } }
+    function dragCancel() { if (drag) dragEnd(true); }
+    // Put everything back. A drag that didn't land floats its copy back to where it came from.
+    function dragEnd(back) {
+      const g = drag && drag.ghost;
+      removeEventListener('pointermove', dragMove); removeEventListener('pointerup', dragUp); removeEventListener('pointercancel', dragCancel);
+      removeEventListener('keydown', dragKey, true); removeEventListener('blur', dragCancel);
+      if (drag && drag.raf) cancelAnimationFrame(drag.raf);
+      drag = null;
+      host.classList.remove('dragging'); document.body.classList.remove('lg-dragging'); dropEl.classList.remove('on');
+      ce.querySelectorAll('.ln-lift').forEach((el) => el.classList.remove('ln-lift'));
+      if (g) {
+        if (back && !reduceMotion()) { g.classList.add('home'); g.style.transform = ''; g.classList.remove('up'); setTimeout(() => g.remove(), 200); }
+        else g.remove();
+      }
+      placeGrip(); scheduleCaret();
+    }
+    gut.addEventListener('pointerdown', pickUp);
+    grip.addEventListener('pointerdown', pickUp);
+    grip.addEventListener('mousedown', (e) => e.preventDefault());
+
     editors.push(ed);
     return ed;
   }
