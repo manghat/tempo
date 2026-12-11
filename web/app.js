@@ -4669,12 +4669,13 @@ Marketing and planning - 3
     if (find && find.all) return { k: 'find', q: find.q };
     if (tagView) return { k: 'tag', tag: tagView };
     const d = curDoc();
-    return { k: 'page', id: d.id, zoom: d.zoom || null };
+    return { k: 'page', id: d.id, zoom: d.zoom || null, filter: tagFilter && tagFilter.docId === d.id ? tagFilter.tag : null };
   }
-  const navSame = (a, b) => !!a && !!b && a.k === b.k && a.id === b.id && (a.zoom || null) === (b.zoom || null) && a.tag === b.tag;
-  // Settings, a tag's list and the every-page list are views you step into from a page. Closing one (Done, Esc, ⌘,)
-  // lands where you came from, which is a step back, so Forward reopens it instead of Back ping-ponging into it.
-  const navOverlay = (p) => p.k !== 'page';
+  const navSame = (a, b) => !!a && !!b && a.k === b.k && a.id === b.id && (a.zoom || null) === (b.zoom || null) && a.tag === b.tag && (a.filter || null) === (b.filter || null);
+  // Settings, a tag's list, the every-page list and a page filtered to a tag are views you step into from a page.
+  // Closing one (Done, Esc, ⌘,, Show everything) lands where you came from, which is a step back, so Forward reopens
+  // it instead of Back ping-ponging into it.
+  const navOverlay = (p) => p.k !== 'page' || !!p.filter;
   function navNote() {
     if (IS_POP) return;
     if (!nav) nav = { list: [navPlace()], at: 0, busy: false, blurAt: 0 };
@@ -4721,7 +4722,8 @@ Marketing and planning - 3
     const d = docById(p.id); if (!d) return '';
     const l = p.zoom ? parseLines(d.text, d.kind).find((x) => x.type !== 'blank' && x.key === p.zoom) : null;
     const clean = (t) => plainText(t).replace(TAG_RE, '$1').trim();
-    return l ? [docName(d), ...(l.path.length ? ['…'] : []), clean(l.title)].join(' › ') : docName(d);
+    const name = l ? [docName(d), ...(l.path.length ? ['…'] : []), clean(l.title)].join(' › ') : docName(d);
+    return p.filter ? `${name}, #${p.filter} only` : name;
   }
   let navSig = '';
   function navButtons() {
@@ -4762,6 +4764,7 @@ Marketing and planning - 3
       }
       const z = p.zoom && parseLines(d.text, d.kind).some((l) => l.type !== 'blank' && l.key === p.zoom) ? p.zoom : null;
       if ((d.zoom || null) !== z) setZoom(d, z);
+      if ((tagFilter && tagFilter.docId === d.id ? tagFilter.tag : null) !== (p.filter || null)) filterPage(d, p.filter || null);
     }
     navCheck(); // record what was actually restored (busy: no new step)
     nav.busy = false;

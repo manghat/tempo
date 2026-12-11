@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var hideDoneMenuItem: NSMenuItem?
     var backMenuItem: NSMenuItem?
     var forwardMenuItem: NSMenuItem?
+    var navBack = false, navForward = false // whether the page has somewhere to go (its `nav` message)
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
@@ -141,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         trace("window built")
         buildStatusItem()
         registerHotKey()
+        installSwipe()
 
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -449,6 +451,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuSidebar() { showWindow(); send("sidebar") }
     @objc func menuHideDone() { send("hideDone") }
     @objc func menuBack() { showWindow(); send("back") }
+    // Two-finger swipe goes Back / Forward, as in Safari, when System Settings → Trackpad → "Swipe between pages" is
+    // set to scroll with two fingers (isSwipeTrackingFromScrollEventsEnabled). Only a gesture that starts clearly
+    // sideways is taken; anything else scrolls the page as usual (the page never scrolls sideways, so nothing is lost).
+    // trackSwipeEvent follows the fingers and reports whether the swipe was committed (.ended) or let go (.cancelled);
+    // a direction with nowhere to go is clamped to zero, so it can't commit.
+    func installSwipe() {
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+            guard let self, e.window === self.window, e.phase == .began, e.hasPreciseScrollingDeltas,
+                  NSEvent.isSwipeTrackingFromScrollEventsEnabled, self.navBack || self.navForward,
+                  abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) * 2 else { return e }
+            var last: CGFloat = 0, done = false
+            e.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
+                              dampenAmountThresholdMin: self.navForward ? -1 : 0, max: self.navBack ? 1 : 0) { amount, phase, _, stop in
+                if amount != 0 { last = amount }
+                if done { return }
+                if phase == .ended { done = true; if last != 0 { self.send(last > 0 ? "back" : "forward") } }
+                else if phase == .cancelled { done = true; stop.pointee = true }
+            }
+            return nil
+        }
+    }
     @objc func menuForward() { showWindow(); send("forward") }
     @objc func menuShow() { showWindow(); send("show") }
     @objc func menuPip() { setPip(!pipOn) }
@@ -577,8 +600,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case "focusMode":
             if let on = body["on"] as? Bool { focusMenuItem?.state = on ? .on : .off }
         case "nav":
-            backMenuItem?.isEnabled = body["back"] as? Bool == true
-            forwardMenuItem?.isEnabled = body["forward"] as? Bool == true
+            navBack = body["back"] as? Bool == true; navForward = body["forward"] as? Bool == true
+            backMenuItem?.isEnabled = navBack; forwardMenuItem?.isEnabled = navForward
         case "hideDone":
             if let on = body["on"] as? Bool { hideDoneMenuItem?.state = on ? .on : .off }
         case "size":

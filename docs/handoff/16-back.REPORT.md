@@ -48,7 +48,13 @@ None of the dock, `startKey`, `startLine` or `timerKey` code was touched.
 - Anything in the native app. I didn't launch it, because it would read the owner's real pages. Not exercised: the Go menu, its enabled state, whether ⇧⌘] reaches the page or the menu first (it follows the ⌘] Finish Block pattern, which works), and mouse buttons 3/4 in WKWebView (they work in Playwright's WebKit, but a real mouse in the app is unverified).
 - Non-US keyboard layouts. The keys match on `code` or on `key`, so `[` typed through ⌥ on German layouts should still work, but I haven't checked.
 
-## Questions for the owner
+## Follow-up after the owner's answers ("yes to all")
+- **⇧⌘] stays as Forward.**
+- **A tag filter is now a place.** A place on a page carries `filter`, and a filtered page acts like an overlay: clearing the filter (Esc, Show everything) is a new step, Back brings the filter back, and the tooltip reads "Launch, #deep only". Tested in both browsers (flow steps 26–30): tag list → filtered page → Back → Forward → Esc clears → Back refilters. All pass.
+- **Two-finger swipe is in, natively** (`installSwipe()` in `main.swift`), not through WebKit's own gesture. It follows the system's "Swipe between pages" setting, takes only gestures that start clearly sideways, and can't commit toward a direction with nowhere to go. **It compiles but hasn't been tried on a trackpad**, because I didn't launch the app. Please try it after the install: a slow sideways swipe, a quick flick, a diagonal vertical scroll (that should still scroll), and the panel (which has no swipe). It goes when you lift your fingers, with no slide animation yet; if it feels abrupt, a small arrow nudge could follow the fingers.
+- Existing functions changed in this round: none beyond the Back and forward section, `userContentController`'s `nav` case and `applicationDidFinishLaunching` (one call).
+
+## Questions for the owner (answered: yes to all)
 1. Is ⇧⌘] right for Forward? The alternative was ⌥⌘], but that's harder to reach.
 2. Should a tag *filter* on a page (⌘-click a tag) count as a place? I said no, because it's a way of looking at the page. If "back" ever feels like it skips a filter you wanted, that's why.
 3. Should two-finger swipe be tried later, as a native gesture recogniser that sends `back` / `forward` instead of WebKit's navigation gesture?
