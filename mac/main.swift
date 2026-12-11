@@ -811,7 +811,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             txt = String(repeating: "●", count: n) + String(repeating: "○", count: 5 - n)
             font = NSFont.systemFont(ofSize: 8.5); baseline = 1.5
         case "moon": txt = ["🌑", "🌘", "🌗", "🌖", "🌕"][Int((f * 4).rounded())]
-        case "face": txt = AppDelegate.faces[min(23, Int((1 - f) * 24))]
+        case "face": txt = face(f, rem, brk)
         case "words": txt = words(f, rem); font = NSFont.systemFont(ofSize: 13, weight: .medium)
         case "icon": glyph = { self.markImage($0, track: true) }
         default: txt = clock(rem)
@@ -823,7 +823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         statusKey = key
         var img = glyph?(f)
         if phase == "paused" { img = symbol("pause.circle") }
-        else if brk && img == nil { img = symbol("cup.and.saucer") }
+        else if brk && img == nil && barStyle != "face" { img = symbol("cup.and.saucer") } // the faces have their own break set
         var parts: [NSAttributedString] = []
         if !txt.isEmpty { parts.append(NSAttributedString(string: txt, attributes: [.font: font, .baselineOffset: baseline])) }
         if barTitle && !t.isEmpty {
@@ -836,9 +836,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         b.attributedTitle = s
     }
 
-    // The "face" style: a clock emoji whose hand goes once round the dial over the block, in half-hour steps.
-    static let faces = ["🕛", "🕧", "🕐", "🕜", "🕑", "🕝", "🕒", "🕞", "🕓", "🕟", "🕔", "🕠",
-                        "🕕", "🕡", "🕖", "🕢", "🕗", "🕣", "🕘", "🕤", "🕙", "🕥", "🕚", "🕦"]
+    // The "face" style: a smiley that lives through the block. Focus goes fresh → settled → deep in it → pushing →
+    // nearly there, and cheers in the last minute. A break goes cool → unwinding → yawning, and salutes back to work.
+    // Keep in step with FACES in web/app.js and site/demo.js.
+    func face(_ f: Double, _ rem: Double, _ brk: Bool) -> String {
+        if brk {
+            if rem <= 60 { return "🫡" }
+            return f > 0.66 ? "😎" : f > 0.33 ? "😌" : "🥱"
+        }
+        if rem <= 60 { return "🥳" }
+        if f > 0.85 { return "😀" }
+        if f > 0.7 { return "🙂" }
+        if f > 0.55 { return "😌" }
+        if f > 0.4 { return "🧐" }
+        if f > 0.25 { return "😤" }
+        if f > 0.1 { return "😅" }
+        return "😮‍💨"
+    }
 
     func words(_ f: Double, _ rem: Double) -> String {
         if rem <= 60 { return "last minute" }

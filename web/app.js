@@ -2530,7 +2530,7 @@ Marketing and planning - 3
     { id: 'bar', name: 'Bar', prev: '<svg width="26" height="10" viewBox="0 0 26 10"><rect x=".6" y=".6" width="24.8" height="8.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.4" y="2.4" width="14" height="5.2" rx="1.6" fill="currentColor"/></svg>' },
     { id: 'dots', name: 'Dots', prev: '<span class="bp-txt" style="font-size:8px;letter-spacing:1px">●●●○○</span>' },
     { id: 'moon', name: 'Moon', prev: '<span class="bp-emoji">🌖</span>' },
-    { id: 'face', name: 'Clockface', prev: '<span class="bp-emoji" data-faces>🕓</span>' },
+    { id: 'face', name: 'Faces', prev: '<span class="bp-emoji" data-faces>😌</span>' },
     { id: 'words', name: 'Words', prev: '<span class="bp-txt">½ left</span>' },
     { id: 'icon', name: 'Hidden', prev: '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' },
   ];
@@ -5038,10 +5038,11 @@ Marketing and planning - 3
     setText('#earlySub', early === 'roll' ? 'The next step starts now' : 'The plan keeps its times');
     setHTML('#setSound', SOUNDS.map((x) => `<button class="snd" data-snd="${x.id}" aria-pressed="${s.sound === x.id}" type="button"><b>${x.name}</b><span>${x.desc}</span><i><em></em><em></em><em></em></i></button>`).join(''));
   }
-  // The Clockface style, shown moving: while Settings is open its emoji goes round the dial, as it does in the
-  // menu bar over a block (faster here, so you can see it). Stops when Settings closes or motion is reduced.
-  const FACES = '🕛🕧🕐🕜🕑🕝🕒🕞🕓🕟🕔🕠🕕🕡🕖🕢🕗🕣🕘🕤🕙🕥🕚🕦'.match(/\p{Extended_Pictographic}/gu);
-  let faceTimer = 0, faceAt = 8;
+  // The Faces style, shown moving: while Settings is open its face goes through a focus block, as it does in the
+  // menu bar (faster here, so you can see it). Stops when Settings closes or motion is reduced.
+  // A focus block's faces in order (the menu bar's are in face() in mac/main.swift).
+  const FACES = ['😀', '🙂', '😌', '🧐', '😤', '😅', '😮‍💨', '🥳'];
+  let faceTimer = 0, faceAt = 2;
   function spinFaces() {
     const want = settingsOn && !IS_POP && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!want) { clearInterval(faceTimer); faceTimer = 0; return; }
@@ -5050,7 +5051,7 @@ Marketing and planning - 3
       if (!settingsOn) { clearInterval(faceTimer); faceTimer = 0; return; }
       faceAt = (faceAt + 1) % FACES.length;
       document.querySelectorAll('#settings [data-faces]').forEach((el) => { el.textContent = FACES[faceAt]; });
-    }, 320);
+    }, 900);
   }
   function setSetting(k, v) {
     S.settings[k] = v; save(); syncNative();
