@@ -84,6 +84,16 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
 - Plans log how long each block really took; done lines and the done screen show it (gold when over). Questions indented under a branch answer for that branch.
 
+## Drag to move (built, Dec 2026)
+The owner: "I want to be able to drag and drop re-arrange the items." Details: `docs/handoff/15-drag.REPORT.md`.
+- **The handle is the bullet.** Nested lines and parents already have one, so they're picked up by it: a click still zooms, ⌥-click still folds, and a drag only starts once the pointer has moved 5px. Top-level lines with nothing under them stay bare; hovering one shows a faint grip (six dots) where a bullet would be. Nothing new on the page until you reach for it.
+- **The whole block moves**: the line and everything under it, folded and hidden-done lines too, as ⌥⇧↑↓ does.
+- **Where you let go sets the depth.** An amber line shows the gap, its left edge (with a small ring) at the depth the block will take; move left or right to change it. It's clamped: never more than one level under the line above, never so shallow that the line below would become the block's child, never out of a zoomed branch. Dropping onto a folded parent puts the block at the end of its branch and opens it.
+- **It feels physical and safe**: a copy of the lines lifts on a raised card and follows the pointer, hanging just below it so the drop line stays visible; the lines themselves fade but stay where they are, so the page doesn't jump around while you aim. Near the window's top or bottom edge the page scrolls. Esc cancels (the card floats back), letting go where it was does nothing, and a drop is one undo step (⌘Z). The moved line glows once where it lands. Reduce Motion turns off the lift and float-back animations.
+- **The text stays the source of truth**: a drop rewrites the page (re-indented two spaces per level). Logged pomodoros, folds, zoom and a running timer follow the line, even when the move renames it (a new parent changes its key).
+- **Not while searching** (⌘F): the page shows only matches then, so where a line lands among hidden lines couldn't be seen. Bullets still open lines there. Hide done and tag filters work as usual.
+- Works the same in the main window and the menu bar panel. ⌥⇧↑↓ is unchanged.
+
 ## Roll-up (decided Dec 2026)
 The owner found the earlier "budget, never an override" rule produced numbers that contradicted the text (`Development - 2` next to `1/5`) or vanished (`Marketing plan - 2` with one step of 1 showed `0/1`). Full case table and reasoning: `docs/OUTLINE.md` ("How numbers relate up the tree", "Roll-up, case by case"). Decisions:
 - **In a project, a parent's own number is its size until it's broken down:** it counts `max(own number, what its children add up to)`. Starting to split never shrinks the project.
