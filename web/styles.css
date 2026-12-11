@@ -1402,3 +1402,5 @@ body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 40; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; transition: opacity .25s var(--ease), transform .35s var(--spring); }
 .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .rc, .rc-acts, .rc-b, .a-go, .run-chip, .toast { transition: none; animation: none; } .band.held { animation: none; } }
+/* ⌘↵ follows the caret, so the hint shows on a Start only when the caret isn't on another line. */
+.lg-ans:has(.ans-row.caret) .ans-row:not(.caret) .a-go kbd { display: none; }
