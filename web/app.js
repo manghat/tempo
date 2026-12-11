@@ -5026,7 +5026,7 @@ Marketing and planning - 3
   // Back on a page: the caret where it was if the page had focus (no caret remembered: no focus, rather than a guess),
   // and, once it has re-rendered, the scroll where you left it (the caret was in view then).
   function navLand(p, y = p.y || 0) {
-    if (p.focused && p.sel) homeEd.focusSel(p.sel);
+    if (p.focused && p.sel) { homeEd.focusSel(p.sel); homeEd.userAt = Date.now() + 1; } // your caret, back where you left it: ⌘↵ follows it
     else if (document.activeElement === homeEd.ta) homeEd.ta.blur();
     requestAnimationFrame(() => { if (navSame(nav.list[nav.at], p)) scrollTo(0, y); });
   }
