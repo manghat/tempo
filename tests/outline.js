@@ -8,7 +8,7 @@
     const W = frame.contentWindow, T = W.TempoTest;
     if (!T) { done([{ name: 'app exposes TempoTest with ?test', ok: false, detail: 'missing' }]); return; }
     const S = T.state();
-    S.settings.pomo = 25; S.settings.short = 5; S.settings.long = 15; S.settings.longEvery = 4;
+    S.settings.pomo = 25; S.settings.short = 5; S.settings.long = 15; S.settings.longEvery = 4; S.settings.startNext = 'auto';
     let n = 0;
     const doc = (kind, text, progress = {}, extra = {}) => Object.assign({ id: 'test' + n++, kind, name: 'Test', text, progress, folded: {}, zoom: null, created: 0, updated: 0 }, extra);
     const L = (d) => T.parseLines(d.text, d.kind);
@@ -645,6 +645,38 @@
     check('project · page totals read in pomodoros plus minutes, like the rows', ({ has }) => {
       const d = doc('project', 'Launch - 4\n  copy - 2\n  email - 30m\nAdmin - 2h\n  inbox - 20m\n  report - 2\nOps\n  deploy - 1\n  notes - 10m\n? done\n? total', { 'launch › copy': 1, 'admin › inbox': 20 });
       has('dock', strip(T.dockHTML(d, false)), '1p 20m / 10p 5m'); has('? done', ans(d, '? done').text, '1p 20m of 10p 5m'); has('? total', ans(d, '? total').text, '10p 5m · 4h 15m of focus');
+    });
+
+    // Intentional starts (docs/PRODUCT.md): a focus block that would start without you waits at its start.
+    const planRun = (text, minsAgo, mode, fn) => {
+      const d = doc('plan', text), keepDocs = S.docs, keepCur = S.current, keepMode = S.settings.startNext;
+      S.docs = [d]; S.current = d.id; S.settings.startNext = mode;
+      try { T.restartPlan(d.id); S.run.segStart = Date.now() - minsAgo * 60000; T.advance(); fn(d); }
+      finally { S.run = null; S.docs = keepDocs; S.current = keepCur; S.settings.startNext = keepMode; T.renderAll(); }
+    };
+    check('starts · always waits: the next focus block waits at its start, full time, and ⌘↵ starts it', ({ eq }) => {
+      planRun('A - 20\nB - 10', 21, 'ask', () => {
+        eq('held', [S.run.curKey, S.run.phase, !!S.run.held, Math.round(T.segInfo() && (S.run.segStart === S.run.pausedAt) ? 1 : 0)], ['b', 'paused', true, 1]);
+        eq('row', strip(T.ledgerRows(T.curDoc())[1].html).includes('Start'), true);
+        T.cmd('toggle'); eq('started', [S.run.phase, S.run.held, S.run.curKey], ['running', null, 'b']);
+      });
+    });
+    check('starts · a break still starts on its own; the focus block after it waits', ({ eq }) => {
+      planRun('A - 20\nbreak - 5\nB - 10', 21, 'ask', () => eq('break runs', [S.run.curKey, S.run.phase, !!S.run.held], ['break', 'running', false]));
+      planRun('A - 20\nbreak - 5\nB - 10', 26, 'ask', () => eq('B waits', [S.run.curKey, S.run.phase, !!S.run.held], ['b', 'paused', true]));
+    });
+    check('starts · waits if away: an end noticed late (asleep, or nobody there) waits; one noticed on time runs on in a browser', ({ eq }) => {
+      planRun('A - 20\nB - 10', 23, 'away', () => eq('late', [S.run.curKey, S.run.phase, S.run.held && S.run.held.away], ['b', 'paused', true]));
+      planRun('A - 20\nB - 10', 20.2, 'away', () => eq('on time', [S.run.curKey, S.run.phase, !!S.run.held], ['b', 'running', false]));
+      planRun('A - 20\nB - 10', 23, 'auto', () => eq('never waits', [S.run.curKey, S.run.phase, !!S.run.held], ['b', 'running', false]));
+    });
+    check('starts · ⌘↵ starts where the caret is', ({ eq }) => {
+      const p = doc('plan', 'A - 20\n  note under A\nB - 10\n\nC - 15\nGroup\n  D - 5\n  E - 5\n? finish');
+      const tp = (f) => { const t = T.startTarget(p, f); return t ? (t.group ? `group ${t.group.key}` : `block ${t.index}`) : null; };
+      eq('plan', [tp(0), tp(1), tp(3), tp(4), tp(5), tp(6), tp(8)], ['block 0', 'block 0', 'block 2', 'block 2', 'group group', 'block 3', null]);
+      const j = doc('project', 'Research - 3\nBuild\n  ✓ auth - 2\n  api - 2\n  ui - 1\n\nShip - 1', { research: 3 });
+      const tj = (f) => { const t = T.startTarget(j, f); return t ? `${t.step.key}${t.within ? ' in ' + t.within : ''}` : null; };
+      eq('project', [tj(0), tj(1), tj(2), tj(4), tj(5), tj(6)], ['build › api', 'build › api in build', 'build › api', 'build › ui', 'ship', 'ship']);
     });
 
     done(results);

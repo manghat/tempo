@@ -33,6 +33,7 @@ struct Segment {
     let cue: String
     let nTitle: String
     let nBody: String
+    var holdAway = false   // its end starts a focus block, which waits if you're away (Intentional starts)
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate,
@@ -586,7 +587,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func applyState(_ body: [String: Any]) {
+        let was = phase
         phase = body["phase"] as? String ?? "idle"
+        // The page just held a block for you: if it decided on an old idle reading, a fresh one lets it run.
+        if was == "running" && phase == "ready" { sendPresence(idleSeconds()) }
         title = body["title"] as? String ?? ""
         isBreak = body["isBreak"] as? Bool ?? false
         pausedRemaining = (body["remaining"] as? Double ?? 0) / 1000
@@ -608,7 +612,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             return Segment(startAt: Date(timeIntervalSince1970: s / 1000), endAt: Date(timeIntervalSince1970: e / 1000),
                            title: d["title"] as? String ?? "", isBreak: d["isBreak"] as? Bool ?? false,
                            cue: d["cue"] as? String ?? "focus",
-                           nTitle: d["nTitle"] as? String ?? "Tempo", nBody: d["nBody"] as? String ?? "")
+                           nTitle: d["nTitle"] as? String ?? "Tempo", nBody: d["nBody"] as? String ?? "",
+                           holdAway: d["holdAway"] as? Bool ?? false)
         }
         lastPassed = timeline.filter { $0.endAt <= Date() }.count
         scheduleNotifications()
@@ -627,8 +632,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if passed > lastPassed {
                 let seg = timeline[passed - 1]
                 lastPassed = passed
-                playCue(seg.cue)
+                // The page decides whether the next focus block waits for you; tell it how long the Mac's been idle
+                // first. Away, the block will wait, so don't sound its start to an empty room.
+                let idle = idleSeconds()
+                sendPresence(idle)
+                if !(seg.holdAway && idle >= 120) { playCue(seg.cue) }
                 send("tick")
+            } else if now.timeIntervalSince(presenceSent) >= 10 {
+                sendPresence(idleSeconds())
             }
             if warnOn, let cur = timeline.first(where: { $0.endAt > now }) {
                 let rem = cur.endAt.timeIntervalSince(now), len = cur.endAt.timeIntervalSince(cur.startAt)
@@ -641,6 +652,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         updateAmbience()
         refreshStatus()
+    }
+
+    // MARK: Presence
+
+    // Seconds since the last keyboard, mouse or trackpad input anywhere on the Mac (not just in Tempo).
+    func idleSeconds() -> Double {
+        guard let any = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+    }
+    var presenceSent = Date.distantPast
+    func sendPresence(_ idle: Double) {
+        presenceSent = Date()
+        webView.evaluateJavaScript("window.Tempo && window.Tempo.presence && window.Tempo.presence(\(Int(idle)))", completionHandler: nil)
     }
 
     // MARK: Sound
@@ -710,9 +734,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if !active {
             guard statusKey != "idle|\(phase)" else { return }
             statusKey = "idle|\(phase)"
-            b.image = phase == "ready" ? symbol("checkmark.circle") : markImage(0.75, track: false)
+            b.image = phase == "ready" ? symbol("play.circle") : markImage(0.75, track: false)
             b.attributedTitle = NSAttributedString(string: "")
-            b.toolTip = phase == "ready" ? "Ready for the next one" : phase == "done" ? "Plan complete" : "Tempo"
+            b.toolTip = phase == "ready" ? "Ready when you are" : phase == "done" ? "Plan complete" : "Tempo"
             return
         }
         let tip = "\(t) · \(clock(rem)) left"

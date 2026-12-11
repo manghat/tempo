@@ -18,6 +18,8 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.5 5v14"/><path class="sb-fill" d="M6 8.5h1.2M6 11.5h1.2"/></svg>
         </button>
       </div>
+      <!-- The run, when its line isn't in front of you (another page, scrolled away, Settings): one click goes back to it. -->
+      <div class="top-mid"><button class="run-chip" id="runChip" data-act="chip" hidden></button></div>
       <div class="top-end">
       <!-- In a browser (the try-it copy on the site): say where pages live and point to the Mac app. -->
       <div class="trial browser-only"><span class="trial-note">Your pages stay in this browser</span><a class="trial-get" href="../#get">Get the Mac app</a></div>
@@ -46,6 +48,7 @@
       </nav>
       <main class="doc" id="doc">
         <header class="doc-head" id="docHead"></header>
+        <div class="doc-sum" id="docSum"></div>
         <!-- Search: ⌘F this page, ⌘F again (or ⌥⌘F) every page -->
         <div class="find" id="find" role="search">
           <svg class="fd-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
@@ -64,6 +67,8 @@
         </div>
         <section class="find-view" id="findView" aria-label="Search results"></section>
         <div class="ledger" id="ledger"></div>
+        <!-- How a run ended (a plan's summary, a project done): the last line of the page, not a bar over it. -->
+        <div class="page-end" id="pageEnd"></div>
         <div id="backlinks"></div>
         <div id="guidePanel"></div>
         <section class="tag-view" id="tagView" aria-label="Tagged lines"></section>
@@ -82,6 +87,8 @@
             <label class="set-row"><span>Long break</span><span class="num"><input type="number" min="1" max="90" id="sLong"> min</span></label>
             <label class="set-row"><span>Long break every</span><span class="num"><input type="number" min="2" max="12" id="sEvery"> pomodoros</span></label>
             <label class="set-row"><span>Start breaks automatically</span><input type="checkbox" class="switch" id="sAuto"></label>
+            <div class="set-row"><span><span>The next focus block</span><div class="set-sub" id="startNextSub"></div></span></div>
+            <div class="amb-row seg-row" id="setStartNext"></div>
             <div class="set-row"><span><span>When you finish early</span><div class="set-sub" id="earlySub"></div></span><div class="amb-row seg-row" id="setEarly"></div></div>
             <div class="set-row"><span><span>Focus mode when a run starts</span><div class="set-sub">⇧⌘F turns it on or off any time.</div></span></div>
             <div class="amb-row seg-row" id="setFocusStart"></div>
@@ -135,11 +142,12 @@
             <label class="set-row"><span><span>Look for updates</span><div class="set-sub">Once a day. Installing is always up to you.</div></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
           </div>
         </section>
-        <footer class="dock" id="dock"></footer>
       </main>
     </div>
     <div class="side-scrim" data-act="side" aria-hidden="true"></div>
     <div class="runbar" id="runbar" data-live="runbar"></div>
+    <!-- A passing note with one action (roll on: "Take 8 min off instead"). -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
 
   <!-- ───────────── Mini timer (the floating window, ⇧⌘M) ───────────── -->

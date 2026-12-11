@@ -48,6 +48,9 @@ Marketing and planning - 3
     hideDone: false,
     // Focus mode when a run starts (Settings → Timer): 'last' keeps whatever ⇧⌘F last set, 'on' always, 'off' never.
     focusStart: 'last',
+    // When a plan's next focus block is due (Settings → Timer; docs/PRODUCT.md "Intentional starts"): 'away' starts it
+    // on its own unless you've stepped away from the Mac, then it waits for you; 'ask' always waits; 'auto' never does.
+    startNext: 'away',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -1625,7 +1628,43 @@ Marketing and planning - 3
     items.forEach((x, i) => { if (x.key === key && Math.abs(i - hint) < dist) { best = i; dist = Math.abs(i - hint); } });
     return best >= 0 ? best : Math.max(0, Math.min(hint, items.length - 1));
   }
-  function busyRun() { const r = S.run; return isActive(r) && !(r.kind === 'project' && r.isBreak); }
+  // A run that's waiting at the start of its next block (held) isn't busy: starting something else loses nothing.
+  function busyRun() { const r = S.run; return isActive(r) && !r.held && !(r.kind === 'project' && r.isBreak); }
+
+  // ─── Intentional starts (docs/PRODUCT.md, "Intentional starts") ───
+  // A plan runs itself, block after block. But a focus block that starts while you're away from the Mac counts down
+  // without you, and you come back already behind. So when the next focus block is due and you've stepped away, it
+  // waits at its start (a pause at full time, `r.held`) until you start it. Breaks still start on their own: resting
+  // while away is the point of them. Presence is the Mac's own idle time (native sends it, Tempo.presence), or input
+  // on the page. A block end the clock only notices late (the Mac was asleep) counts as away.
+  const AWAY_MS = 2 * 60000;
+  let pageInputAt = Date.now(), macActiveAt = 0;
+  ['keydown', 'pointerdown', 'wheel'].forEach((t) => addEventListener(t, () => { pageInputAt = Date.now(); }, { capture: true, passive: true }));
+  addEventListener('pointermove', () => { pageInputAt = Date.now(); }, { passive: true });
+  const lastActive = () => Math.max(pageInputAt, macActiveAt);
+  function awayAt(end) {
+    if (Date.now() - end > 90000) return true; // noticed late: asleep, or nobody was there to hear it
+    if (!isNative) return false;               // a browser can't see the rest of the computer, so it doesn't guess
+    return end - lastActive() >= AWAY_MS;
+  }
+  function holdsAt(end) {
+    const m = S.settings.startNext || 'away';
+    return m === 'ask' || (m === 'away' && awayAt(end));
+  }
+  // Wait at the start of the block the run now points at: paused at full time, so the schedule, the line and the
+  // keys all treat it as the block that's next. Starting it is a resume (cmd toggle).
+  function hold(r, end) {
+    Object.assign(r, { phase: 'paused', pausedAt: end, segStart: end, extra: 0, held: { at: end, away: (S.settings.startNext || 'away') === 'away' } });
+  }
+  // Native reports the Mac's idle seconds now and then while a run is on, and just before a block ends. If a block
+  // was held in the last few seconds because the report was stale, and the Mac was in use when it ended, let it run.
+  function presence(idle) {
+    macActiveAt = Date.now() - Math.max(0, +idle || 0) * 1000;
+    const r = S.run;
+    if (r && r.held && r.held.away && Date.now() - r.held.at < 15000 && macActiveAt >= r.held.at - AWAY_MS) {
+      r.held = null; r.phase = 'running'; r.pausedAt = null; commit();
+    }
+  }
 
   function startPlan(docId, btn) {
     const doc = docById(docId); if (!doc) return;
@@ -1670,17 +1709,21 @@ Marketing and planning - 3
     switch (c) {
       case 'toggle':
         if (r.phase === 'running') { r.pausedAt = now; r.phase = 'paused'; }
-        else if (r.phase === 'paused') { r.segStart += now - r.pausedAt; r.pausedAt = null; r.phase = 'running'; }
+        else if (r.phase === 'paused') {
+          r.segStart += now - r.pausedAt; r.pausedAt = null; r.phase = 'running';
+          // Starting a block that waited for you: it starts now, with its own cue, like any start.
+          if (r.held) { r.held = null; cueFired(heldCue(r), true); }
+        }
         else if (r.phase === 'ready') return readyPrimary();
         else return;
         break;
       case 'skip':
         if (!isActive(r)) return;
-        if (r.phase === 'paused') { r.segStart += now - r.pausedAt; r.pausedAt = null; r.phase = 'running'; }
+        if (r.phase === 'paused') { r.segStart += now - r.pausedAt; r.pausedAt = null; r.phase = 'running'; r.held = null; }
         r.extra = (r.extra || 0) - remainingMs();
         advance(true); return;
       case 'restart':
-        if (!isActive(r)) return;
+        if (!isActive(r) || r.held) return;
         r.segStart = now; r.extra = 0; if (r.phase === 'paused') r.pausedAt = now;
         settle();
         break;
@@ -1707,13 +1750,18 @@ Marketing and planning - 3
         if (r.index >= r.items.length) { r.phase = 'done'; r.finishedAt = end; cue = 'done'; break; }
         r.curKey = r.items[r.index].key; r.segStart = end;
         cue = cueOf(r.items[r.index]);
+        if (!manual && startsFocus(r) && holdsAt(end)) { hold(r, end); cue = 'held'; break; }
         continue;
       }
       if (r.kind === 'plan') {
         // How long the block really took (+5 min, early finishes), for an honest estimate vs actual.
         // Ten more minutes on a step is time spent, not more planned.
         const it = r.items[r.index];
-        if (planSeg(r) && subOf(r) < it.segs.length - 1) { cue = nextSub(r, end); continue; }
+        if (planSeg(r) && subOf(r) < it.segs.length - 1) {
+          cue = nextSub(r, end);
+          if (!manual && cue === 'focus' && holdsAt(end)) { hold(r, end); cue = 'held'; break; }
+          continue;
+        }
         if (it) (r.log = r.log || []).push({ key: it.key, mins: segTotal() / 60000 + subSpent(r) - leadSpent(r), planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: r.subKey === r.curKey ? r.subBreaks || 0 : 0 });
         r.subKey = null;
         // Time's up is not done: a focus block that ends unchecked asks (the next block still starts).
@@ -1726,6 +1774,7 @@ Marketing and planning - 3
         if (r.index >= r.items.length) { r.phase = 'done'; r.finishedAt = end; cue = 'done'; break; }
         r.curKey = r.items[r.index].key; r.segStart = end;
         cue = cueOf(r.items[r.index]);
+        if (!manual && startsFocus(r) && holdsAt(end)) { hold(r, end); cue = 'held'; break; }
       } else if (!r.isBreak && r.mins) {
         cue = endChore(r, end);
       } else if (!r.isBreak) {
@@ -1755,6 +1804,13 @@ Marketing and planning - 3
     if (cue) cueFired(cue, manual);
     commit();
   }
+
+  // Does the block the plan run now points at open with focus (not a break line, not the break before its pomodoros)?
+  function startsFocus(r) {
+    const it = r.kind === 'plan' && !r.won && r.items[r.index]; if (!it || it.isBreak) return false;
+    const sg = planSeg(r); return !(sg && sg.isBreak);
+  }
+  const heldCue = (r) => (r.kind === 'plan' && r.items[r.index] && subOf(r) === 0 ? cueOf(r.items[r.index]) : 'focus');
 
   // ─── A project step written in minutes (docs/MODES.md): it runs as one block of its minutes (what's left of them),
   // not a rounded-up pomodoro, then asks "done?". No break after it and no pomodoro counted: `r.mins` marks the run.
@@ -2135,7 +2191,7 @@ Marketing and planning - 3
       // Won time (or a breather) first: when it runs out, the next block starts as it would have, with its own cue.
       if (r.won) {
         const nx = r.items[r.index], what = r.won.kind === 'breather' ? 'The breather is over.' : 'Your won time is up.';
-        out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: nx ? cueOf(nx) : 'done',
+        out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: nx ? cueOf(nx) : 'done', fx: nx && cueOf(nx) === 'focus' ? nx.title : null,
           nTitle: nx ? (nx.lead ? `Break · then ${nx.title}` : `Up next: ${nx.title}`) : 'Plan complete', nBody: nx ? (nx.lead ? `${what} ${fmtDur(nx.lead)} off, then ${nx.title}.` : `${what} ${nx.title}, ${fmtDur(nx.mins)}.`) : `${what} That was the whole plan.` });
       }
       for (let i = r.index; i < r.items.length; i++) {
@@ -2145,7 +2201,7 @@ Marketing and planning - 3
         for (let j = 0; j < parts - 1; j++) {
           const k = k0 + j, sg = it.segs[k], nx = it.segs[k + 1];
           if (j > 0 || i > r.index || r.won) { start = end; end = start + sg.mins * 60000; }
-          out.push({ startAt: start, endAt: end, title: sg.isBreak ? (sg.long ? 'Long break' : 'Short break') : it.title, isBreak: sg.isBreak, cue: nx.isBreak ? 'break' : 'focus',
+          out.push({ startAt: start, endAt: end, title: sg.isBreak ? (sg.long ? 'Long break' : 'Short break') : it.title, isBreak: sg.isBreak, cue: nx.isBreak ? 'break' : 'focus', fx: nx.isBreak ? null : it.title,
             nTitle: nx.isBreak ? `Break · ${it.title}` : sg.lead ? `Up next: ${it.title}` : `Back to ${it.title}`,
             nBody: nx.isBreak ? `Pomodoro ${pomosBefore(it, k + 1)} of ${it.count} done. ${fmtDur(nx.mins)} off.` : `${sg.lead ? 'Break is over. ' : ''}Pomodoro ${pomosBefore(it, k + 1) + 1} of ${it.count}.` });
         }
@@ -2154,7 +2210,7 @@ Marketing and planning - 3
         const nx = r.items[i + 1], nl = nx && nx.lead ? nx.segs[0] : null;
         out.push({
           startAt: start, endAt: end, title: it.title, isBreak: it.isBreak,
-          cue: nx ? cueOf(nx) : 'done',
+          cue: nx ? cueOf(nx) : 'done', fx: nx && cueOf(nx) === 'focus' ? nx.title : null,
           // Finishing the last step of a branch is worth saying out loud. Time's up isn't done, so a focus block says so.
           nTitle: nx ? (it.ends && it.ends.length ? `Time's up on ${it.ends[0]}` : nx.isBreak ? `Break · ${nx.title}${nx.note ? ` (${nx.note})` : ''}` : nl ? `${nl.long ? 'Long' : 'Short'} break · then ${nx.title}` : `Up next: ${nx.title}`) : 'Plan complete',
           nBody: nx ? `${it.isBreak ? `${it.title} is over. ` : `Time's up on ${it.title}. `}${nx.isBreak ? `${fmtDur(nx.mins)} to recharge.` : nl ? `${fmtDur(nl.mins)} off, then ${nx.title}.` : `Up next: ${nx.title}, ${fmtDur(nx.mins)}.`}` : `All ${plural(r.items.length, 'block')} done. Nice work.`,
@@ -2188,14 +2244,29 @@ Marketing and planning - 3
     } else {
       out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
     }
-    return out;
+    return heldTimeline(out);
+  }
+  // Intentional starts on the native side. `fx` names the focus block an entry's end would start. Always asking, the
+  // timeline stops there: that end sounds the heads-up and says the block is waiting. Starting when present, native
+  // checks the Mac's idle time at that end (holdAway) and stays quiet if you're away; the page holds the block.
+  function heldTimeline(out) {
+    const m = S.settings.startNext || 'away', res = [];
+    for (const e of out) {
+      const fx = e.fx; delete e.fx; res.push(e);
+      if (!fx) continue;
+      if (m === 'away') { e.holdAway = true; continue; }
+      if (m !== 'ask') continue;
+      Object.assign(e, { cue: 'warn', nTitle: `Ready when you are: ${fx}`, nBody: `${e.isBreak ? `${e.title} is over. ` : `Time's up on ${e.title}. `}${fx} waits for you to start it.` });
+      break;
+    }
+    return res;
   }
   const scopeTitle = (doc, key) => { const L = parseLines(doc.text, doc.kind), rg = scopeRange(L, key); return rg && rg[2] != null ? L[rg[2]].title : docName(doc); };
   function syncNative() {
     if (!isNative || !PRIMARY) return;
     const r = S.run, active = isActive(r), seg = active ? segInfo() : null, st = S.settings;
     native({
-      type: 'state', phase: r ? r.phase : 'idle',
+      type: 'state', phase: r ? (r.held ? 'ready' : r.phase) : 'idle',
       title: seg ? seg.title : '', isBreak: !!(seg && seg.isBreak),
       remaining: remainingMs(), total: active ? segTotal() : 0,
       timeline: timeline(),
@@ -2250,6 +2321,7 @@ Marketing and planning - 3
   }
 
   window.Tempo = {
+    presence(idle) { presence(idle); },
     command(c) {
       if (TIMER_CMDS.has(c)) return timerCommand(c);
       if (c === 'tick') { advance(); return; }
@@ -2290,8 +2362,9 @@ Marketing and planning - 3
   // Natural block endings are voiced by the native shell (exact even when hidden);
   // here we voice the ones the person triggers.
   function cueFired(cue, manual) {
-    if (isNative) { if (manual) native({ type: 'cue', cue }); }
-    else { playFile(`${S.settings.sound}-${cue}`); browserNotify(cue); }
+    // A block waiting for you ('held') sounds the soft heads-up, not the start of focus. The Mac app voices it from the timeline.
+    if (isNative) { if (manual) native({ type: 'cue', cue: cue === 'held' ? 'warn' : cue }); }
+    else { playFile(`${S.settings.sound}-${cue === 'held' ? 'warn' : cue}`); browserNotify(cue); }
     if (cue === 'done' && !IS_POP) setTimeout(confetti, 250);
   }
   function playFile(name, vol) {
@@ -2333,8 +2406,8 @@ Marketing and planning - 3
   function browserNotify(kind) {
     if (kind === 'win' || isNative || !window.Notification || Notification.permission !== 'granted' || !document.hidden) return;
     const seg = isActive(S.run) ? segInfo() : null;
-    const title = kind === 'done' ? 'All done' : kind === 'break' ? 'Break time' : seg ? `Up next: ${seg.title}` : 'Break is over';
-    try { new Notification(title, { body: seg ? seg.title : 'Ready when you are.', silent: true }); } catch (e) {}
+    const title = kind === 'held' ? 'Ready when you are' : kind === 'done' ? 'All done' : kind === 'break' ? 'Break time' : seg ? `Up next: ${seg.title}` : 'Break is over';
+    try { new Notification(title, { body: kind === 'held' && seg ? `${seg.title} waits for you to start it.` : seg ? seg.title : 'Ready when you are.', silent: true }); } catch (e) {}
   }
 
   // ───────────────────────── Icons & copy ─────────────────────────
@@ -3449,6 +3522,70 @@ Marketing and planning - 3
     return `${under ? `<span class="a-early" title="Finished under the estimate">${under} under</span>` : '<span class="a-slot"></span>'}<span class="a-d a-ok">${d}/${l.count} ✓</span>`;
   }
   const splitBtn = (doc, l) => `<button class="a-split" data-split="${l.line}" data-docid="${doc.id}" title="Big steps are easier to start in pieces. Opens a line under it">split</button>`;
+  // ─── The run, on its line (there's no dock: docs/PRODUCT.md, "The run lives on its line") ───
+  // The countdown pill is the line's answer. Hover the line, or put the caret on it, and the controls slide out beside
+  // it (the same gesture as "done?"); paused, play stays out so resuming is one click. Between blocks, what's next is
+  // asked on the line it's about: Start sits on the step that starts, a break counts down on the step after it.
+  const goBtn = (act, label, title, extra = '', cls = '') => `<button class="a-go${cls}"${act ? ` data-act="${act}"` : ''} ${extra} title="${title}">${ICON.playS}<span>${label}</span><kbd>⌘↵</kbd></button>`;
+  function runCtl(r, lead = '') {
+    if (!isActive(r)) return '';
+    const seg = segInfo(), paused = r.phase === 'paused', last = lastMinute();
+    const b = (act, label, title, cls = '') => `<button class="rc-b${cls}" data-act="${act}" title="${title}" aria-label="${title.replace(/ {2}.*/, '')}">${label}</button>`;
+    return `<span class="rc${paused ? ' paused' : ''}${last ? ' last' : ''}"><span class="rc-acts"><span class="rc-in">${lead}`
+      + b('stop', 'End', 'End the timer  ⌥⌘P', ' rc-t rc-end')
+      + b('restart', ICON.restartS, 'Restart this block')
+      + b('add5', last ? '+5 min' : '+5', 'Add 5 minutes  ⌥⌘=', ` rc-t${last ? ' hot' : ''}`)
+      + (seg.isBreak || r.won ? '' : b('doneRun', ICON.checkS, 'Done, check it off  ⌘D', ` rc-ok${last ? ' hot' : ''}`))
+      + b('skip', ICON.skipS, 'Finish this block  ⌘]')
+      + `</span></span>${b('toggle', paused ? ICON.playS : ICON.pauseS, paused ? 'Resume  ⌘P' : 'Pause  ⌘P', ' rc-main')}</span>`;
+  }
+  // The countdown. Its title says what the block is and when it ends; a click turns focus mode on or off.
+  function livePill(r, b, suffix = '', prefix = '') {
+    const doc = docById(r.docId), seg = segInfo(), paused = r.phase === 'paused';
+    const eye = lastMinute() ? '1 min left, wrapping up?' : r.bonus ? 'Bonus minutes' : runEyebrow(r, doc, seg).replace(/<[^>]+>/g, '');
+    const tip = `${eye}${paused ? ' · paused' : ` · until ${fmtTime(Date.now() + remainingMs())}`}${runSub(r) ? `. ${runSub(r)}` : ''}. Click for focus mode  ⇧⌘F`;
+    return `<button class="a-live${b}" data-act="openFocus" title="${esc(tip)}">${prefix}<span data-live="clock"></span>${suffix}</button>`;
+  }
+  // A plan block waiting at its start (Intentional starts): it waited because you were away, or because you asked it to.
+  function heldRow(r) {
+    const h = r.held, long = Date.now() - h.at > 90000;
+    const why = h.away ? 'You stepped away, so it waited for you' : 'Next blocks wait for you (Settings → Timer)';
+    return { html: `<span class="a-wait" title="${why}">${long ? `waiting since ${fmtTime(h.at)}` : 'ready when you are'}</span>${goBtn('toggle', 'Start', 'Start it now  ⌘↵')}`, cls: 'now held', band: 'held' };
+  }
+  // Won time: mint, counting down on the line it runs before, with the way to spend it now.
+  function wonRow(r, doc) {
+    const w = wonInfo(r, doc), strip = (h) => h.replace(/<[^>]+>/g, '');
+    return { html: `${w.secondary ? `<button class="rc-b rc-t" data-act="${w.secondary.act}">${w.secondary.label}</button>` : ''}${w.primary ? goBtn('wonNext', w.primary.short, `${strip(w.primary.label)}  ⌘↵`, '', ' b') : ''}`
+      + `<button class="a-live b" data-act="openFocus" title="${esc(strip(`${w.eye}, ${w.until}`))}"><span data-live="clock"></span> won</button>`, cls: 'now won', band: 'now b' };
+  }
+  // A step's own play button: start the plan here, or this step of a project (the caret plus ⌘↵ does the same).
+  const playBtn = (doc, l, title) => `<button class="a-play" data-startline="${l.line}" data-docid="${doc.id}" title="${title}  (or ⌘↵ with the caret on it)" aria-label="Start ${esc(l.title)}">${ICON.playS}</button>`;
+  // Which project step carries the run between pomodoros: the break counts down on the step it leads to, won time on
+  // the step it can be spent on, "Start" on the step that's next, and "take a break" on the step just worked on.
+  function projHost(doc) {
+    const r = S.run; if (!r || r.docId !== doc.id || r.kind !== 'project') return null;
+    if (isActive(r) && r.isBreak) { const n = nextTask(doc, r.lastKey, r.scope); return { kind: 'break', key: n ? n.key : r.lastKey, next: n }; }
+    if (isActive(r) && r.won && !r.taskKey) { const n = r.won.next && projectTasks(doc).find((x) => x.key === r.won.next && isOpen(doc, x)); return { kind: 'won', key: n ? n.key : r.lastKey }; }
+    if (r.phase !== 'ready') return null;
+    if (r.pending) return { kind: 'pending', key: r.lastKey };
+    const n = nextTask(doc, r.lastKey, r.scope); return n ? { kind: 'ready', key: n.key, next: n } : null;
+  }
+  function runOnLine(doc, l, host) {
+    if (!host || host.key !== l.key) return null;
+    const r = S.run, n = host.next, count = l.count != null ? `${doc.progress[l.key] || 0}/${l.count}` : fmtDur(l.mins);
+    if (host.kind === 'break') {
+      const now = n ? goBtn('', 'Start now', `End the break and start ${esc(n.title)} now`, `data-start="${esc(n.key)}" data-docid="${doc.id}"`) : '';
+      return { html: `${runCtl(r, now)}${livePill(r, ' b', '', `${r.long ? 'long break' : 'break'} `)}`, cls: 'now' + (r.phase === 'paused' ? ' paused' : ''), band: 'now b' };
+    }
+    if (host.kind === 'won') return wonRow(r, doc);
+    if (host.kind === 'pending') {
+      const mins = r.long ? S.settings.long : S.settings.short;
+      return { html: `<button class="rc-b rc-t" data-act="skipbreak" title="Skip the break">skip</button>${goBtn('break', `${mins} min break`, `Take a ${r.long ? 'long' : 'short'} break  ⌘↵`, '', ' b')}`, cls: 'now held', band: 'held b' };
+    }
+    const same = n.key === r.lastKey;
+    const why = r.branchDone ? `${esc(r.branchDone)} is done` : same ? 'back to it?' : r.chore === 'pomo' ? 'pomodoro done' : r.chore && r.chore !== 'rest' ? 'up next' : 'break’s over';
+    return { html: `<span class="a-wait">${why}</span>${goBtn('go', same ? 'Continue' : 'Start', `Start ${esc(n.title)}  ⌘↵`, `data-key="${esc(n.key)}"`)}<span class="a-d">${count}</span>`, cls: 'now held', band: 'held' };
+  }
   // A goal with nothing runnable under it yet quietly asks for a first step.
   function wantsStep(L, l) {
     if (!l.kids || (l.type !== 'note' && l.type !== 'comment')) return false;
@@ -3492,15 +3629,19 @@ Marketing and planning - 3
           return;
         }
         if (P.live && !P.won && i === P.idx) {
+          if (r.held) { out[l.line] = heldRow(r); return; }
           const sb = planSeg(r) && planSeg(r).isBreak ? ' b' : brk; // the break between a line's pomodoros reads as a break
-          out[l.line] = { html: `${planDots(l, i, P)}<button class="a-live${sb}" data-act="openFocus" title="Open timer"><span data-live="clock"></span> left</button>`, cls: 'now', band: 'now' + sb };
+          out[l.line] = { html: `${planDots(l, i, P)}${runCtl(r)}${livePill(r, sb, ' left')}`, cls: 'now' + (r.phase === 'paused' ? ' paused' : ''), band: 'now' + sb };
           return;
         }
-        out[l.line] = { html: `${!l.isBreak && l.mins > big ? splitBtn(doc, l) : ''}<span class="a-t"${P.tasks[i].lead ? ` title="After a ${fmtDur(P.tasks[i].lead)} break between pomodoros"` : ''}>${timeParts(shownAt(P, i)).clock}</span>${planDots(l, i, P)}<span class="a-d${brk}">${fmtDur(P.tasks[i].mins - P.tasks[i].lead)}</span>` };
+        // Won time runs before the block it's ahead of: its countdown and "start now" sit on that block's line.
+        if (P.live && P.won && i === P.idx) { out[l.line] = wonRow(r, doc); return; }
+        out[l.line] = { html: `${!l.isBreak && l.mins > big ? splitBtn(doc, l) : ''}${playBtn(doc, l, P.live ? 'Start this block now' : 'Start the plan here')}<span class="a-t"${P.tasks[i].lead ? ` title="After a ${fmtDur(P.tasks[i].lead)} break between pomodoros"` : ''}>${timeParts(shownAt(P, i)).clock}</span>${planDots(l, i, P)}<span class="a-d${brk}">${fmtDur(P.tasks[i].mins - P.tasks[i].lead)}</span>` };
       });
       return out;
     }
     const liveKey = r && r.docId === doc.id && r.kind === 'project' && !r.isBreak && isActive(r) ? r.taskKey : null;
+    const host = projHost(doc);
     const nx = !liveKey && nextTask(doc, r && r.docId === doc.id ? r.lastKey : null, doc.zoom);
     L.forEach((l) => {
       if (l.type === 'q') return qRow(l);
@@ -3510,6 +3651,7 @@ Marketing and planning - 3
         return;
       }
       if (l.type !== 'task') return;
+      const between = runOnLine(doc, l, host); if (between) { out[l.line] = between; return; }
       if (l.count == null) { out[l.line] = choreRow(doc, l, liveKey, nx); return; }
       const d = doc.progress[l.key] || 0, working = liveKey === l.key, complete = !isOpen(doc, l);
       const n = Math.max(l.count, d + (working ? 1 : 0));
@@ -3517,12 +3659,12 @@ Marketing and planning - 3
       for (let k = 0; k < n; k++) dots += `<button class="dot ${k < d ? (k >= l.count ? 'over' : 'on') : l.done ? 'under' : ''} ${working && k === d ? 'cur' : ''}" data-docid="${doc.id}" data-key="${esc(l.key)}" data-i="${k}" aria-label="Pomodoro ${k + 1}"></button>`;
       if (!l.done) dots += `<button class="dot-add" data-docid="${doc.id}" data-key="${esc(l.key)}" title="Plan one more pomodoro" aria-label="Add a pomodoro to the estimate"><svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>`;
       const tail = working
-        ? `<button class="a-live" data-act="openFocus" title="Open timer"><span data-live="clock"></span></button>`
+        ? `${runCtl(r)}${livePill(r, '')}`
         : complete ? projDoneTail(doc, l, d)
         : `<button class="a-play" data-start="${esc(l.key)}" data-docid="${doc.id}" title="Start a pomodoro on this" aria-label="Start ${esc(l.title)}">${ICON.playS}</button><span class="a-d">${d}/${l.count}</span>`;
       const asking = complete && !l.done && askOpenOn(doc, l.key);
       const cls = (working ? 'now' : complete ? (l.done ? 'done' : 'due') : '') + (asking ? ' asking' : '') + (nx && nx.line === l.line ? ' next' : '');
-      out[l.line] = { html: `${!complete && !working && l.count > 4 ? splitBtn(doc, l) : ''}<span class="a-dots">${dots}</span>${tail}`, cls, band: working ? 'now' : asking ? 'ask' : '' };
+      out[l.line] = { html: `${!complete && !working && l.count > 4 ? splitBtn(doc, l) : ''}<span class="a-dots">${dots}</span>${tail}`, cls: cls + (working && r.phase === 'paused' ? ' paused' : ''), band: working ? 'now' : asking ? 'ask' : '' };
     });
     return out;
   }
@@ -3540,7 +3682,7 @@ Marketing and planning - 3
   function choreRow(doc, l, liveKey, nx) {
     const d = doc.progress[l.key] || 0, working = liveKey === l.key, complete = !isOpen(doc, l), b = l.isBreak ? ' b' : '';
     const tail = working
-      ? `<button class="a-live${b}" data-act="openFocus" title="Open timer"><span data-live="clock"></span></button>`
+      ? `${runCtl(S.run)}${livePill(S.run, b)}`
       : complete && l.isBreak ? `<span class="a-slot"></span><span class="a-d a-ok">${fmtDur(l.mins)} ✓</span>`
       : complete ? projDoneTail(doc, l, d)
       : `<button class="a-play" data-start="${esc(l.key)}" data-docid="${doc.id}" title="Start ${fmtDur(Math.max(1, l.mins - d))} on this (${l.isBreak ? 'a rest' : 'a block, not a pomodoro'})" aria-label="Start ${esc(l.title)}">${ICON.playS}</button><span class="a-d${b}">${d ? `${fmtDur(d)}/` : ''}${fmtDur(l.mins)}</span>`;
@@ -3575,11 +3717,21 @@ Marketing and planning - 3
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
-      nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary };
+      nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
+      startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c) };
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
   const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true }) : null;
+  // ⌘↵ follows the caret only when you put it there (a click, typing, an arrow). Where Tempo put it (the window
+  // opening at the end of the page, ⌘T on the running line) doesn't count: then ⌘↵ starts or carries on as before.
+  [homeEd, popEd].forEach((ed) => {
+    if (!ed) return;
+    ed.userAt = 0; ed.autoAt = 0;
+    ['focusEnd', 'focusLine'].forEach((k) => { const fn = ed[k]; ed[k] = (...a) => { ed.autoAt = Date.now(); return fn(...a); }; });
+    ed.ta.addEventListener('pointerdown', () => { ed.userAt = Date.now(); });
+    ed.ta.addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey) ed.userAt = Date.now(); });
+  });
 
   // ───────────────────────── Home (main window) ─────────────────────────
   if (!IS_POP) {
@@ -3663,7 +3815,7 @@ Marketing and planning - 3
     }
     $('#guideBtn').setAttribute('aria-pressed', String(!!S.settings.guide));
     homeEd.refresh();
-    renderDock(d);
+    renderRunChrome(d);
     renderBacklinks(d);
     renderTagView();
     renderFind();
@@ -3736,7 +3888,7 @@ Marketing and planning - 3
     }
     if (find.cur < 0) return start ? shake() : findStep(1);
     closeFind(true);
-    if (start) timerCommand('startLine');
+    if (start) { homeEd.userAt = Date.now() + 1; timerCommand('startLine'); }
   }
   // A line from the every-page list: its page opens, still searched (so its other matches stay lit), caret on the line.
   function openResult(id, f, start) {
@@ -3747,7 +3899,7 @@ Marketing and planning - 3
     const hits = findHits(d, q.trim()), line = f >= 0 ? f : hits.length ? hits[0].line : -1;
     if (line < 0) { renderAll(); findInput.focus(); return; }
     find.cur = line;
-    if (f >= 0) { landOn(d, line, q); if (start) timerCommand('startLine'); return; }
+    if (f >= 0) { landOn(d, line, q); if (start) { homeEd.userAt = Date.now() + 1; timerCommand('startLine'); } return; }
     unhide(d, line, true); renderAll(); homeEd.showLine(line); findInput.focus();
   }
   function markFindSel(scroll) {
@@ -3879,12 +4031,71 @@ Marketing and planning - 3
         ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${(hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind))}</span></button>`).join('')}</div>`).join('')}`);
   }
 
-  // The bar along the bottom: the running block (or what's next between blocks), a summary of this page, and the
-  // one action that matters. With no timer page, this is where a run is read and steered from (see "Run on the page").
-  function renderDock(d) {
-    const el = $('#dock'), html = dockHTML(d, true);
-    if (el._html !== html && !el.querySelector('[data-armed]')) { el._html = html; el.innerHTML = html; renderTick(); }
+  // ─── The page's own chrome, now that there's no dock (docs/PRODUCT.md, "The run lives on its line") ───
+  // The run is read and steered on its line. What the dock did besides that now lives where it belongs:
+  // - the page's total and how to start it: a quiet line under the title (#docSum), with ⌘↵ named on it;
+  // - how a run ended (the plan's summary, a project done, nothing left to start): the last thing on the page (#pageEnd);
+  // - a question about a line you can't see: also at the end of the page, where the dock carried it;
+  // - the run, when its line is out of sight (another page, scrolled away, a tag view, Settings): a chip in the top bar;
+  // - a passing note with one action (roll on): a toast.
+  function renderRunChrome(d) {
+    setHTML('#docSum', pageSumHTML(d));
+    const r = S.run, here = !!r && r.docId === d.id;
+    const endCard = here && (r.phase === 'done' || (r.phase === 'ready' && !projHost(d))) ? betweenHTML(r, d, 'dock', true) : '';
+    const pe = $('#pageEnd'), html = notesHTML('dock', 'ask') + endCard;
+    if (pe._html !== html && !pe.querySelector('[data-armed]')) { pe._html = html; pe.innerHTML = html; }
+    const tt = $('#toast'), th = notesHTML('dock', 'toast');
+    if (tt._html !== th) { tt._html = th; tt.innerHTML = th; tt.classList.toggle('on', !!th); }
+    renderChip();
   }
+  // Under the title: what the page adds up to, and the one way to start it (or carry on).
+  function pageSumHTML(d) {
+    const r = S.run, here = !!r && r.docId === d.id;
+    const k = `<kbd>⌘↵</kbd>`;
+    if (d.kind === 'plan') {
+      const P = planSchedule(d); if (!P.tasks.length) return '';
+      const zt = d.zoom && !P.live && !P.finished ? scopeTitle(d, d.zoom) : '';
+      const sum = P.live ? `<b>${fmtDur(Math.ceil((P.endT - Date.now()) / 60000))} left</b> · done by ${fmtTime(P.endT)}`
+        : `<b>${fmtDur(P.total)}</b> · ${plural(P.tasks.length, 'block')} · done by ${fmtTime(P.endT)} if you start now`;
+      const act = P.live ? `<button class="link-btn danger" data-act="restartPlan" data-docid="${d.id}">Restart plan</button>`
+        : here && r.phase === 'done' ? '' : `<button class="ds-go" data-act="startHere" title="Starts from the line the caret is on">${ICON.playS}${zt ? `Start ${esc(zt)}` : 'Start'}${k}</button>`;
+      return `<span class="ds-sum">${sum}</span>${act}`;
+    }
+    const st = projectStats(d, d.zoom); if (!st.any) return '';
+    const [done, size] = pageFrac(st);
+    const busy = here && (isActive(r) || r.phase === 'ready');
+    const nxt = !busy && nextTask(d, here ? r.lastKey : null, d.zoom);
+    const sum = `<b>${done} / ${size}</b>${wholeP(st.fc) && wholeP(st.f) ? ' pomodoros' : ''} · ${fmtDur(st.fleft)} of focus left`;
+    const act = (st.done ? `<button class="link-btn danger" data-act="resetProg" data-docid="${d.id}">Reset</button>` : '')
+      + (nxt ? `<button class="ds-go" data-act="startHere" title="Starts the step the caret is on, or the next one">${ICON.playS}Start${k}</button>` : !busy && st.open ? '<span class="ds-note">Add a step to start</span>' : '');
+    return `<span class="ds-sum">${sum}</span>${act}`;
+  }
+  // The run's chip in the top bar, shown only when its line isn't in front of you.
+  let chipSig = '';
+  function renderChip() {
+    if (IS_POP) return;
+    const el = $('#runChip'), r = S.run, act = isActive(r);
+    const doc = r && docById(r.docId);
+    const onPage = doc && !settingsOn && !tagView && !(find && find.all) && S.current === doc.id;
+    const live = onPage && $('#ledger .ans-row.now');
+    let seen = false;
+    if (live) { const b = live.getBoundingClientRect(); seen = b.bottom > 70 && b.top < innerHeight - 10; }
+    const show = !!doc && (act || r.phase === 'ready') && !seen;
+    const seg = act ? segInfo() : null;
+    const sig = show ? `${r.phase}|${r.held ? 1 : 0}|${seg ? seg.title + seg.isBreak : ''}|${doc.id !== S.current ? docName(doc) : ''}` : '';
+    if (sig === chipSig) return;
+    chipSig = sig; el.hidden = !show; if (!show) return;
+    const where = doc.id !== S.current ? `<i>${esc(docName(doc))}</i>` : '';
+    el.className = `run-chip${seg && seg.isBreak ? ' b' : ''}${r.phase !== 'running' || r.held ? ' idle' : ''}`;
+    el.title = 'Go to the running line  ⌘T';
+    el.innerHTML = act && !r.held
+      ? `<span class="rcp-dot"></span><b data-live="clock"></b><span class="rcp-t">${esc(seg.title)}</span>${where}`
+      : `<span class="rcp-dot"></span><span class="rcp-t">${r.held ? `${esc(seg.title)} is ready` : 'Ready for the next one'}</span>${where}`;
+    renderTick();
+  }
+  if (!IS_POP) addEventListener('scroll', () => requestAnimationFrame(renderChip), { passive: true });
+
+  // The menu bar panel's summary and start button (the main window's are under the title and on the lines).
   function dockHTML(d, withRun) {
     const r = S.run, here = !!r && r.docId === d.id;
     const notes = withRun ? notesHTML('dock') : '';
@@ -4059,9 +4270,9 @@ Marketing and planning - 3
   }
   // Scroll only when the running line is out of sight (or hidden behind the dock).
   function scrollToRun() {
-    const el = $('#ledger [data-act="openFocus"]'); if (!el) return;
-    const b = el.getBoundingClientRect(), dock = $('#dock').getBoundingClientRect().height;
-    if (b.top < 120 || b.bottom > innerHeight - dock - 12) el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+    const el = $('#ledger .ans-row.now'); if (!el) return;
+    const b = el.getBoundingClientRect();
+    if (b.top < 120 || b.bottom > innerHeight - 24) el.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
   }
   // A calm "it's started" when a block begins (the old timer's ring jump): the running line's band and the dock
   // breathe out once, and the line comes into view unless you're typing somewhere on the page.
@@ -4077,7 +4288,7 @@ Marketing and planning - 3
   }
   function settle() {
     if (IS_POP) return;
-    ['#ledger', '#dock'].forEach((s) => { const el = $(s); el.classList.remove('settle'); void el.offsetWidth; el.classList.add('settle'); clearTimeout(el._st); el._st = setTimeout(() => el.classList.remove('settle'), 1400); });
+    ['#ledger'].forEach((s) => { const el = $(s); el.classList.remove('settle'); void el.offsetWidth; el.classList.add('settle'); clearTimeout(el._st); el._st = setTimeout(() => el.classList.remove('settle'), 1400); });
   }
 
   // Focus mode (⇧⌘F, or click the countdown on the running line): everything but the running step, its notes and
@@ -4125,15 +4336,70 @@ Marketing and planning - 3
     if (twice('end', 'Press ⌥⌘P again to end the timer')) cmd('stop');
   }
 
-  // ⌘↵: what the dock's main button says (Start, or the next pomodoro after a break on this page).
-  function startKey() {
-    const r = S.run, d = curDoc();
-    if (r && r.phase === 'ready' && r.docId === d.id) return readyPrimary();
-    if (r && r.won && isActive(r) && r.docId === d.id) return wonPrimary();
-    startCurrent($(IS_POP ? '#pBelow [data-act="startPlan"], #pBelow [data-act="startNext"]' : '#dock [data-act="startPlan"], #dock [data-act="startNext"]'));
+  // ─── Where Start starts (docs/PRODUCT.md, "Starting where you are") ───
+  // ⌘↵ starts where you are: the caret's line decides. A step starts that step (a plan runs on from it, the blocks above
+  // count as behind you); a parent starts its first open step and stays inside it; a note starts the step it's under;
+  // a line between steps starts the next step below it; a done step, the next open one after it. With the caret off
+  // the page (or nothing open below it) the page starts from the top, as before. If a run is already here, ⌘↵ on its
+  // line carries on with it (resume, start the block that's waiting, spend won time); on another step it switches,
+  // asking for a second press only when that would cut a running block short.
+  function startTarget(d, f) {
+    if (!d || f < 0) return null;
+    const L = parseLines(d.text, d.kind); if (!L[f]) return null;
+    let l = L[f];
+    while (l && l.type !== 'task' && l.type !== 'group' && l.parent >= 0) l = L[l.parent];
+    const zr = d.zoom ? scopeRange(L, d.zoom) : null, inZoom = (x) => !zr || inRange(zr, x.line);
+    if (d.kind === 'project') {
+      if (l.type === 'group') { const n = nextTask(d, null, l.key); return n ? { step: n, within: l.key, title: n.title } : null; }
+      if (l.type === 'task' && isOpen(d, l)) return { step: l, title: l.title };
+      const n = L.find((x) => x.type === 'task' && x.line > f && inZoom(x) && isOpen(d, x));
+      return n ? { step: n, title: n.title } : null;
+    }
+    if (l.type === 'group') { const items = planSnapshot(d, l.key); return items.length ? { group: l, line: items[0].line, title: l.title } : null; }
+    const items = planSnapshot(d, d.zoom);
+    let i = l.type === 'task' ? items.findIndex((x) => x.line === l.line) : -1;
+    if (i < 0) i = items.findIndex((x) => x.line > f);
+    return i >= 0 ? { index: i, line: items[i].line, title: items[i].title } : null;
   }
-  // ⌥⌘↵: start the line the caret is on. A project step gets a pomodoro; a parent runs its next step and stays
-  // inside it. In a plan a step runs the plan from there (the blocks above count as behind you), a parent just that branch.
+  // Is that where the run on this page already is (or is about to be)?
+  function targetIsRun(d, r, t) {
+    if (d.kind === 'project') {
+      if (r.phase === 'ready') { const n = nextTask(d, r.lastKey, r.scope); return !!n && n.key === t.step.key && !t.within; }
+      return !r.isBreak && r.taskKey === t.step.key;
+    }
+    const cur = runTaskLine(r, d);
+    if (t.group) { const L = parseLines(d.text, d.kind); return cur > t.group.line && cur <= L[t.group.line].end; }
+    return cur >= 0 && cur === t.line;
+  }
+  function startKey() {
+    const d = curDoc(), r = S.run; if (!d) return;
+    const ed = IS_POP ? popEd : homeEd, placed = ed && ed.userAt >= ed.autoAt;
+    const t = placed ? startTarget(d, caretLine(ed)) : null, here = !!r && r.docId === d.id;
+    if (here && (isActive(r) || r.phase === 'ready') && (!t || targetIsRun(d, r, t))) {
+      if (r.phase === 'ready') return readyPrimary();
+      if (r.won) return wonPrimary();
+      if (r.phase === 'paused') return cmd('toggle');
+      return revealRun();
+    }
+    if (!t) {
+      if (busyRun() && !here && !twice('start', `A block is running on ${docName(docById(r.docId))}. Press ⌘↵ again to start this page instead`)) return;
+      return startCurrent();
+    }
+    startAt(d, t);
+  }
+  // Start a target (from ⌘↵, or a line's play button `btn`, which confirms in place).
+  function startAt(d, t, btn) {
+    const go = () => {
+      if (d.kind === 'project') return startPomodoro(d.id, t.step.key, null, t.within);
+      if (t.group) return restartPlan(d.id, t.group.key);
+      restartPlan(d.id, d.zoom, t.index);
+    };
+    if (busyRun()) {
+      if (btn) return arm(btn, 'Switch?', go);
+      if (!twice('start', `A block is running. Press ⌘↵ again to start ${plainText(t.title || '')} instead`)) return;
+    }
+    go();
+  }
   function caretLine(ed) {
     if (!ed) return -1;
     if (ed.caretLine) return ed.caretLine();
@@ -4141,25 +4407,8 @@ Marketing and planning - 3
     const k = ed.ta.value.slice(0, ed.ta.selectionStart).split('\n').length - 1, f = ed.view.vis[k];
     return f == null ? -1 : f;
   }
-  function startLine() {
-    const d = curDoc(), f = caretLine(IS_POP ? popEd : homeEd);
-    if (!d || f < 0) return startKey();
-    const L = parseLines(d.text, d.kind);
-    let l = L[f]; while (l && l.type !== 'task' && l.type !== 'group' && l.parent >= 0) l = L[l.parent];
-    if (!l || (l.type !== 'task' && l.type !== 'group')) return shake();
-    const go = (fn) => { if (busyRun() && !twice('line', 'A timer is running. Press ⌥⌘↵ again to switch')) return; fn(); };
-    if (d.kind === 'project') {
-      const n = l.type === 'task' ? (isOpen(d, l) ? l : null) : nextTask(d, null, l.key);
-      if (!n) return shake();
-      const r = S.run;
-      if (r && r.docId === d.id && r.kind === 'project' && !r.isBreak && isActive(r) && r.taskKey === n.key) return revealRun();
-      return go(() => startPomodoro(d.id, n.key, null, l.type === 'group' ? l.key : undefined));
-    }
-    if (l.type === 'group') return go(() => restartPlan(d.id, l.key));
-    const items = planSnapshot(d, d.zoom), i = items.findIndex((x) => x.line === l.line);
-    if (i < 0) return shake();
-    go(() => restartPlan(d.id, d.zoom, i));
-  }
+  // ⌥⌘↵ ("start the line under the caret") is what ⌘↵ does now; it stays as a key so old habits still work.
+  const startLine = () => startKey();
 
   // Run controls, one place for the dock, the menu bar panel, the Mac menus and the keys.
   const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone']);
@@ -4271,8 +4520,9 @@ Marketing and planning - 3
 
   const askInline = (a) => !IS_POP && !tagView && S.current === a.doc.id && homeEd.view && !homeEd.view.empty && homeEd.view.vis.includes(a.line.line);
   // Notes that ride on top of the card: the time's-up question, and (roll on) what just happened with a way back.
-  function notesHTML(where) {
-    const pop = where === 'pop', r = S.run, a = activeAsk(); let out = '';
+  // `only`: 'ask' or 'toast' for one of the two (the main window shows them in different places).
+  function notesHTML(where, only) {
+    const pop = where === 'pop', r = S.run, a = only === 'toast' ? null : activeAsk(); let out = '';
     const btn = (act, label, cls = 'rn-btn') => `<button class="${cls}" data-act="${act}">${label}</button>`;
     // In the main window the question is asked on its line when that line is on the page you're looking at
     // (askPill); the dock only carries it when the line is somewhere else.
@@ -4288,7 +4538,7 @@ Marketing and planning - 3
         out += `<div class="run-note ask"><span class="rn-msg">Time's up on ${t}. Done?</span><span class="rn-act">${btn('askDone', '✓ Done', 'rn-chip')}${btn('askNotYet', 'Not yet')}</span></div>`;
       }
     }
-    const t = r && r.toast, left = t ? t.until - Date.now() : 0;
+    const t = only !== 'ask' && r && r.toast, left = t ? t.until - Date.now() : 0;
     if (t && left > 0 && isActive(r)) {
       const msg = r.kind === 'plan' ? `<b>${esc(t.title)}, done.</b> ${t.mins} min early, so everything moves up.` : `<b>${esc(t.title)}, done.</b> ${t.mins} min early. Carrying on with ${esc(t.next)}.`;
       const act = r.kind === 'plan' ? btn('breather', pop ? `${t.mins} min off` : `Take ${t.mins} min off instead`, 'rn-chip') : btn('breakNow', pop ? 'Break now' : 'Break now instead', 'rn-chip');
@@ -4501,6 +4751,9 @@ Marketing and planning - 3
     if (!settingsOn) return;
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
+    { const sn = s.startNext || 'away';
+      setHTML('#setStartNext', [['away', 'Waits if I’m away'], ['ask', 'Always waits'], ['auto', 'Starts on its own']].map(([id, n]) => `<button class="amb" data-start-next="${id}" aria-pressed="${sn === id}" type="button">${n}</button>`).join(''));
+      setText('#startNextSub', sn === 'away' ? (isNative ? 'Runs on as planned. If you’ve been away from the Mac for 2 minutes, it waits for you.' : 'In a browser it can only tell you were away if the computer slept.') : sn === 'ask' ? 'Every focus block waits for ⌘↵. Breaks still start on their own.' : 'The plan runs itself, block after block.'); }
     setHTML('#setFocusStart', [['last', 'As last time'], ['on', 'Always'], ['off', 'Never']].map(([id, name]) => `<button class="amb" data-focus-start="${id}" aria-pressed="${(s.focusStart || 'last') === id}" type="button">${name}</button>`).join(''));
     setHTML('#setPopStyle', popStyles());
     setHTML('#setTheme', THEMES.map((x) => `<button class="amb" data-theme-pick="${x.id}" aria-pressed="${(s.theme || 'dark') === x.id}" type="button">${x.name}</button>`).join(''));
@@ -4664,6 +4917,9 @@ Marketing and planning - 3
     // The countdown on the running line (its name is older than this): click it for focus mode. Elsewhere it goes to the run.
     openFocus: (b) => (IS_POP ? native({ type: 'openApp', focus: true }) : b.closest('#ledger') ? toggleFocusMode() : revealRun()),
     reveal: () => revealRun(),
+    // The title's Start: ⌘↵ by mouse (it keeps the caret, so it starts where you are).
+    startHere: () => timerCommand('start'),
+    chip: () => revealAsk() || revealRun(true),
     side: () => toggleSide(),
     closeTag: () => { tagView = null; renderAll(); },
     find: () => openFind(false),
@@ -4718,12 +4974,14 @@ Marketing and planning - 3
     if ((el = t.closest('[data-aq]'))) { answerLine(el.dataset.docid, el.dataset.key, el.dataset.aq); return; }
     if ((el = t.closest('.dot-add'))) { bumpEstimate(el.dataset.docid, el.dataset.key); return; }
     if ((el = t.closest('[data-split]'))) { splitTask(el.dataset.docid, +el.dataset.split, el.closest('.ledger'), !!el.dataset.end); return; }
+    if ((el = t.closest('[data-startline]'))) { const d = docById(el.dataset.docid), tg = d && startTarget(d, +el.dataset.startline); if (tg) startAt(d, tg, el); else shake(); return; }
     if ((el = t.closest('[data-start]'))) { startPomodoro(el.dataset.docid, el.dataset.start, el); return; }
     if ((el = t.closest('[data-bar]'))) { setSetting('barStyle', el.dataset.bar); return; }
     if ((el = t.closest('[data-snd]'))) { setSetting('sound', el.dataset.snd); previewSound(el.dataset.snd); return; }
     if ((el = t.closest('[data-amb]'))) { setSetting('ambience', el.dataset.amb); previewAmb(el.dataset.amb); return; }
     if ((el = t.closest('[data-font]'))) { setSetting('font', el.dataset.font); return; }
     if ((el = t.closest('[data-caret]'))) { setSetting('caret', el.dataset.caret); return; }
+    if ((el = t.closest('[data-start-next]'))) { setSetting('startNext', el.dataset.startNext); return; }
     if ((el = t.closest('[data-focus-start]'))) { setSetting('focusStart', el.dataset.focusStart); return; }
     if ((el = t.closest('[data-pop-style]'))) { setSetting('popStyle', el.dataset.popStyle); return; }
     if ((el = t.closest('[data-theme-pick]'))) { setSetting('theme', el.dataset.themePick); return; }
@@ -4844,6 +5102,7 @@ Marketing and planning - 3
   // ───────────────────────── Boot ─────────────────────────
   bootDisk(); // the Mac app: pages come from their Markdown files
   if (!IS_POP) bindDrop();
+  if (!IS_POP) $('#docSum').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   S.docs.forEach(tidyKeys);
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
   applyTagTints();

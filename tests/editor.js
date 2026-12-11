@@ -7,6 +7,8 @@
   frame.addEventListener('load', async () => {
     const W = frame.contentWindow, T = W.TempoTest, D = W.document;
     if (!T) return done([{ name: 'app exposes TempoTest with ?test', ok: false, detail: 'missing' }]);
+    // Boot puts the caret at the end of the page 100ms in; let that happen before the first test places its own.
+    await new Promise((r) => W.setTimeout(r, 250));
     const S = T.state(); let n = 0;
     const tick = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; W.setTimeout(r, 0); } }; W.requestAnimationFrame(go); W.setTimeout(go, 50); });
     const editor = () => T.editors.find((e) => e.ta.offsetParent !== null);

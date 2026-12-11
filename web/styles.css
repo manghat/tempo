@@ -797,7 +797,7 @@ body.v-pop::-webkit-scrollbar { display: none; }
 .ledger.focusing .lg-gut { opacity: .4; transition: opacity .35s var(--ease); }
 .ledger.focusing .lg-mirror .ln-quiet:hover, .ledger.focusing .ans-row:not(.now):hover { opacity: .6; }
 
-.hint-pill { bottom: 104px; }
+.hint-pill { bottom: 28px; }
 
 /* ───────────────────────── Mini timer (⇧⌘M): the window shrinks, floats, and shows only the run ───────────────────────── */
 .mini { display: none; }
@@ -1317,3 +1317,88 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
 /* The faint unit is one letter (m / p / h, docs/MODES.md Decided 6). A proportional font's space is narrow, so give
    the letter a little more room: the block caret at the end of the number never covers it. */
 body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
+
+/* ═════════════════ The run lives on its line (no dock; docs/PRODUCT.md) ═════════════════ */
+/* Under the title: what the page adds up to, and Start (which starts where the caret is). */
+.doc-sum { display: flex; align-items: center; gap: 14px; min-height: 28px; margin: -12px 0 14px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.doc-sum:empty { display: none; }
+.ds-sum b { color: var(--text-2); font-weight: 600; }
+.ds-note { color: var(--faint); }
+.ds-go {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 99px; font: 600 12.5px/1 var(--sans);
+  color: var(--focus-ink); background: color-mix(in srgb, var(--focus-b) 11%, transparent); transition: background .2s, color .2s;
+}
+.ds-go svg { width: 10px; height: 10px; }
+.ds-go:hover { color: var(--on-accent); background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); }
+.ds-go kbd, .a-go kbd { font: 600 9.5px/1 var(--sans); padding: 2px 4px; border-radius: 4px; background: rgb(var(--ink) / .08); color: inherit; opacity: .75; }
+
+/* The run's controls, beside its countdown. Out on hover, with the caret on the line, or focused; paused, play stays. */
+.rc { display: inline-flex; align-items: center; gap: 2px; flex: none; border-radius: 99px; padding: 2px; transition: background .25s var(--ease); }
+.rc-acts { display: grid; grid-template-columns: 0fr; transition: grid-template-columns .32s var(--spring); }
+.rc-in { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.rc-b {
+  min-width: 26px; height: 26px; padding: 0; border-radius: 99px; display: grid; place-items: center; flex: none; color: var(--text-2);
+  transition: background .15s, color .15s, opacity .2s var(--ease), transform .3s var(--spring);
+}
+.rc-b svg { width: 12px; height: 12px; }
+.rc-b:hover, .rc-b:focus-visible { background: rgb(var(--ink) / .1); color: var(--text); outline: none; }
+.rc-b.rc-t { padding: 0 8px; font: 600 12px/1 var(--sans); color: var(--muted); }
+.rc-b.rc-ok { color: var(--break-ink); }
+.rc-b.rc-ok:hover { background: color-mix(in srgb, var(--break-a) 20%, transparent); }
+.rc-b.rc-end:hover, .rc-b.armed { color: var(--danger-hi); }
+.rc-b.hot { color: var(--break-ink); background: color-mix(in srgb, var(--break-a) 14%, transparent); animation: aqBreathe 2.2s ease-in-out infinite; }
+.rc-in .rc-b { opacity: 0; transform: translateX(6px); }
+.rc-main { opacity: 0; width: 0; min-width: 0; overflow: hidden; color: var(--focus-ink); }
+.ans-row.now:hover .rc, .ans-row.now.caret .rc, .rc:focus-within, .rc.paused, .rc.last { background: rgb(var(--raised)); }
+.ans-row.now:hover .rc-acts, .ans-row.now.caret .rc-acts, .rc:focus-within .rc-acts, .rc.last .rc-acts { grid-template-columns: 1fr; }
+.ans-row.now:hover .rc-in .rc-b, .ans-row.now.caret .rc-in .rc-b, .rc:focus-within .rc-in .rc-b, .rc.last .rc-in .rc-b { opacity: 1; transform: none; }
+.ans-row.now:hover .rc-main, .ans-row.now.caret .rc-main, .rc:focus-within .rc-main, .rc.paused .rc-main { opacity: 1; width: 26px; min-width: 26px; }
+.rc.paused .rc-main { color: var(--on-accent); background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); }
+.ans-row.now, .ans-row.held { overflow: visible; z-index: 3; }
+.ans-row.now.paused .a-live [data-live="clock"] { animation: blink 2s ease-in-out infinite; }
+.ans-row.now.paused .band, .band.now.paused { opacity: .6; }
+
+/* Between blocks, on the line it's about: "ready when you are" and Start. */
+.a-wait { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.a-go {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 10px; border-radius: 99px; flex: none; font: 600 13px/1 var(--sans);
+  color: var(--on-accent); background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); transition: transform .2s var(--spring), filter .2s;
+}
+.a-go.b { background: linear-gradient(135deg, var(--break-a), var(--break-b)); }
+.a-go svg { width: 10px; height: 10px; }
+.a-go:hover { transform: scale(1.04); filter: brightness(1.06); }
+.rc-in .a-go { height: 26px; opacity: 0; }
+.ans-row.now:hover .rc-in .a-go, .ans-row.now.caret .rc-in .a-go { opacity: 1; }
+.rc-in .a-go kbd { display: none; }
+.band.held { background: color-mix(in srgb, var(--focus-b) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--focus-b) 22%, transparent); animation: heldBreathe 3.2s ease-in-out 4; }
+.band.held.b { background: color-mix(in srgb, var(--break-a) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--break-a) 22%, transparent); }
+@keyframes heldBreathe { 50% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--focus-b) 40%, transparent), 0 0 0 4px color-mix(in srgb, var(--focus-b) 8%, transparent); } }
+.ledger.compact .a-go { height: 24px; padding: 0 8px; font-size: 12px; }
+.ledger.compact .a-go kbd, .ledger.compact .a-wait { display: none; }
+.ledger.compact .rc-b { min-width: 22px; height: 22px; }
+
+/* How a run ended, at the end of the page. */
+.page-end:not(:empty) { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 4px 0 28px; }
+.page-end .dock-msg, .page-end .run-note { max-width: min(640px, 100%); }
+
+/* The run, when its line is out of sight: a chip in the top bar. */
+.top-mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.run-chip {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 420px; height: 30px; padding: 0 12px 0 10px; border-radius: 99px; min-width: 0;
+  font: 500 13px/1 var(--sans); color: var(--text-2); background: rgb(var(--raised) / .9); border: 1px solid var(--line-hi);
+  animation: rise .35s var(--ease); transition: background .2s;
+}
+.run-chip[hidden] { display: none; }
+.run-chip:hover { background: rgb(var(--raised)); color: var(--text); }
+.run-chip b { font: 600 13.5px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--focus-ink); }
+.run-chip.b b { color: var(--break-ink); }
+.run-chip i { font-style: normal; color: var(--faint); white-space: nowrap; }
+.rcp-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rcp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--focus-b); box-shadow: 0 0 8px var(--focus-b); animation: blink 2s ease-in-out infinite; }
+.run-chip.b .rcp-dot { background: var(--break-a); box-shadow: 0 0 8px var(--break-a); }
+.run-chip.idle .rcp-dot { animation: none; box-shadow: none; }
+
+/* A passing note with one action. */
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 40; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; transition: opacity .25s var(--ease), transform .35s var(--spring); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .rc, .rc-acts, .rc-b, .a-go, .run-chip, .toast { transition: none; animation: none; } .band.held { animation: none; } }
