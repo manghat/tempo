@@ -60,7 +60,7 @@ The interaction loop, which is the product in one sentence: *write what's big in
 Every question works on every page, answered in that page's terms: `? finish` on a project ("if you start now, 6:40 pm": pomodoros with their breaks), `? days` on a plan (how many days like this one it would take). One guide instead of two.
 
 ### Say when time includes breaks
-A project's `? left` and `? finish` already count the breaks between pomodoros (`remainingWithBreaks`), but they don't say so. `? total` and `? focus` leave breaks out, and don't say that either. So a reader can't tell which kind of time they're looking at, and the owner assumed breaks weren't counted at all. Rule for every page: **a time that includes breaks says so, and so does a time that's only focus.**
+A project's `? left` and `? finish` already count the breaks between pomodoros (then `remainingWithBreaks`, now `projectRunMins`), but they don't say so. `? total` and `? focus` leave breaks out, and don't say that either. So a reader can't tell which kind of time they're looking at, and the owner assumed breaks weren't counted at all. Rule for every page: **a time that includes breaks says so, and so does a time that's only focus.**
 - `? left` (project): `6 pomodoros · 3h 25m with breaks`.
 - `? finish` (project): `6:40 pm, with breaks, if nonstop`.
 - `? total` / `? focus`: `6 pomodoros · 2h 30m of focus`, as now (it already says focus).

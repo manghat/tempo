@@ -1314,7 +1314,6 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
 .dot.pl.cur { border-color: var(--focus-ink); }
 .ans-row .dot.pl { width: 9px; height: 9px; border-width: 1.5px; }
 /* A project's minutes beside its pomodoros ("+15m"). */
-.a-xm { color: var(--muted); font-size: .9em; margin-left: 6px; }
 /* The faint unit is one letter (m / p / h, docs/MODES.md Decided 6). A proportional font's space is narrow, so give
    the letter a little more room: the block caret at the end of the number never covers it. */
 body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
