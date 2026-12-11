@@ -90,7 +90,8 @@
     await check('⌥⇧↑ moves it back', 'project', 'B - 1\nA|a - 1\n  x', ['⌥⇧Up'], 'A|a - 1\n  x\nB - 1');
     await check('⌘⇧↵ checks a line off', 'project', 'Wri|te - 2', ['⌘⇧Enter'], '✓ Wri|te - 2');
     await check('⌘⇧↵ again unchecks it', 'project', '✓ Wri|te - 2', ['⌘⇧Enter'], 'Wri|te - 2');
-    await check('⌘. zooms into the line, ⌘[ goes back', 'project', 'Launch|\n  Copy - 2', ['⌘.', async (ed, d) => { if (d.zoom !== 'launch') throw new Error('not zoomed: ' + d.zoom); }, '⌘['], 'Launch|\n  Copy - 2', { also: (d) => (d.zoom ? 'still zoomed' : '') });
+    await check('⌘. zooms into the line, ⌘[ (Back) returns to the page, caret where it was', 'project', 'Launch|\n  Copy - 2', ['⌘.', async (ed, d) => { if (d.zoom !== 'launch') throw new Error('not zoomed: ' + d.zoom); }, '⌘['], 'Launch|\n  Copy - 2', { also: (d) => (d.zoom ? 'still zoomed' : '') });
+    await check('⌘⇧. goes up a level, to the line you were in', 'project', 'Launch|\n  Copy - 2', ['⌘.', '⌘⇧.'], 'Launch|\n  Copy - 2', { also: (d) => (d.zoom ? 'still zoomed' : '') });
     // ─── Undo ───
     await check('⌘Z undoes a run of typing in one step', 'project', 'Wri|te', ['type:abc', '⌘z'], 'Wri|te');
     await check('⌘Z after Tab then ⇧Tab undoes only the ⇧Tab', 'project', 'A - 1\nB| - 1', ['⌥Tab', '⇧Tab', '⌘z'], 'A - 1\n  B| - 1');

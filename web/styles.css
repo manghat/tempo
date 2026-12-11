@@ -208,6 +208,15 @@ html { scroll-padding-top: calc(var(--top-h) + 12px); }
 .top-start { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 236px; margin-right: auto; transition: width .2s var(--ease); }
 body.side-hidden .top-start { width: auto; }
 @media (max-width: 780px) { .top-start { width: auto; } }
+/* Back and forward sit just past the sidebar, at the page's left edge (like Finder), so the sidebar button stays at
+   the sidebar's edge: their margins add up to nothing in .top-start's width. Folded or narrow, they follow the button. */
+.top-start { --nav-w: 58px; --shell-gap: clamp(14px, 2vw, 26px); }
+.top-start .brand { margin-right: auto; }
+.nav-btns { display: flex; gap: 2px; margin-left: calc(var(--shell-gap) - 6px); margin-right: calc(-1 * (var(--shell-gap) + var(--nav-w))); }
+body.side-hidden .nav-btns { margin: 0; }
+@media (max-width: 780px) { .nav-btns { margin: 0; } }
+.nav-btn { width: 28px; height: 28px; border-radius: 8px; }
+.nav-btn:disabled { opacity: .35; pointer-events: none; }
 .brand { margin-left: 6px; display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--round); letter-spacing: -0.02em; }
 .top-end { display: flex; align-items: center; gap: 10px; min-width: 0; }
 /* Browser only: where the pages live, and the way to the Mac app. */
