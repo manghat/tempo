@@ -67,7 +67,7 @@ Marketing and planning - 3
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `file` is the page's Markdown file in the pages folder (Mac app), `meta` any front matter lines Tempo doesn't know.
-  const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
+  const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
   function fresh() {
     const a = blankDoc('plan', 'Today', SAMPLE_PLAN), b = blankDoc('project', 'Launch', SAMPLE_PROJECT);
@@ -90,7 +90,7 @@ Marketing and planning - 3
       s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === 'string') : [];
       s.docs = s.docs.filter((d) => d && typeof d === 'object');
       s.docs.forEach((d) => {
-        d.progress = d.progress || {}; d.text = d.text || ''; d.name = d.name || ''; if (!d.id) d.id = uid();
+        d.progress = d.progress || {}; d.took = d.took && typeof d.took === 'object' ? d.took : {}; d.text = d.text || ''; d.name = d.name || ''; if (!d.id) d.id = uid();
         d.folded = d.folded && typeof d.folded === 'object' ? d.folded : {}; if (d.zoom === undefined) d.zoom = null;
         if (typeof d.file !== 'string' || !d.file) d.file = null;
         d.meta = Array.isArray(d.meta) ? d.meta.filter((x) => typeof x === 'string') : [];
@@ -552,6 +552,7 @@ Marketing and planning - 3
       const o = A[i], n = B[j];
       if (o.type === 'blank' || n.type === 'blank' || o.key === n.key || newKeys.has(o.key) || oldKeys.has(n.key)) return;
       if (doc.progress[o.key] && !doc.progress[n.key]) { doc.progress[n.key] = doc.progress[o.key]; delete doc.progress[o.key]; }
+      if (doc.took && doc.took[o.key] && !doc.took[n.key]) { doc.took[n.key] = doc.took[o.key]; delete doc.took[o.key]; }
       if (doc.folded[o.key]) { doc.folded[n.key] = true; delete doc.folded[o.key]; }
       if (doc.zoom === o.key) doc.zoom = n.key;
       navRekey(doc, o.key, n.key);
@@ -1228,7 +1229,7 @@ Marketing and planning - 3
   const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"][^:]*?)\s*:(?:\s+(.*))?\s*$/;
   // Returns { fields, extra }: the keys Tempo knows, and every other line kept verbatim.
   function readFront(lines) {
-    const KNOWN = ['tempo', 'id', 'kind', 'name', 'created', 'zoom', 'progress', 'folded'];
+    const KNOWN = ['tempo', 'id', 'kind', 'name', 'created', 'zoom', 'progress', 'folded', 'took'];
     const fields = {}, extra = [], blocks = [];
     lines.forEach((ln) => {
       if (/^[^\s#-]/.test(ln) || /^-[^\s]/.test(ln)) blocks.push({ head: ln, kids: [] });
@@ -1243,6 +1244,11 @@ Marketing and planning - 3
         const p = {};
         kids.forEach((k) => { const km = k.trim().match(KEY_LINE); if (km) { const n = parseFloat(yScalar(km[2])); if (isFinite(n)) p[yKey(km[1])] = n; } });
         fields.progress = p;
+      } else if (key === 'took') {
+        // A plan line's real time from its last run: `"key": [mins, planned]`.
+        const t = {};
+        kids.forEach((k) => { const km = k.trim().match(KEY_LINE), v = km && (km[2] || '').match(/^\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]/); if (v && isFinite(+v[1]) && isFinite(+v[2])) t[yKey(km[1])] = { mins: +v[1], planned: +v[2] }; });
+        fields.took = t;
       } else if (key === 'folded') {
         fields.folded = kids.map((k) => k.match(/^\s*-\s+(.*)$/)).filter(Boolean).map((x) => yScalar(x[1])).filter((x) => typeof x === 'string' && x);
       } else fields[key] = yScalar(val);
@@ -1264,6 +1270,8 @@ Marketing and planning - 3
   // Does this file name belong to a page called `stem` ("Name.md", or "Name 2.md" when the name was taken)?
   const fitsStem = (file, stem) => { const s = stemOf(file); return s === stem || (s.startsWith(stem + ' ') && /^ \d+$/.test(s.slice(stem.length))); };
 
+  // Took times worth writing (finite numbers), in a fixed order.
+  const tookList = (d) => Object.entries(d.took || {}).filter(([, e]) => e && isFinite(e.mins) && isFinite(e.planned));
   function toMarkdown(doc, file) {
     file = file || stemFor(doc) + '.md';
     const fm = ['---', `tempo: ${MD_FORMAT}`, `id: ${yamlStr(doc.id)}`, `kind: ${doc.kind}`];
@@ -1271,6 +1279,8 @@ Marketing and planning - 3
     if (isFinite(doc.created) && doc.created !== null) fm.push(`created: ${new Date(doc.created).toISOString()}`);
     const prog = Object.entries(doc.progress || {}).filter(([, n]) => typeof n === 'number' && isFinite(n));
     if (prog.length) fm.push('progress:', ...prog.map(([k, n]) => `  ${yamlStr(k)}: ${n}`));
+    const took = tookList(doc);
+    if (took.length) fm.push('took:', ...took.map(([k, e]) => `  ${yamlStr(k)}: [${e.mins}, ${e.planned}]`));
     const folds = Object.keys(doc.folded || {}).filter((k) => doc.folded[k]);
     if (folds.length) fm.push('folded:', ...folds.map((k) => `  - ${yamlStr(k)}`));
     if (doc.zoom) fm.push(`zoom: ${yamlStr(doc.zoom)}`);
@@ -1293,17 +1303,17 @@ Marketing and planning - 3
     const kind = fields.kind === 'plan' || fields.kind === 'project' ? fields.kind : guessKind(typeof fields.name === 'string' ? fields.name : stem, text);
     let name = stem;
     if (typeof fields.name === 'string' && (!file || fitsStem(file, stemFor({ name: fields.name, kind })))) name = fields.name;
-    const progress = fields.progress || {}, folded = {};
+    const progress = fields.progress || {}, took = fields.took || {}, folded = {};
     (fields.folded || []).forEach((k) => { folded[k] = true; });
     const t = fields.created != null ? (isNaN(+fields.created) ? Date.parse(fields.created) : +fields.created) : NaN;
-    return { tempo, id: typeof fields.id === 'string' && fields.id ? fields.id : null, kind, name, text, progress, folded,
+    return { tempo, id: typeof fields.id === 'string' && fields.id ? fields.id : null, kind, name, text, progress, took, folded,
       zoom: typeof fields.zoom === 'string' && fields.zoom ? fields.zoom : null, created: isFinite(t) ? t : null, meta: extra };
   }
 
   // Equal as far as a file can tell (used to verify the migration and the round-trip test).
   const pageKey = (d) => JSON.stringify([d.id, d.kind, d.name || '', d.text, d.created == null ? null : d.created,
     Object.entries(d.progress || {}).filter(([, n]) => typeof n === 'number' && isFinite(n)),
-    Object.keys(d.folded || {}).filter((k) => d.folded[k]), d.zoom || null]);
+    Object.keys(d.folded || {}).filter((k) => d.folded[k]), d.zoom || null, tookList(d)]);
   const samePage = (a, b) => pageKey(a) === pageKey(b);
 
   // ───────────────────────── Pages on disk ─────────────────────────
@@ -1354,7 +1364,7 @@ Marketing and planning - 3
     S.unsynced = S.unsynced.filter((x) => x !== d.id);
     if (trash && onDiskNow() && d.file) removedFiles.push({ id: d.id, file: d.file });
   }
-  const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
+  const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, took: p.took || {}, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
   function newDocFrom(p, file) {
     const taken = (id) => !id || S.docs.some((d) => d.id === id);
     // A file with no id yet is matched by its name until the main window writes one into it.
@@ -1365,9 +1375,9 @@ Marketing and planning - 3
   // ("development - › auth") move to the name the line has now ("development › auth"). Never drops a count.
   const tidyKey = (k) => (typeof k === 'string' ? k.split(KEY_SEP).map((x) => x.replace(/\s+[-–—:|=@]+$/, '') || x).join(KEY_SEP) : k);
   function tidyKeys(d) {
-    for (const map of [d.progress || {}, d.folded || {}]) for (const k of Object.keys(map)) {
+    for (const map of [d.progress || {}, d.folded || {}, d.took || {}]) for (const k of Object.keys(map)) {
       const n = tidyKey(k); if (n === k) continue;
-      map[n] = typeof map[k] === 'number' ? Math.max(map[n] || 0, map[k]) : map[k]; delete map[k];
+      map[n] = typeof map[k] === 'number' ? Math.max(map[n] || 0, map[k]) : map[n] || map[k]; delete map[k];
     }
     d.zoom = tidyKey(d.zoom);
     const r = S.run; if (!r || r.docId !== d.id) return;
@@ -1436,9 +1446,9 @@ Marketing and planning - 3
       if (!d) { const nd = newDocFrom(p, f.file); S.docs.push(nd); if (p.tempo && nd.id === p.id) markWritten([nd]); return; }
       const before = d.text;
       // Only the text changed (the usual outside edit): pomodoros and folds follow renamed lines.
-      const carry = JSON.stringify([d.progress, d.folded, d.zoom || null]) === JSON.stringify([p.progress, p.folded, p.zoom]);
+      const carry = JSON.stringify([d.progress, d.folded, d.zoom || null, tookList(d)]) === JSON.stringify([p.progress, p.folded, p.zoom, tookList(p)]);
       if (carry) carryKeys(d, before, p.text);
-      Object.assign(d, pageFields(p), carry ? { progress: d.progress, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
+      Object.assign(d, pageFields(p), carry ? { progress: d.progress, took: d.took, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
       S.unsynced = S.unsynced.filter((x) => x !== d.id);
       // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
       if (p.tempo && samePage(d, { ...p, id: d.id })) markWritten([d]); else written.delete(d.id);
@@ -1832,7 +1842,7 @@ Marketing and planning - 3
           if (!manual && cue === 'focus' && holdsAt(end)) { hold(r, end); cue = 'held'; break; }
           continue;
         }
-        if (it) (r.log = r.log || []).push({ key: it.key, mins: segTotal() / 60000 + subSpent(r) - leadSpent(r), planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: r.subKey === r.curKey ? r.subBreaks || 0 : 0 });
+        if (it) logTook(r, { key: it.key, mins: segTotal() / 60000 + subSpent(r) - leadSpent(r), planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: r.subKey === r.curKey ? r.subBreaks || 0 : 0 });
         r.subKey = null;
         // Time's up is not done: a focus block that ends unchecked asks (the next block still starts).
         if (it && !it.isBreak) r.ask = { key: it.key, title: it.title, stage: 'q' };
@@ -1951,7 +1961,7 @@ Marketing and planning - 3
         const inBreaks = r.subKey === r.curKey ? r.subBreaks || 0 : 0;
         r.subKey = null;
         // Still on the break before it: it never ran, so there's nothing to log or win, and the break carries on.
-        if (it && !resting) (r.log = r.log || []).push({ key: it.key, mins: spent, planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: inBreaks });
+        if (it && !resting) logTook(r, { key: it.key, mins: spent, planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: inBreaks });
         r.more = null;
         // Checked off (not deleted) while it ran: finishing early is a win.
         const line = it && parseLines(doc.text, 'plan').find((l) => l.type === 'task' && l.key === it.key);
@@ -2100,6 +2110,13 @@ Marketing and planning - 3
   const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
   const ordinal = (n) => ORD[n - 1] || `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
   // How long a plan step really took across the run (a "10 more min" adds to it). null when it never ran.
+  // A block's time this run, kept on the page too (`doc.took`), so a checked line shows it across runs and restarts.
+  // A new run's first entry for a line replaces what an earlier run left.
+  function logTook(r, entry) {
+    (r.log = r.log || []).push(entry);
+    const d = docById(r.docId), e = tookOf(r.log, entry.key); if (!d || !e) return;
+    (d.took = d.took || {})[entry.key] = { mins: Math.round(e.mins * 10) / 10, planned: Math.round(e.planned * 10) / 10 };
+  }
   function tookOf(log, key) {
     const es = (log || []).filter((x) => x.key === key); if (!es.length) return null;
     return { mins: es.reduce((a, x) => a + x.mins, 0), planned: es.reduce((a, x) => a + (x.planned || 0), 0) };
@@ -3736,8 +3753,8 @@ Marketing and planning - 3
     return `${steps.length} done${under ? ` · ${plural(under, 'pomodoro')} under` : ''}`;
   }
   // A plan step checked off: how long it really took, and in mint how early it finished.
-  function planDoneRow(l, log) {
-    const e = tookOf(log, l.key);
+  function planDoneRow(l, log, doc) {
+    const e = tookOf(log, l.key) || (doc && doc.took && doc.took[l.key]);
     if (!e) return { html: `<span class="a-ok">✓</span><span class="a-d">${fmtDur(l.mins)}</span>`, cls: 'done' };
     const early = Math.round(e.planned - e.mins), over = Math.round(e.mins) > Math.round(e.planned);
     return { html: `${early >= 1 ? `<span class="a-early">${fmtDur(early)} early</span>` : ''}<span class="a-ok">✓</span><span class="a-d${over ? ' a-over' : ''}" title="Planned ${fmtDur(l.mins)}">${fmtDur(e.mins)}</span>`, cls: 'done' };
@@ -3864,7 +3881,7 @@ Marketing and planning - 3
         }
         if (l.type !== 'task') return;
         const brk = l.isBreak ? ' b' : '', i = pos.get(l.line);
-        if (l.done) { out[l.line] = planDoneRow(l, log); return; }
+        if (l.done) { out[l.line] = planDoneRow(l, log, doc); return; }
         const due = i != null && planDue(doc, l, i, P, log); if (due) { out[l.line] = due; return; }
         // Above where the run started: untouched, and you can still start there.
         if (i == null && (P.live || P.finished) && aboveRun(doc, l)) { out[l.line] = { html: `${playBtn(doc, l, 'Start the plan here')}<span class="a-d${brk}">${fmtDur(l.mins)}</span>` }; return; }

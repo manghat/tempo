@@ -8,7 +8,7 @@ Tests: `tests/outline.html` 88/88, `tests/editor.html` 47/47, `tests/markdown.te
 - **A confirmed start is now the default.** Every focus block waits for ⌘↵ at full time; breaks still start on their own. Your install was moved over. *Waits if I'm away* and *Starts on its own* are still in Settings.
 - **Starting from a later line leaves the lines above alone.** They aren't in the run: no ✓, no dimming, no "took" time, and they keep their ▶. The run's totals and `? finish` count only from where you started.
 - Drag stays within a page.
-- What "took times lost" meant: when a plan block finishes, its line shows how long it really took (e.g. ✓ 34m, gold if over). Those times live in the run, so starting the plan again from another line started a new run, and the earlier lines' took times disappeared. The lines above a later start are no longer part of the run, so they don't show a ✓ or a time either way. Lines you checked off still show their took time until you start a new run.
+- What "took times lost" meant: when a plan block finishes, its line shows how long it really took (e.g. ✓ 34m, gold if over). Those times live in the run, so starting the plan again from another line started a new run, and the earlier lines' took times disappeared. The lines above a later start are no longer part of the run, so they don't show a ✓ or a time either way. Lines you checked off now keep their took time across runs and relaunches (saved with the page, as `took:` in its file).
 
 ## The calls
 

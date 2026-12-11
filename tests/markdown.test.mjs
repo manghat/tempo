@@ -110,6 +110,7 @@ suite('names and keys', [
     folded: { build: true, 'key: with colon': true, 'off': false }, zoom: 'build › auth',
   }),
   page('project', 'No created', 'x - 1', { created: undefined }),
+  page('plan', 'Took', '✓ Write - 30\n✓ key: odd - 20\nNext - 10', { took: { write: { mins: 34.5, planned: 30 }, 'key: odd': { mins: 12, planned: 20 } } }),
 ]);
 
 // ── Pages from a real state file (a copy): every page must come back identical

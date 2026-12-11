@@ -617,6 +617,18 @@
       try { T.restartPlan(d.id, null, 1); eq('on B focus', [S.run.curKey, S.run.items.length, T.segInfo().isBreak], ['b', 1, false]); }
       finally { S.docs = keepDocs; S.run = keepRun; }
     });
+    check('plan · a checked line keeps its took time in the next run', ({ eq }) => {
+      const d = doc('plan', 'A - 20\nB - 10', {}, { id: 'tookkeep' });
+      const keepDocs = S.docs, keepRun = S.run, keepCur = S.current, keepMode = S.settings.startNext;
+      S.docs = [d]; S.current = d.id; S.settings.startNext = 'auto';
+      try {
+        T.restartPlan(d.id); S.run.segStart = Date.now() - 14 * 60000;
+        d.text = '✓ A - 20\nB - 10'; T.syncRunFromDoc();
+        eq('kept on the page', Math.round(d.took.a.mins), 14);
+        T.restartPlan(d.id);
+        eq('new run, A still shows 14m', [S.run.log.length, /14m/.test(T.ledgerRows(d)[0].html)], [0, true]);
+      } finally { S.docs = keepDocs; S.run = keepRun; S.current = keepCur; S.settings.startNext = keepMode; }
+    });
     check('plan · starting at a later line leaves the lines above it alone', ({ eq }) => {
       const d = doc('plan', 'A - 20\nB - 10\nC - 15', {}, { id: 'fromline' });
       const keepDocs = S.docs, keepRun = S.run, keepCur = S.current;

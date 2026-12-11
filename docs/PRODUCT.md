@@ -118,7 +118,7 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 - **Clicking a bullet opens that line as its own page** (zoom), like a link in Dynalist: breadcrumbs above, the line itself as an editable heading with its total. ⌘. does the same from the keyboard. ⌘⇧., Esc (when not typing), the back arrow or the breadcrumbs go back up. (⌘[ did too until Dec 2026; it's now Back, below. In the menu bar panel, which has no history, ⌘[ still goes up a level.) Zooming slides in from the right, going back from the left (0.24s). Folding moved to a small chevron that appears to the left of a parent's bullet on hover (⌥-click on a bullet also folds).
 - Tab still types ` - ` after a bare name (decided earlier); Tab again turns it into an indent; ⌥Tab always indents. ⌘] stays Finish Block.
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
-- Plans log how long each block really took; done lines and the done screen show it (gold when over). Questions indented under a branch answer for that branch.
+- Plans log how long each block really took; done lines and the done screen show it (gold when over). A checked line keeps its took time across runs, restarts and relaunches (owner, Dec 2026): it's saved with the page. Running the line again replaces it. Questions indented under a branch answer for that branch.
 
 ## Drag to move (built, Dec 2026)
 The owner: "I want to be able to drag and drop re-arrange the items." Details: `docs/handoff/15-drag.REPORT.md`.
