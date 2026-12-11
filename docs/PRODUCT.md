@@ -244,6 +244,17 @@ The owner: "We should have a back option. I notice I want to go back to the prev
 - **Two-finger swipe** (owner: try it): in the Mac app, a sideways two-finger swipe goes Back / Forward when System Settings → Trackpad → *Swipe between pages* allows two fingers, as in Safari. It's done natively, not with WebKit's own back gesture (that drives the web view's history with a page snapshot and would fight the editor). Only a gesture that starts clearly sideways is taken; the page never scrolls sideways, so nothing is lost. There's no slide animation yet: it goes when you lift your fingers.
 - View state for the session: never saved, never changes the text. Main window only; the menu bar panel has no history.
 
+## Markdown in the editor (built, Dec 2026)
+The owner: "let's make it fully markdown compatible": code blocks with copy, dash to bullets and headings, ⌘K for links. Their picks: headings everywhere, marks hidden until the caret is in them, `- ` drawn as a bullet.
+- **Every mark stays in the text** (and the file); it's only drawn differently. Like a link's brackets, `**`, `*`, `~~`, `` ` ``, `#` and `>` hide until the caret is in them.
+- **Headings**: `# ` to `###### ` at any depth read as headings (bigger, bold). They're still never a step. `//` and `#` before a digit or symbol stay quiet comments; `#word` is still a tag.
+- **Inline**: `**bold**` / `__bold__`, `*italic*` / `_italic_`, `~~struck~~`, `` `code` ``. Never inside a link or web address. Titles in the timer, breadcrumbs and notifications drop the marks.
+- **Lists**: `- ` / `* ` draw as a bullet, `1. ` as its number. Enter carries the list on (`2. ` after `1. `); Enter on an empty item drops its mark.
+- **Checkboxes**: `- [ ] ` is a box you click (or ⌘⇧↵) to tick; `- [x] ` is done like `✓ `. A step can be a checkbox: `- [ ] Write - 20` still runs.
+- **Code blocks**: a ``` (or ~~~) fence with an optional language. Typing ``` then Enter closes it for you. Lines inside are code: never steps, tags or links, and they ride under the fence like children. A quiet panel sits behind it with **Copy** at the top right. Only a closed fence makes a block, so typing one never turns the rest of the page into code on the way. In the file it's a real fence (under a line, a list item's fence), so other Markdown apps show it as code.
+- `> quote` and `---` rules are drawn too.
+- **Keys**: ⌘K makes a link (the selection is the label and the caret goes where the address goes; a selected address becomes the address; in a link, it selects the address). ⌘B bold, ⌘I italic, ⌘E inline code; each takes its mark off again if it's already there.
+
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.
 - Sounds were designed in code; the owner hasn't given feedback on them yet.

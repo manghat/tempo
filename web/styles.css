@@ -990,6 +990,17 @@ body.pip .pn-msg { width: 100%; text-align: left; }
 .ledger.compact .a-play { width: 19px; height: 19px; } .ledger.compact .a-slot { width: 19px; }
 .ledger.compact .a-play svg { width: 9px; height: 9px; }
 .ledger.compact .a-live { padding: 4px 8px; font-size: 12px; }
+/* A line's ▶ asking "Switch?" while another block runs: a pill that fits its word and stays out until it's answered
+   or times out, even once the pointer leaves the line (it used to squeeze the word into the 24px circle and fade). */
+.ledger .ans-row .a-play.armed {
+  width: auto; padding: 0 10px; border-radius: 999px; opacity: 1; transform: none;
+  font: 600 12px/1 var(--sans); white-space: nowrap; color: var(--on-accent);
+  background: linear-gradient(135deg, var(--armed-a), var(--armed-b));
+  animation: armIn .22s var(--spring);
+}
+.ledger.compact .ans-row .a-play.armed { padding: 0 8px; font-size: 11px; }
+@keyframes armIn { from { transform: scale(.8); opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .ledger .ans-row .a-play.armed { animation: none; } }
 
 /* ═════════════════════════ Menu bar panel: settings folded away ═════════════════════════ */
 .p-more summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
@@ -1557,3 +1568,44 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
   .lg-ghost, .lg-ghost.up, .lg-drop, .lg-mirror .ln.ln-lift { transition: none; }
   .lg-ghost.up { scale: none; }
 }
+
+/* ═════════════════════════ Markdown in the editor (docs/PRODUCT.md, "Markdown in the editor") ═════════════════════════
+   Every mark stays in the text; it's only drawn differently. A .md-tok's marks (.md-mk) hide until the caret is in it
+   (.open, from reveal()), like a link's brackets. */
+.md-mk { display: none; }
+.md-tok.open > .md-mk, .zc-title:focus .md-mk { display: inline; color: var(--faint); font-weight: 400; font-style: normal; text-decoration: none; }
+.md-b { font-weight: 700; }
+.md-i { font-style: italic; }
+.md-s { text-decoration: line-through; text-decoration-color: rgb(var(--rule) / .45); }
+.md-code { font-family: var(--mono); font-size: .9em; padding: .05em .25em; border-radius: 4px; background: rgb(var(--ink) / .08); color: var(--text); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.md-code > .md-mk { color: var(--faint); }
+.md-h { font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+.md-h1 { font-size: 1.45em; }
+.md-h2 { font-size: 1.25em; }
+.md-h3 { font-size: 1.1em; }
+.md-h4, .md-h5, .md-h6 { color: var(--text-2); }
+.md-q { color: var(--text-2); font-style: italic; border-left: 3px solid rgb(var(--rule) / .22); padding-left: .55em; }
+.md-hr { display: inline-block; width: calc(100% - 2px); color: transparent; vertical-align: top;
+  background: linear-gradient(transparent calc(50% - .5px), rgb(var(--rule) / .2) calc(50% - .5px), rgb(var(--rule) / .2) calc(50% + .5px), transparent calc(50% + .5px)); }
+.md-hr.open { color: var(--faint); background: none; width: auto; }
+/* `- ` and `* ` draw as a bullet; the dash is still there for the caret and the file. */
+.md-li { position: relative; color: transparent; }
+.md-li::before { content: '•'; position: absolute; left: 0; right: 0; text-align: center; color: var(--muted); }
+.md-num { color: var(--muted); }
+/* `- [ ] ` draws as a box (the text shrinks to make room, and stays selectable). Click or ⌘⇧↵ ticks it. */
+.md-box { position: relative; display: inline-block; font-size: .5em; min-width: 3.2em; color: transparent; cursor: pointer; vertical-align: baseline; }
+.md-box::before { content: ''; position: absolute; left: .2em; top: 50%; width: calc(var(--fs, 17px) * .82); height: calc(var(--fs, 17px) * .82); transform: translateY(-58%);
+  border: 1.5px solid rgb(var(--rule) / .45); border-radius: 4px; box-sizing: border-box; transition: background .15s, border-color .15s; }
+.md-box:hover::before { border-color: var(--focus-b); }
+.md-box.on::before { background: var(--break-ink); border-color: var(--break-ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.3 2.2 4.5-4.8' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 100% 100%; }
+/* Code blocks: the code font on a quiet panel; fences stay visible, faintly. Copy sits at the top right. */
+.lg-mirror .ln-code { font-family: var(--mono); font-size: .86em; font-weight: 400; }
+.md-fence { color: var(--faint); }
+.md-cl { color: var(--text); }
+.lg-codebg { position: absolute; border-radius: 8px; background: rgb(var(--ink) / .045); box-shadow: inset 0 0 0 1px rgb(var(--rule) / .08); }
+.lg-copy { position: absolute; right: 6px; height: var(--lh); display: flex; align-items: center; padding: 0 9px; pointer-events: auto;
+  font: 500 11.5px/1 var(--sans); color: var(--muted); opacity: .55; transition: opacity .15s, color .15s; }
+.lg-copy:hover { opacity: 1; color: var(--text); }
+.lg-copy.done { opacity: 1; color: var(--break-ink); }

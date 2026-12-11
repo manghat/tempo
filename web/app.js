@@ -209,8 +209,56 @@ Marketing and planning - 3
   const tagsOf = (t) => [...t.matchAll(TAG_RE)].map((m) => m[2].toLowerCase());
   // A tag covers itself and everything nested under it: #work matches #work/clients.
   const tagHas = (tags, tag) => !!tags && tags.some((x) => x === tag || x.startsWith(tag + '/'));
-  // How a line reads outside the editor (timer, breadcrumbs): links show their text, not their brackets.
-  const plainText = (s) => s.replace(WIKI_RE, (_, t) => t.split(LINK_SEP_RE).pop()).replace(MDLINK_RE, '$1');
+  // Markdown in the text (docs/PRODUCT.md, "Markdown in the editor"). Emphasis is found in plain text only: never inside
+  // `code`, a link or a web address, so an address with underscores or stars stays whole.
+  const MD_CODE_RE = /(`+)(?!`)(.*?[^`])\1(?!`)/g;
+  const MD_EMPH = [
+    [/\*\*(?=\S)(.*?\S)\*\*/g, '**', 'md-b'],
+    [/(?<![\p{L}\p{N}_])__(?=\S)(.*?\S)__(?![\p{L}\p{N}_])/gu, '__', 'md-b'],
+    [/~~(?=\S)(.*?\S)~~/g, '~~', 'md-s'],
+    [/(?<![*\\])\*(?=[^\s*])(.*?[^\s*\\])\*(?!\*)/g, '*', 'md-i'],
+    [/(?<![\p{L}\p{N}_\\])_(?=[^\s_])(.*?[^\s_])_(?![\p{L}\p{N}_])/gu, '_', 'md-i'],
+  ];
+  // The places in a line where emphasis can't start: links and web addresses, as [start, end) pairs.
+  function linkSpans(s) {
+    const out = [];
+    for (const re of [WIKI_RE, MDLINK_RE, URL_RE]) for (const m of s.matchAll(re)) {
+      const a = m.index, b = a + m[0].length;
+      if (!out.some(([x, y]) => a < y && b > x)) out.push([a, b]);
+    }
+    return out.sort((x, y) => x[0] - y[0]);
+  }
+  // Plain words with their emphasis markers dropped (titles, breadcrumbs, the timer): **Write** the _copy_ → Write the copy.
+  function stripEmph(s) {
+    let out = '', i = 0;
+    const plain = (t) => MD_EMPH.reduce((x, [re]) => x.replace(re, '$1'), t);
+    for (const [a, b] of linkSpans(s)) { out += plain(s.slice(i, a)) + s.slice(a, b); i = b; }
+    return out + plain(s.slice(i));
+  }
+  // How a line reads outside the editor (timer, breadcrumbs): links show their text, not their brackets; no Markdown marks.
+  const plainText = (s) => stripEmph(s.replace(MD_CODE_RE, '$2')).replace(WIKI_RE, (_, t) => t.split(LINK_SEP_RE).pop()).replace(MDLINK_RE, '$1');
+  // A code fence: ``` or ~~~ (three or more), then an optional language. Only a fence that's closed makes a code block,
+  // so typing ``` never turns the rest of the page into code (and its steps out of the run) on the way.
+  const FENCE_RE = /^(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
+  // The Markdown list marks a line can start with: `- `, `* `, `+ `, `1. `, and a checkbox `- [ ] ` / `- [x] `.
+  const MD_BOX_RE = /^[-*+]\s+\[( |x|X)\](?=\s|$)\s*/;
+  // Which lines are in a code block: index → { role: open|body|close, at: the opening line, lang }. A fence closes on a
+  // line of the same character, at least as long, with nothing after it.
+  function codeFences(raws) {
+    const out = {};
+    for (let i = 0; i < raws.length; i++) {
+      const m = raws[i].trim().match(FENCE_RE); if (!m) continue;
+      const ch = m[1][0], n = m[1].length;
+      let j = i + 1;
+      while (j < raws.length) { const c = raws[j].trim(); if (c.length >= n && c[0] === ch && new RegExp(`^\\${ch}{${n},}$`).test(c)) break; j++; }
+      if (j >= raws.length) continue; // never closed: not a code block (yet)
+      out[i] = { role: 'open', at: i, lang: m[2] || '' };
+      for (let k = i + 1; k < j; k++) out[k] = { role: 'body', at: i };
+      out[j] = { role: 'close', at: i };
+      i = j;
+    }
+    return out;
+  }
   const isQuestion = (t) => /^\?/.test(t);
   function taskMatch(line) {
     const m = line.match(SEP_RE) || line.match(UNIT_RE);
@@ -259,14 +307,23 @@ Marketing and planning - 3
   function parseLines(text, kind) {
     const st = S.settings, mk = `${kind}|${st.pomo}|${st.short}|${st.long}|${st.longEvery}|${text}`;
     if (parseMemo.has(mk)) return parseMemo.get(mk);
-    const L = (text || '').split('\n').map((raw, i) => {
+    const raws = (text || '').split('\n'), fences = codeFences(raws);
+    const L = raws.map((raw, i) => {
       const t = raw.trim();
       const l = { line: i, ind: t ? indentOf(raw) : -1, parent: -1, end: i, depth: 0, kids: false, own: false, done: false };
+      // A code block's lines are code: never a step, a tag or a link, and they ride under the fence that opens them.
+      const fc = fences[i];
+      if (fc) return Object.assign(l, { type: 'code', fence: fc.role, lang: fc.lang, at: fc.at, tags: [], name: t.toLowerCase(), title: fc.role === 'open' ? (fc.lang || 'code') : t });
       if (!t) return Object.assign(l, { type: 'blank' });
       l.tags = tagsOf(t);
-      if (isComment(t)) return Object.assign(l, { type: 'comment', name: t.toLowerCase(), title: plainText(t.replace(/^(#+|\/\/)\s*/, '')) });
+      if (isComment(t)) {
+        const h = t.match(/^(#{1,6})(?:\s|$)/);
+        return Object.assign(l, { type: 'comment', heading: h ? h[1].length : 0, name: t.toLowerCase(), title: plainText(t.replace(/^(#+|\/\/)\s*/, '')) });
+      }
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
-      const own = DONE_RE.test(t), line = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim();
+      // `- [x] ` is checked like `✓ `; `- [ ] ` is a checkbox not ticked yet. Either way the box isn't part of the name.
+      const box = t.match(MD_BOX_RE);
+      const own = box ? box[1] !== ' ' : DONE_RE.test(t), line = (box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim();
       // A separator still waiting for its number ("Development - ") isn't part of the name.
       const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
       Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(plainText(label)) });
@@ -288,6 +345,14 @@ Marketing and planning - 3
     const stack = [];
     L.forEach((l, i) => {
       if (l.type === 'blank') return;
+      // Inside a code block: a child of its opening fence, whatever its indentation, and never anyone's parent.
+      if (l.type === 'code' && l.fence !== 'open') {
+        const P = L[l.at];
+        l.parent = l.at; l.depth = P.depth + 1; P.kids = true; l.done = P.done;
+        l.path = [...P.path, P.title]; l.key = P.key + KEY_SEP + '\u0000' + (i - l.at);
+        for (let a = l.at; a >= 0; a = L[a].parent) L[a].end = i;
+        return;
+      }
       while (stack.length && L[stack[stack.length - 1]].ind >= l.ind) stack.pop();
       const p = stack.length ? stack[stack.length - 1] : -1;
       if (p >= 0) {
@@ -636,11 +701,13 @@ Marketing and planning - 3
   // Returns { text, delta } (characters added per line, for the caret) or null.
   function toggleChecks(text, kind, fs) {
     const raws = text.split('\n'), L = parseLines(text, kind), delta = new Map();
-    fs = fs.filter((f) => L[f] && !['blank', 'q', 'comment'].includes(L[f].type));
+    fs = fs.filter((f) => L[f] && !['blank', 'q', 'comment', 'code'].includes(L[f].type));
     if (!fs.length) return null;
     const lead = (f) => raws[f].match(/^[ \t]*/)[0];
-    const on = (f) => { if (L[f].own) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
-    const off = (f) => { if (!L[f].own || delta.has(f)) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
+    // A Markdown checkbox (`- [ ] `) is ticked in place; any other line gets a ✓ in front.
+    const box = (f, ch) => { const w = lead(f), m = raws[f].slice(w.length).match(MD_BOX_RE); if (!m) return false; const at = w.length + m[0].indexOf('[') + 1; raws[f] = raws[f].slice(0, at) + ch + raws[f].slice(at + 1); delta.set(f, 0); return true; };
+    const on = (f) => { if (L[f].own || box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
+    const off = (f) => { if (!L[f].own || delta.has(f) || box(f, ' ')) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
     if (!fs.every((f) => L[f].done)) { fs.forEach(on); return { text: raws.join('\n'), delta }; }
     const path = new Set(fs), above = new Set();
     fs.forEach((f) => { for (let a = L[f].parent; a >= 0; a = L[a].parent) { path.add(a); above.add(a); } });
@@ -648,7 +715,7 @@ Marketing and planning - 3
     // Everything else that was done under a reopened line keeps its own ✓.
     above.forEach((a) => {
       if (!L[a].done || fs.includes(a)) return;
-      L.forEach((c) => { if (c.parent === a && !path.has(c.line) && !['blank', 'q', 'comment'].includes(c.type)) on(c.line); });
+      L.forEach((c) => { if (c.parent === a && !path.has(c.line) && !['blank', 'q', 'comment', 'code'].includes(c.type)) on(c.line); });
     });
     return { text: raws.join('\n'), delta };
   }
@@ -803,23 +870,60 @@ Marketing and planning - 3
     .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`); // data-t: Settings → Tags tints
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column.
+  // Markdown inline: `code`, **bold**, *italic*, ~~struck~~. Each is a .md-tok whose markers (.md-mk) hide until the caret
+  // is in it (the editor's reveal() adds .open), like a link's brackets. Every character of the text stays in the DOM, so
+  // offsets, the caret and copying are untouched. Links, addresses and code are never searched for emphasis.
+  const mdTok = (cls, mk, inner, mk2 = mk) => `<span class="md-tok ${cls}"><span class="md-mk">${esc(mk)}</span>${inner}<span class="md-mk">${esc(mk2)}</span></span>`;
+  function mdEmph(s) {
+    let best = null;
+    for (const [re, mk, cls] of MD_EMPH) { re.lastIndex = 0; const m = re.exec(s); if (m && (!best || m.index < best.m.index)) best = { m, mk, cls }; }
+    if (!best) return decorate(esc(s));
+    const { m, mk, cls } = best;
+    return decorate(esc(s.slice(0, m.index))) + mdTok(cls, mk, mdEmph(m[1])) + mdEmph(s.slice(m.index + m[0].length));
+  }
+  function mdInline(s) {
+    const plain = (t) => { let o = '', j = 0; for (const [a, b] of linkSpans(t)) { o += mdEmph(t.slice(j, a)) + decorate(esc(t.slice(a, b))); j = b; } return o + mdEmph(t.slice(j)); };
+    let out = '', i = 0;
+    for (const m of s.matchAll(MD_CODE_RE)) { out += plain(s.slice(i, m.index)) + mdTok('md-code', m[1], esc(m[2])); i = m.index + m[0].length; }
+    return out + plain(s.slice(i));
+  }
+  // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
+  // reads as the total, which is in the answer column.
   function hlLine(raw, kind, estimate) {
     const t = raw.trim();
     if (!t) return esc(raw);
-    const dm = !isComment(t) && !isQuestion(t) && raw.match(/^([ \t]*)(✓|✔|\[x\])(\s*)/i);
-    if (dm) return `${esc(dm[1])}<span class="hl-check">${esc(dm[2])}</span>${esc(dm[3])}<span class="hl-done">${hlLine(raw.slice(dm[0].length), kind, estimate)}</span>`;
-    if (isComment(t)) return `<span class="hl-comment">${decorate(esc(raw))}</span>`;
+    const ws = raw.match(/^[ \t]*/)[0], body = raw.slice(ws.length);
     if (isQuestion(t)) return `<span class="hl-q">${esc(raw)}</span>`;
+    if (isComment(t)) {
+      // `# `…`###### ` is a heading (still never a step); `//` and `#` before a digit or symbol stay quiet comments.
+      const h = body.match(/^(#{1,6})(\s+|$)/);
+      if (h) return `${esc(ws)}<span class="md-tok md-h md-h${h[1].length}"><span class="md-mk">${esc(h[0])}</span>${mdInline(body.slice(h[0].length))}</span>`;
+      return `<span class="hl-comment">${decorate(esc(raw))}</span>`;
+    }
+    if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(body)) return `${esc(ws)}<span class="md-tok md-hr">${esc(body)}</span>`;
+    if (/^>(\s|$)/.test(body)) { const q = body.match(/^>\s?/)[0]; return `${esc(ws)}<span class="md-tok md-q"><span class="md-mk">${esc(q)}</span>${mdInline(body.slice(q.length))}</span>`; }
+    // A checkbox is drawn as a box you can click; `- ` and `* ` as a bullet; `1. ` as its number. The marks stay in the text.
+    const bx = body.match(MD_BOX_RE);
+    if (bx) {
+      const on = bx[1] !== ' ', rest = hlLine(body.slice(bx[0].length), kind, estimate);
+      return `${esc(ws)}<span class="md-box${on ? ' on' : ''}" title="${on ? 'Uncheck' : 'Check off'}  ⌘⇧↵">${esc(bx[0])}</span>${on ? `<span class="hl-done">${rest}</span>` : rest}`;
+    }
+    const li = body.match(/^([-*+])(\s+)/) || body.match(/^(\d+[.)])(\s+)/);
+    if (li) return `${esc(ws)}<span class="${/\d/.test(li[1]) ? 'md-num' : 'md-li'}">${esc(li[1])}</span>${esc(li[2])}${hlLine(body.slice(li[0].length), kind, estimate)}`;
+    const dm = body.match(/^(✓|✔|\[x\])(\s*)/i);
+    if (dm) return `${esc(ws)}<span class="hl-check">${esc(dm[1])}</span>${esc(dm[2])}<span class="hl-done">${hlLine(body.slice(dm[0].length), kind, estimate)}</span>`;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
-    if (!m || !m[1].trim()) return `<span class="hl-note">${decorate(esc(raw))}</span>`;
+    if (!m || !m[1].trim()) return `<span class="hl-note">${mdInline(raw)}</span>`;
     const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
-    const pre = decorate(esc(m[1]))
+    const pre = mdInline(m[1])
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
     return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
   }
+  // A line in a code block: plain text in the code font. Fences stay visible, quietly, so the block is easy to edit.
+  const codeHTML = (raw, l) => (l.fence === 'body' ? `<span class="md-cl">${esc(raw)}</span>` : `<span class="md-fence">${esc(raw)}</span>`);
   // A bare number shows the page's unit as faint text after it, the letter you'd type (`3 p`, `20 m`; a break word is
   // always `m`). It's drawn by CSS from data-u, so it isn't in the text: offsets, the caret and copying never see it
   // (docs/MODES.md, "One language on every page"). The CSS keeps a space before it, so `20 m` never reads as typed `20m`.
@@ -838,6 +942,17 @@ Marketing and planning - 3
       || scan(MDLINK_RE, (m) => ({ kind: 'url', value: web(m[2]), start: m.index, end: m.index + m[0].length }))
       || scan(URL_RE, (m) => ({ kind: 'url', value: web(m[0]), start: m.index, end: m.index + m[0].length }))
       || scan(TAG_RE, (m) => ({ kind: 'tag', value: m[2].toLowerCase(), start: m.index + m[1].length, end: m.index + m[0].length }));
+  }
+  // Put text on the clipboard from a click (Copy on a code block). The async API where it's allowed, else a hidden field.
+  function copyText(t) {
+    try { if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).catch(() => copyOld(t)); return; } } catch (e) {}
+    copyOld(t);
+  }
+  function copyOld(t) {
+    const a = document.activeElement, f = document.createElement('textarea');
+    f.value = t; f.setAttribute('readonly', ''); f.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.append(f); f.select(); try { document.execCommand('copy'); } catch (e) {}
+    f.remove(); if (a && a.focus) a.focus({ preventScroll: true });
   }
   function openURL(u) { if (isNative) native({ type: 'openURL', url: u }); else window.open(u, '_blank', 'noopener'); }
 
@@ -1175,12 +1290,55 @@ Marketing and planning - 3
     if (!ws && isComment(c) && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
     else if (c.startsWith('✓ ')) out = `${ws}- [x] ${c.slice(2)}`;
     else if (MD_KEEP.test(c)) out = raw;
+    else if (MD_BOX_RE.test(c)) out = `${ws}- ${c}`; // a checkbox typed in the text keeps its own box
     else if (isOpenTask(c)) out = `${ws}- [ ] ${c}`;
     else out = `${ws}- ${c}`;
     return mdReadLine(out) === raw ? out : `${ws}+ ${c}`;
   }
-  const textToBody = (text) => text.split('\n').map(mdWriteLine).join('\n') + '\n';
-  const bodyToText = (body) => body.replace(/\n$/, '').split('\n').map(mdReadLine).join('\n');
+  // A code block is written as a real fence, so it reads as code in any Markdown app: at the left edge exactly as it is;
+  // under a line, as a list item's fence (`- ```js`, its lines two spaces further in). The rest goes line by line. If the
+  // file wouldn't read back exactly, the whole page is written line by line instead, as before code blocks.
+  function textToBody(text) {
+    const raws = text.split('\n'), F = codeFences(raws), out = [];
+    for (let i = 0; i < raws.length; i++) {
+      const f = F[i];
+      if (!f || f.role !== 'open') { out.push(mdWriteLine(raws[i])); continue; }
+      const ws = raws[i].match(/^[ \t]*/)[0];
+      let j = i; while (F[j + 1] && F[j + 1].at === i) j++;
+      const block = raws.slice(i, j + 1);
+      if (!ws) out.push(...block);
+      else if (block.slice(1).every((r) => !r.trim() || r.startsWith(ws))) out.push(`${ws}- ${raws[i].slice(ws.length)}`, ...block.slice(1).map((r) => (r.trim() ? `${ws}  ${r.slice(ws.length)}` : r)));
+      else out.push(...block.map(mdWriteLine));
+      i = j;
+    }
+    const body = out.join('\n') + '\n';
+    return bodyToText(body) === text ? body : text.split('\n').map(mdWriteLine).join('\n') + '\n';
+  }
+  function bodyToText(body) {
+    const ls = body.replace(/\n$/, '').split('\n'), out = [];
+    for (let i = 0; i < ls.length; i++) {
+      const m = ls[i].match(/^([ \t]*)(- )?((`{3,}|~{3,}).*)$/);
+      // A fence at the left edge (no `- `), or a list item's fence: find its closing line, written the same way.
+      const ws = m ? m[1] : '', item = m && !!m[2], pre = item ? ws + '  ' : '';
+      if (m && (item ? true : !ws) && FENCE_RE.test(m[3].trim())) {
+        const ch = m[4][0], n = m[4].length, close = new RegExp(`^\\${ch}{${n},}$`);
+        let j = i + 1, ok = false;
+        for (; j < ls.length; j++) {
+          const r = ls[j];
+          if (r.trim() && !r.startsWith(pre)) break;
+          // (A body written line by line never has a line that is only a fence, so it can't be mistaken for one.)
+          if (close.test(r.trim())) { ok = true; break; }
+        }
+        if (ok) {
+          out.push(item ? ws + m[3] : ls[i]);
+          for (let k = i + 1; k <= j; k++) out.push(item && ls[k].trim() ? ws + ls[k].slice(pre.length) : ls[k]);
+          i = j; continue;
+        }
+      }
+      out.push(mdReadLine(ls[i]));
+    }
+    return out.join('\n');
+  }
 
   // Markdown that Dynadoro didn't write: headings become parents, list markers go, checkboxes become ✓.
   function foreignToText(body) {
@@ -2737,20 +2895,21 @@ Marketing and planning - 3
     }
     // A link shows as its label; its brackets (and a web link's address) come back while the caret is in it.
     // Only a class changes, so the text nodes, and the caret in them, stay put.
-    let openEl = null;
+    // Markdown marks work the same way (.md-tok): every token the caret touches on its line opens, nested ones included.
+    let openEls = [];
     function reveal() {
-      let el = null;
+      const els = [];
       if (focused() && domVal === val && !composing) {
-        const p = back ? s0 : s1, k = lineOf(p), c = p - lineStart(k), line = val.slice(lineStart(k), lineEnd(k));
-        if (line.includes('[')) {
-          const toks = [...line.matchAll(WIKI_RE), ...line.matchAll(MDLINK_RE)].sort((x, y) => x.index - y.index);
-          const i = toks.findIndex((m) => c >= m.index && c <= m.index + m[0].length);
-          if (i >= 0 && ce.children[k]) el = ce.children[k].querySelectorAll('.hl-wiki, .hl-mdl')[i] || null;
+        const p = back ? s0 : s1, k = lineOf(p), c = p - lineStart(k) - leadAt(k), line = ce.children[k];
+        const toks = line ? line.querySelectorAll('.md-tok, .hl-wiki, .hl-mdl') : [];
+        if (toks.length) {
+          const r = document.createRange();
+          toks.forEach((el) => { r.setStart(line, 0); r.setEndBefore(el); const a = r.toString().length; if (c >= a && c <= a + el.textContent.length) els.push(el); });
         }
       }
-      if (el === openEl) return;
-      if (openEl) openEl.classList.remove('open');
-      openEl = el; if (el) el.classList.add('open');
+      if (els.length === openEls.length && els.every((x, i) => x === openEls[i])) return;
+      openEls.forEach((x) => x.classList.remove('open'));
+      openEls = els; els.forEach((x) => x.classList.add('open'));
     }
 
     const ed = {
@@ -2852,8 +3011,8 @@ Marketing and planning - 3
         const ls = val.split('\n');
         touched = patchMirror(ls.map((raw, k) => {
           const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
-          const html = hlLine(raw.slice(n), d.kind, est[f]);
-          return [`ln ${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
+          const lc = f >= 0 && L[f] && L[f].type === 'code' ? L[f] : null, html = lc ? codeHTML(raw.slice(n), lc) : hlLine(raw.slice(n), d.kind, est[f]);
+          return [`ln ${lc ? `ln-code ln-code-${lc.fence} ` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
             (hit ? markHTML(html, hitRanges(raw.slice(n), terms)) : html) || '<br>', n];
         }));
         domVal = val;
@@ -2867,7 +3026,7 @@ Marketing and planning - 3
       }
       host.classList.toggle('empty', !val);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
-      host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids));
+      host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids && L[f].type !== 'code'));
       layoutAnswers(d, L);
       renderCrumbs(d, L);
       placeGrip();
@@ -2911,8 +3070,16 @@ Marketing and planning - 3
         else if (l && glow.get(l.key) > Date.now()) b += `<div class="band glow" style="top:${top}px;height:${el.offsetHeight}px"></div>`;
         // Nested lines get a bullet where their text starts. Parents get one too, even at the top, since clicking
         // it opens them; top-level lines with nothing under them stay bare.
+        // A code block: a quiet panel behind it, and Copy on its first line.
+        if (l && l.type === 'code' && l.fence === 'open') {
+          let m = k; while (m + 1 < v.vis.length && L[v.vis[m + 1]] && L[v.vis[m + 1]].at === l.line) m++;
+          const x0 = Math.round((shown[k] ? shown[k][2] : 0) * col), y1 = lines[m].offsetTop + lines[m].offsetHeight;
+          const bx = textEl.offsetLeft + 14 + x0 - 8; // .lg-bands starts 14px left of the ledger; the text column starts at offsetLeft
+          b += `<div class="lg-codebg" style="top:${top}px;height:${y1 - top}px;left:${bx}px;width:${textEl.offsetWidth - x0 + 12}px"></div>`;
+          g += `<button class="lg-copy" data-k="${k}" style="top:${top}px" title="Copy the code" aria-label="Copy the code">Copy</button>`;
+        }
         const atTop = l && (l.parent < 0 || l.parent === v.root);
-        if (!outlined || !l || l.type === 'blank' || (atTop && (!l.kids || l.type === 'q'))) continue;
+        if (!outlined || !l || l.type === 'blank' || l.type === 'code' || (atTop && (!l.kids || l.type === 'q'))) continue;
         const x = Math.round((shown[k] ? shown[k][2] : 0) * col);
         // A filtered page hides what didn't match: a parent whose children are all hidden reads as folded.
         // So does a parent whose children are all done and hidden.
@@ -3214,11 +3381,39 @@ Marketing and planning - 3
         if (l && l.kids && !(d.folded || {})[l.key] && ed.view.lines[k + 1] != null && ed.view.vis[k + 1] <= l.end) nl = ed.view.lines[k + 1].match(/^[ \t]*/)[0];
         else if (l && l.kids && !(d.folded || {})[l.key] && ed.view.hidden) nl = lead + '\t\t'; // its children are all done and hidden
       }
-      const bm = line.slice(lead.length).replace(DONE_RE, '').match(/^([-*•])\s+\S/);
-      if (bm && nl === lead) nl += bm[1] + ' ';
+      // Markdown lists carry on: `- ` and `* `, `- [ ] ` (unticked), `1. ` → `2. `. Enter on an empty item drops its mark.
+      // In a code block nothing carries on but the indentation.
+      const body = line.slice(lead.length), pl = d && !ed.view.empty ? parseLines(d.text, d.kind)[ed.view.vis[k]] : null, inCode = !!pl && pl.type === 'code';
+      if (!inCode && st === en && st === le && /^(?:[-*+•]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+)$/.test(body)) return replace(ls + lead.length, le, '', 'struct');
+      // ``` then Enter opens a code block: the closing fence comes with it, and the caret goes inside.
+      const fm = !inCode && st === en && st === le && body.match(/^(`{3,}|~{3,})[^`]*$/);
+      if (fm) { replace(st, st, '\n' + lead + '\n' + lead + fm[1], 'struct'); return setSel(st + 1 + lead.length); }
+      if (!inCode && nl === lead) {
+        const bx = body.match(MD_BOX_RE), bm = body.replace(DONE_RE, '').match(/^([-*+•])\s+\S/), nm = body.match(/^(\d+)([.)])\s+\S/);
+        if (bx) nl += body.slice(0, bx[0].indexOf('[')) + '[ ] '; else if (bm) nl += bm[1] + ' '; else if (nm) nl += `${+nm[1] + 1}${nm[2]} `;
+      }
       // Splitting before a space starts the new line on the word (a leading space would read as indentation).
       let to = en; while (to < le && (v[to] === ' ' || v[to] === '\t')) to++;
       replace(st, to, '\n' + nl, 'struct');
+    }
+    // Wrap the selection in a Markdown mark (or take it off again if it's already wrapped). No selection: an empty pair.
+    function wrapMd(mk) {
+      const a = s0, b = s1, sel = val.slice(a, b), n = mk.length; if (sel.includes('\n')) return;
+      if (val.slice(a - n, a) === mk && val.slice(b, b + n) === mk && (mk !== '*' || (val[a - n - 1] !== '*' && val[b + n] !== '*'))) { replace(a - n, b + n, sel, 'struct'); return setSel(a - n, b - n); }
+      if (sel.length > 2 * n && sel.startsWith(mk) && sel.endsWith(mk)) { replace(a, b, sel.slice(n, -n), 'struct'); return setSel(a, b - 2 * n); }
+      replace(a, b, mk + sel + mk, 'struct'); setSel(a + n, b + n);
+    }
+    // ⌘K: the selection becomes a link's label, with the caret where the address goes; a selected address becomes the
+    // address, with the caret on the label. In a link already, it selects the address so you can paste over it.
+    function linkKey() {
+      const a = s0, b = s1, sel = val.slice(a, b); if (sel.includes('\n')) return;
+      const k = lineOf(a), ls = lineStart(k), line = val.slice(ls, lineEnd(k));
+      for (const m of line.matchAll(MDLINK_RE)) {
+        const x = ls + m.index; if (a < x || b > x + m[0].length) continue;
+        const u = x + m[0].lastIndexOf('(') + 1; return setSel(u, x + m[0].length - 1);
+      }
+      if (sel && /^(?:https?:\/\/|www\.)\S+$/i.test(sel)) { replace(a, b, `[](${sel})`, 'struct'); return setSel(a + 1); }
+      replace(a, b, `[${sel}]()`, 'struct'); setSel(a + sel.length + 3);
     }
     // Backspace at the start of a line's text: an empty line goes (the caret ends up at the end of the line above),
     // an indented line steps out a level first, and a line at the left edge joins the one above.
@@ -3280,6 +3475,11 @@ Marketing and planning - 3
       if (acOpen() && !e.altKey && /^(Enter|Tab|Escape|ArrowUp|ArrowDown)$/.test(e.key)) return; // the suggestions take these
       const mod = e.metaKey || e.ctrlKey, plain = !mod && !e.altKey && !e.shiftKey;
       if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); e.stopPropagation(); return undo(e.shiftKey); }
+      // ⌘K link, ⌘B bold, ⌘I italic, ⌘E inline code (docs/PRODUCT.md, "Markdown in the editor").
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^Key[KBIE]$/.test(e.code)) {
+        e.preventDefault(); e.stopPropagation();
+        return e.code === 'KeyK' ? linkKey() : wrapMd({ KeyB: '**', KeyI: '*', KeyE: '`' }[e.code]);
+      }
       if (e.key === 'Tab' && !mod) { e.preventDefault(); return e.shiftKey ? indentOp(-1) : tabKey(e.altKey); }
       if (e.altKey && e.shiftKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return moveOp(e.key === 'ArrowUp' ? -1 : 1); }
       if (mod && e.shiftKey && e.key === 'Enter') {
@@ -3303,11 +3503,19 @@ Marketing and planning - 3
       }
     });
     // A bullet opens its line as a page (Dynalist); the chevron beside a parent's bullet folds it (so does ⌥-click).
-    gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul, .lg-fold')) e.preventDefault(); });
+    gut.addEventListener('mousedown', (e) => { if (e.target.closest('.lg-bul, .lg-fold, .lg-copy')) e.preventDefault(); });
     // Pressing a button in the answer column mustn't blur the page: the blur re-renders the column,
     // which replaced the button under the pointer before mouseup, so split, dots and play missed the click.
     ans.addEventListener('mousedown', (e) => { if (e.target.closest('button') && focused()) e.preventDefault(); });
     gut.addEventListener('click', (e) => {
+      const cp = e.target.closest('.lg-copy');
+      if (cp) {
+        const d = doc(), raws = d.text.split('\n'), f = ed.view.vis[+cp.dataset.k], L = parseLines(d.text, d.kind), ws = raws[f].match(LEAD_RE)[0];
+        const body = []; for (let i = f + 1; i < raws.length && L[i].type === 'code' && L[i].fence === 'body'; i++) body.push(dedent(raws[i], indentOf(ws)));
+        copyText(body.join('\n'));
+        cp.textContent = 'Copied'; cp.classList.add('done'); setTimeout(() => { if (cp.isConnected) { cp.textContent = 'Copy'; cp.classList.remove('done'); } }, 1400);
+        return;
+      }
       const b = e.target.closest('.lg-bul, .lg-fold'); if (!b) return;
       const d = doc(), L = parseLines(d.text, d.kind), l = L[ed.view.vis[+b.dataset.k]]; if (!l) return;
       if (b.classList.contains('lg-fold') || e.altKey) { if (l.kids) toggleFold(d, l.key); return; }
@@ -3370,6 +3578,14 @@ Marketing and planning - 3
     // (arrow in, or click beside it) its brackets show and a click edits; ⌘-click always opens.
     ce.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || e.shiftKey || e.altKey) return;
+      // A Markdown checkbox ticks with a click (only the [ ] / [x] changes, so the line keeps its place in a run).
+      const bx = e.target.closest('.md-box'), ln = bx && bx.closest('.ln');
+      if (ln && domVal === val) {
+        e.preventDefault();
+        const k = Array.prototype.indexOf.call(ce.children, ln), at = lineStart(k) + leadAt(k), m = val.slice(at, lineEnd(k)).match(MD_BOX_RE);
+        if (m) { const i = at + m[0].indexOf('[') + 1, keep = [s0, s1]; replace(i, i + 1, m[1] === ' ' ? 'x' : ' ', 'struct'); setSel(keep[0], keep[1]); }
+        return;
+      }
       const cmd = e.metaKey || e.ctrlKey;
       if (!cmd && !e.target.closest('.hl-wiki:not(.open), .hl-mdl:not(.open) .hl-link')) return;
       const p = posAt(e.clientX, e.clientY), t = p == null ? null : tokenAt(val, p);

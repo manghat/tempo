@@ -98,6 +98,24 @@ let lineOK = 0;
 EDGE.forEach((l) => { checks++; const d = page('plan', 'One', `Parent - 10\n  ${l}\n${l}`); const back = M.fromMarkdown(M.toMarkdown(d, 'One.md'), 'One.md'); if (back.text === d.text) lineOK++; else fail(`line ${show(l)}`, d.text, back.text); });
 results.push(`edge lines alone and indented: ${lineOK}/${EDGE.length}`);
 
+// ── Code blocks: written as real fences (at the left edge as they are, under a line as a list item's fence), read back exactly
+const CODE = [
+  'Notes\n```js\nconst a = 1 - 2\n- not a bullet\n  # not a heading\n\n```\nAfter - 10',
+  'Task - 20\n  ```sh\n  npm i\n    deeper\n\n  ```\n  note under task',
+  'Two\n~~~\nx\n~~~\n```\n```\n```py\nprint(1)\n````',
+  'Unclosed\n```\nTask - 5\n- [ ] box - 2',
+  'Odd under\n  ```\nless indented\n  ```',
+  '```\n```',
+];
+suite('code blocks', CODE.map((t, i) => page(i % 2 ? 'project' : 'plan', `Code ${i}`, t)));
+{
+  const body = M.textToBody(CODE[0]), body1 = M.textToBody(CODE[1]);
+  eq('a top-level fence is written as is', body.split('\n')[1], '```js');
+  eq('code lines aren\'t list items', body.split('\n')[3], '- not a bullet');
+  eq('a fence under a line is a list item\'s fence', body1.split('\n')[1], '  - ```sh');
+  eq('its lines sit two spaces further in', body1.split('\n')[2], '    npm i');
+}
+
 // ── Names and front matter that need quoting
 suite('names and keys', [
   page('plan', '', 'unnamed'), page('project', '', 'unnamed project'),
